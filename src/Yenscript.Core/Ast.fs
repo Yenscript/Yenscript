@@ -84,6 +84,7 @@ type OwnershipMode =
 type TopLevel =
     | OwnershipDirective of mode: OwnershipMode * span: SourceSpan
     | UsingPackage of packageName: string * alias: string option * span: SourceSpan
+    | UsingModule of moduleName: string * alias: string option * span: SourceSpan
     | ImportAll of packageName: string * span: SourceSpan
     | Function of FunctionDeclaration
     | Statement of Statement

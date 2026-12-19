@@ -7,8 +7,14 @@ module Compiler =
     let compileWithPackages packages source =
         WasmCompiler.compileWithPackages packages source
 
+    let compileWithPackagesAndModules packages modules source =
+        WasmCompiler.compileWithPackagesAndModules packages modules source
+
 module Core =
     let compile source = Compiler.compile source
 
     let compileWithPackages packages source =
         Compiler.compileWithPackages packages source
+
+    let compileWithPackagesAndModules packages modules source =
+        Compiler.compileWithPackagesAndModules packages modules source

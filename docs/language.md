@@ -38,6 +38,30 @@ registered with `using package` before a `from ... import *;` for it.
   every function and cannot be assigned (`E218`).
 - Functions may call functions declared later in the file; mutual recursion and direct
   recursion are supported.
+
+## Modules
+
+Ordinary `.ys` files can be imported as modules. Paths are resolved relative to the
+importing file, in the same way as package paths:
+
+```yenscript
+using module "lib/geometry.ys" as geometry;
+from geometry import *;
+
+fn main() {
+    const p: Point = Point { x: 3, y: 4 };
+    console:print(convert:intToString(geometry:pointSum(p)));
+    console:print(convert:intToString(pointSum(p)));
+}
+```
+
+`using module` registers the alias. `from <alias> import *;` makes the module's
+functions, records, and compile-time constants available without a qualifier;
+qualified function calls such as `geometry:pointSum(...)` remain available without
+the wildcard import. A module declares functions, records, and top-level constants,
+and may itself use packages and other modules. It does not need a `main` function;
+the executing file must still provide the single `fn main()` entry point. Module
+files may not contain executable top-level statements.
 - Each call has fresh local variables. There are no nested functions, closures,
   lambdas, function values, or overloads.
 - By default the module exports `_start`, `memory`, `alloc`, and `free`. `_start` invokes

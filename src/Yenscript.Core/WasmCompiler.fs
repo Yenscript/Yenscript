@@ -112,13 +112,19 @@ module WasmCompiler =
             | _ -> None)
         |> Option.defaultValue ManualOwnership
 
+    let private importDefaultAlias (package: WasmPackage) =
+        match package.Module with
+        | Some moduleInfo -> moduleInfo.DefaultAlias
+        | None -> package.Name
+
     let private typeBindings packages (syntax: CompilationUnit) =
         let aliases =
             syntax.Members
             |> List.choose (function
-                | UsingPackage(reference, alias, _) ->
+                | UsingPackage(reference, alias, _)
+                | UsingModule(reference, alias, _) ->
                     Map.tryFind reference packages
-                    |> Option.map (fun (p: WasmPackage) -> defaultArg alias p.Name, reference)
+                    |> Option.map (fun (p: WasmPackage) -> defaultArg alias (importDefaultAlias p), reference)
                 | _ -> None)
             |> Map.ofList
 
@@ -179,7 +185,24 @@ module WasmCompiler =
             | Some reference ->
                 match tryPackageRecord reference name with
                 | Some recordType -> recordType
-                | None -> native reference name
+                | None ->
+                    let recordCandidates =
+                        imports
+                        |> List.choose (fun r -> tryPackageRecord r name |> Option.map (fun t -> r, t))
+
+                    match recordCandidates with
+                    | [ _, recordType ] -> recordType
+                    | _ :: _ -> abort "E103" ("Ambiguous type: " + name) pos
+                    | [] ->
+                        match tryNative reference name with
+                        | Some nativeType -> nativeType
+                        | None ->
+                            let candidates = imports |> List.filter (fun r -> (tryNative r name).IsSome)
+
+                            match candidates with
+                            | [ r ] -> native r name
+                            | [] -> abort "E102" ("Unknown type: " + name) pos
+                            | _ -> abort "E103" ("Ambiguous type: " + name) pos
             | None ->
                 let recordCandidates =
                     imports
@@ -237,11 +260,12 @@ module WasmCompiler =
                 Result.bind
                     (fun (aliases, imported) ->
                         match memberSyntax with
-                        | UsingPackage(reference, alias, span) ->
+                        | UsingPackage(reference, alias, span)
+                        | UsingModule(reference, alias, span) ->
                             match Map.tryFind reference packages with
                             | None -> failure "E101" ("Package source not supplied: " + reference) span.Start
                             | Some package ->
-                                let name = defaultArg alias package.Name
+                                let name = defaultArg alias (importDefaultAlias package)
 
                                 if Map.containsKey name aliases then
                                     failure "E112" "Duplicate package binding" span.Start
@@ -761,18 +785,24 @@ module WasmCompiler =
         let resolved =
             entries
             |> List.mapi (fun offset (reference, f) ->
+                let functionSyntax =
+                    match packages.[reference].Module with
+                    | Some moduleInfo -> moduleInfo.Syntax
+                    | None -> syntax
+
                 try
                     let parameters =
                         f.Parameters
                         |> List.map (fun p ->
-                            let t = resolveType packages syntax (Some reference) p.Span.Start p.Type
+                            let t = resolveType packages functionSyntax (Some reference) p.Span.Start p.Type
 
                             if t = Ty.Void then
                                 abort "E104" "A parameter cannot be void" p.Span.Start
 
                             t)
 
-                    let result = resolveType packages syntax (Some reference) f.Span.Start f.ReturnType
+                    let result =
+                        resolveType packages functionSyntax (Some reference) f.Span.Start f.ReturnType
 
                     let target: WasmCall =
                         { Index = startIndex + offset
@@ -2012,6 +2042,7 @@ module WasmCompiler =
                     | Some result -> result
                     | None ->
                         let typ, value = expression locals receiver
+
                         let receiverKnownNonNull =
                             match receiver.Kind with
                             | Name n when Map.containsKey n locals ->
@@ -2022,6 +2053,7 @@ module WasmCompiler =
                         match typ with
                         | Ty.Record rname ->
                             let f = recordField rname name receiver.Span.Start
+
                             let fieldLoad =
                                 if receiverKnownNonNull then
                                     LoadNonNull(f.Storage, f.Offset)
@@ -3243,8 +3275,7 @@ module WasmCompiler =
                 | Switch(_, cases, defaultBody) ->
                     (cases
                      |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
-                    || (defaultBody
-                        |> Option.exists (List.exists (statementWritesName name)))
+                    || (defaultBody |> Option.exists (List.exists (statementWritesName name)))
                 | _ -> false
 
             let shiftLoops (loops: (int * int * int) option) =
@@ -3406,7 +3437,8 @@ module WasmCompiler =
 
                     let uncheckedIncrement =
                         match condition.Kind, increment.Kind with
-                        | Binary("<", { Kind = Name counter }, _), CompoundAssignment({ Kind = Name incName }, "+", { Kind = Integer 1 }) when
+                        | Binary("<", { Kind = Name counter }, _),
+                          CompoundAssignment({ Kind = Name incName }, "+", { Kind = Integer 1 }) when
                             counter = incName
                             && not (constNames.Contains counter)
                             && not (body |> List.exists (statementWritesName counter))
@@ -3424,10 +3456,7 @@ module WasmCompiler =
                                  [ SourcePoint increment.Span.Start ]
                              else
                                  [])
-                            @ [ LocalGet index
-                                i32 1
-                                Numeric(ValType.I32, NumericOp.Add)
-                                LocalSet index ],
+                            @ [ LocalGet index; i32 1; Numeric(ValType.I32, NumericOp.Add); LocalSet index ],
                             bodyData
                         | None ->
                             let _, finalOffset, stepCode, finalData =
@@ -3633,8 +3662,7 @@ module WasmCompiler =
                                 || match initial.Kind with
                                    | RecordLiteral _ -> true
                                    | ColonCall({ Kind = Name tableName }, methodName, [ _ ]) when
-                                       ignoreCaseEquals methodName "Get"
-                                       || ignoreCaseEquals methodName "GetView"
+                                       ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView"
                                        ->
                                        match Map.tryFind tableName locals with
                                        | Some(_, Ty.Table(Ty.Record _)) -> true
@@ -4284,6 +4312,28 @@ module WasmCompiler =
 
                 Error diagnostics)
 
+    /// Makes wildcard-imported module constants visible as ordinary top-level
+    /// constants in the importing compilation unit.
+    let private effectiveSyntaxWithModuleConstants packages (syntax: CompilationUnit) =
+        let _, imports = typeBindings packages syntax
+
+        let importedConstants =
+            imports
+            |> List.collect (fun reference ->
+                match Map.tryFind reference packages with
+                | Some package ->
+                    package.Module
+                    |> Option.map (fun moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Statement({ Kind = StatementKind.Constant _ } as constant) -> Some(Statement constant)
+                            | _ -> None))
+                    |> Option.defaultValue []
+                | None -> [])
+
+        { syntax with
+            Members = syntax.Members @ importedConstants }
+
     /// Stage 4: lower every function body. Functions are lowered independently,
     /// so a type error in one body does not hide errors in the others.
     let private lowerPackages
@@ -4296,119 +4346,187 @@ module WasmCompiler =
         Parser.parse source
         |> Result.bind (fun syntax ->
             let mode = ownershipMode syntax
+            let effectiveSyntax = effectiveSyntaxWithModuleConstants packages syntax
             report "resolve"
 
             validateRecords syntax
             |> Result.bind (fun () -> findEntry syntax)
             |> Result.bind (fun (functions, main) ->
-                match resolveBindings packages syntax, resolveGlobalConstants packages syntax with
+                match resolveBindings packages effectiveSyntax, resolveGlobalConstants packages effectiveSyntax with
                 | Error diagnostics, _
                 | _, Error diagnostics -> Error diagnostics
                 | Ok bindings, Ok globalConsts ->
-                    resolveFunctionSignatures packages syntax functions
+                    resolveFunctionSignatures packages effectiveSyntax functions
                     |> Result.bind (fun signatureMap ->
                         resolvePackageSignatures packages syntax functions.Length
                         |> Result.bind (fun packageSignatures ->
-                            resolveExports functions
-                            |> Result.bind (fun exports ->
-                                resolveHosts packages syntax main.Span.Start
-                                |> Result.bind (fun (hosts, hostMap) ->
-                                    report "lower"
-                                    let entry, _, _ = signatureMap.["main"]
-                                    let loweredFunctions = ResizeArray<WasmFunction>()
-                                    let loweredData = ResizeArray<WasmData>()
-                                    let diagnostics = ResizeArray<Diagnostic>()
-                                    let mutable offset = 1024
+                            let moduleContexts =
+                                packages
+                                |> Map.toList
+                                |> List.choose (fun (reference, package) ->
+                                    package.Module |> Option.map (fun moduleInfo -> reference, moduleInfo))
+                                |> List.fold
+                                    (fun state (reference, moduleInfo) ->
+                                        Result.bind
+                                            (fun contexts ->
+                                                let moduleSyntax =
+                                                    effectiveSyntaxWithModuleConstants packages moduleInfo.Syntax
 
-                                    functions
-                                    |> List.iteri (fun index f ->
-                                        try
-                                            match
-                                                lowerFunction
-                                                    packages
-                                                    hostMap
-                                                    packageSignatures
-                                                    signatureMap
-                                                    bindings
-                                                    globalConsts
-                                                    None
+                                                match
+                                                    resolveBindings packages moduleSyntax,
+                                                    resolveGlobalConstants packages moduleSyntax
+                                                with
+                                                | Error diagnostics, _
+                                                | _, Error diagnostics -> Error diagnostics
+                                                | Ok moduleBindings, Ok moduleConsts ->
+                                                    Ok(Map.add reference (moduleBindings, moduleConsts) contexts))
+                                            state)
+                                    (Ok Map.empty)
+
+                            moduleContexts
+                            |> Result.bind (fun moduleContexts ->
+                                resolveExports functions
+                                |> Result.bind (fun exports ->
+                                    resolveHosts packages effectiveSyntax main.Span.Start
+                                    |> Result.bind (fun (hosts, hostMap) ->
+                                        report "lower"
+                                        let entry, _, _ = signatureMap.["main"]
+                                        let loweredFunctions = ResizeArray<WasmFunction>()
+                                        let loweredData = ResizeArray<WasmData>()
+                                        let diagnostics = ResizeArray<Diagnostic>()
+                                        let mutable offset = 1024
+
+                                        functions
+                                        |> List.iteri (fun index f ->
+                                            try
+                                                match
+                                                    lowerFunction
+                                                        packages
+                                                        hostMap
+                                                        packageSignatures
+                                                        signatureMap
+                                                        bindings
+                                                        globalConsts
+                                                        None
+                                                        mode
+                                                        true
+                                                        index
+                                                        offset
+                                                        effectiveSyntax
+                                                        f
+                                                with
+                                                | Ok(fn, nextOffset, nextData) ->
+                                                    loweredFunctions.Add fn
+                                                    loweredData.AddRange nextData
+                                                    offset <- nextOffset
+                                                | Error errors -> diagnostics.AddRange errors
+                                            with CompilationErrors errors ->
+                                                diagnostics.AddRange errors)
+
+                                        packages
+                                        |> Map.toList
+                                        |> List.collect (fun (reference, package) ->
+                                            package.UserFunctions |> List.map (fun f -> reference, f))
+                                        |> List.iter (fun (reference, f) ->
+                                            let call, _, _ = packageSignatures.[(reference, f.Name)]
+                                            let package = packages.[reference]
+
+                                            let packageSyntax, packageBindings, packageGlobalConsts, packageMode =
+                                                match package.Module with
+                                                | Some moduleInfo ->
+                                                    let moduleAliases, moduleImports, moduleConsts =
+                                                        let bindingsForModule, moduleConsts =
+                                                            moduleContexts.[reference]
+
+                                                        let aliases, imports = bindingsForModule
+                                                        aliases, imports, moduleConsts
+
+                                                    effectiveSyntaxWithModuleConstants
+                                                        packages
+                                                        moduleInfo.Syntax,
+                                                    (moduleAliases, Set.add reference moduleImports),
+                                                    moduleConsts,
+                                                    moduleInfo.Ownership
+                                                | None ->
+                                                    effectiveSyntax,
+                                                    (Map.empty, Set.singleton reference),
+                                                    Map.empty,
                                                     mode
-                                                    true
-                                                    index
-                                                    offset
-                                                    syntax
-                                                    f
-                                            with
-                                            | Ok(fn, nextOffset, nextData) ->
-                                                loweredFunctions.Add fn
-                                                loweredData.AddRange nextData
-                                                offset <- nextOffset
-                                            | Error errors -> diagnostics.AddRange errors
-                                        with CompilationErrors errors ->
-                                            diagnostics.AddRange errors)
 
-                                    packages
-                                    |> Map.toList
-                                    |> List.collect (fun (reference, package) ->
-                                        package.UserFunctions |> List.map (fun f -> reference, f))
-                                    |> List.iter (fun (reference, f) ->
-                                        let call, _, _ = packageSignatures.[(reference, f.Name)]
+                                            try
+                                                match
+                                                    lowerFunction
+                                                        packages
+                                                        hostMap
+                                                        packageSignatures
+                                                        Map.empty
+                                                        packageBindings
+                                                        packageGlobalConsts
+                                                        (Some reference)
+                                                        packageMode
+                                                        false
+                                                        call.Index
+                                                        offset
+                                                        packageSyntax
+                                                        f
+                                                with
+                                                | Ok(fn, nextOffset, nextData) ->
+                                                    loweredFunctions.Add fn
+                                                    loweredData.AddRange nextData
+                                                    offset <- nextOffset
+                                                | Error errors -> diagnostics.AddRange errors
+                                            with CompilationErrors errors ->
+                                                diagnostics.AddRange errors)
 
-                                        try
-                                            match
-                                                lowerFunction
-                                                    packages
-                                                    hostMap
-                                                    packageSignatures
-                                                    Map.empty
-                                                    (Map.empty, Set.singleton reference)
-                                                    Map.empty
-                                                    (Some reference)
-                                                    mode
-                                                    false
-                                                    call.Index
-                                                    offset
-                                                    syntax
-                                                    f
-                                            with
-                                            | Ok(fn, nextOffset, nextData) ->
-                                                loweredFunctions.Add fn
-                                                loweredData.AddRange nextData
-                                                offset <- nextOffset
-                                            | Error errors -> diagnostics.AddRange errors
-                                        with CompilationErrors errors ->
-                                            diagnostics.AddRange errors)
-
-                                    if diagnostics.Count > 0 then
-                                        Error(List.ofSeq diagnostics)
-                                    else
-                                        Ok
-                                            { Hosts = hosts
-                                              Functions = List.ofSeq loweredFunctions
-                                              EntryPoint = entry.Index
-                                              Exports = exports
-                                              Data = List.ofSeq loweredData
-                                              MemoryPages = max 1 (int ((int64 offset + 65535L) / 65536L))
-                                              AutomaticOwnership = mode = AutomaticOwnership }))))))
+                                        if diagnostics.Count > 0 then
+                                            Error(List.ofSeq diagnostics)
+                                        else
+                                            Ok
+                                                { Hosts = hosts
+                                                  Functions = List.ofSeq loweredFunctions
+                                                  EntryPoint = entry.Index
+                                                  Exports = exports
+                                                  Data = List.ofSeq loweredData
+                                                  MemoryPages = max 1 (int ((int64 offset + 65535L) / 65536L))
+                                                  AutomaticOwnership =
+                                                    mode = AutomaticOwnership
+                                                    || (packages
+                                                        |> Map.exists (fun _ package ->
+                                                            package.Module
+                                                            |> Option.exists (fun moduleInfo ->
+                                                                moduleInfo.Ownership = AutomaticOwnership))) })))))))
 
     /// Package sources are keyed by the exact source import reference.
     /// The host resolves paths and dependencies; the compiler validates their manifests.
-    let private lowerUnchecked (sources: Map<string, string>) source (report: string -> unit) =
+    let private lowerUnchecked
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
         let parsed =
             sources
             |> Map.toList
             |> List.map (fun (reference, text) ->
                 WasmPackages.parse text |> Result.map (fun package -> reference, package))
 
+        let parsedModules =
+            modules
+            |> Map.toList
+            |> List.map (fun (reference, text) ->
+                Parser.parse text
+                |> Result.bind (fun syntax -> WasmPackages.fromModule reference syntax)
+                |> Result.map (fun package -> reference, package))
+
         let errors =
-            parsed
+            (parsed @ parsedModules)
             |> List.collect (function
                 | Error e -> e
                 | _ -> [])
 
         let overridden =
             WasmPackages.builtinReferences
-            |> List.tryFind (fun name -> Map.containsKey name sources)
+            |> List.tryFind (fun name -> Map.containsKey name sources || Map.containsKey name modules)
 
         if not errors.IsEmpty then
             Error errors
@@ -4422,7 +4540,7 @@ module WasmCompiler =
                     builtins
                     |> Map.fold
                         (fun acc reference package -> Map.add reference package acc)
-                        (parsed
+                        ((parsed @ parsedModules)
                          |> List.choose (function
                              | Ok p -> Some p
                              | _ -> None)
@@ -4483,12 +4601,19 @@ module WasmCompiler =
     let private MaxSourceBytes = 4 * 1024 * 1024
     let private MaxPackageBytes = 16 * 1024 * 1024
 
-    let private lowerWithPackagesCore (sources: Map<string, string>) source (report: string -> unit) =
+    let private lowerWithPackagesCore
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
         let sourceBytes = Encoding.UTF8.GetByteCount(source: string)
 
         let packageBytes =
-            sources
-            |> Map.fold (fun total _ (text: string) -> total + Encoding.UTF8.GetByteCount text) 0
+            (sources
+             |> Map.fold (fun total _ (text: string) -> total + Encoding.UTF8.GetByteCount text) 0)
+            + (modules
+               |> Map.fold (fun total _ (text: string) -> total + Encoding.UTF8.GetByteCount text) 0)
 
         if sourceBytes > MaxSourceBytes then
             failure
@@ -4498,19 +4623,30 @@ module WasmCompiler =
         elif packageBytes > MaxPackageBytes then
             failure
                 "E206"
-                ("Package sources exceed the limit of "
+                ("Package and module sources exceed the limit of "
                  + string MaxPackageBytes
                  + " UTF-8 bytes in total")
                 { Line = 1; Column = 1 }
         else
-            lowerUnchecked sources source report
+            lowerUnchecked sources modules source report
 
     let lowerWithPackages (sources: Map<string, string>) source =
-        lowerWithPackagesCore sources source ignore
+        lowerWithPackagesCore sources Map.empty source ignore
 
     /// Same as lowerWithPackages, reporting the frontend stage names as they start.
     let lowerWithPackagesProgress (sources: Map<string, string>) source report =
-        lowerWithPackagesCore sources source report
+        lowerWithPackagesCore sources Map.empty source report
+
+    let lowerWithPackagesAndModules (sources: Map<string, string>) (modules: Map<string, string>) source =
+        lowerWithPackagesCore sources modules source ignore
+
+    let lowerWithPackagesAndModulesProgress
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        source
+        report
+        =
+        lowerWithPackagesCore sources modules source report
 
     /// Exposes typed IR for tests and embedders without invoking tools or performing I/O.
     let lower source = lowerWithPackages Map.empty source
@@ -4518,9 +4654,24 @@ module WasmCompiler =
     let compileWithPackages sources source =
         lowerWithPackages sources source |> Result.map WasmEmitter.emit
 
+    let compileWithPackagesAndModules (sources: Map<string, string>) (modules: Map<string, string>) source =
+        lowerWithPackagesAndModules sources modules source
+        |> Result.map WasmEmitter.emit
+
     /// Compiles and reports frontend stages: parse, resolve, lower, emit.
     let compileWithPackagesProgress (sources: Map<string, string>) source (report: string -> unit) =
-        lowerWithPackagesCore sources source report
+        lowerWithPackagesCore sources Map.empty source report
+        |> Result.map (fun ir ->
+            report "emit"
+            WasmEmitter.emit ir)
+
+    let compileWithPackagesAndModulesProgress
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
+        lowerWithPackagesCore sources modules source report
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)

@@ -14,6 +14,10 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Ordinary `.ys` modules with `using module "path.ys" as alias;` and
+  `from alias import *;`. Modules can export functions, records, and top-level
+  constants, use packages/modules of their own, and are resolved relative to the
+  importing file just like package manifests.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

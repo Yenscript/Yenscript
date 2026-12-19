@@ -70,4 +70,19 @@ public sealed class WasmPackageLoaderTests
         var source = "using package a; fn main() {}";
         Assert.Throws<IOException>(() => WasmPackageLoader.Load(dir.Write("main.ys", source), source));
     }
+
+    [Fact]
+    public void ModulesResolveRelativeDependenciesBesideSource()
+    {
+        using var dir = new TestDirectory();
+        dir.Write("lib/base.ys", "fn twice(x: int): int { return x * 2; }");
+        var moduleSource =
+            "using module \"base.ys\" as b; from b import *; fn run(x: int): int { return twice(x); }";
+        dir.Write("lib/geo.ys", moduleSource);
+        var source = "using module \"lib/geo.ys\" as g; from g import *; fn main() {}";
+        var sources = WasmPackageLoader.LoadWithModules(dir.Write("main.ys", source), source);
+        Assert.True(sources.Modules.ContainsKey("lib/geo.ys"));
+        Assert.True(sources.Modules.ContainsKey("base.ys"));
+        Assert.Equal(0, sources.Packages.Count);
+    }
 }

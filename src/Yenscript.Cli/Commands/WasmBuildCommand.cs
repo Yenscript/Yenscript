@@ -27,10 +27,11 @@ public static class WasmBuildCommand
             stages.Start("read source");
             var text = File.ReadAllText(source);
             stages.Start("load packages");
-            var packages = Io.WasmPackageLoader.Load(source, text);
+            var sources = Io.WasmPackageLoader.LoadWithModules(source, text);
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
-            var compiled = Core.WasmCompiler.compileWithPackagesProgress(packages, text, report);
+            var compiled =
+                Core.WasmCompiler.compileWithPackagesAndModulesProgress(sources.Packages, sources.Modules, text, report);
             if (!compiled.IsError) return ExitCodes.Success;
             foreach (var diagnostic in compiled.ErrorValue)
                 DiagnosticRenderer.Render(stderr, source, text, diagnostic);
@@ -62,10 +63,11 @@ public static class WasmBuildCommand
             stages.Start("read source");
             var text = await File.ReadAllTextAsync(source, cancellationToken);
             stages.Start("load packages");
-            var packages = Io.WasmPackageLoader.Load(source, text);
+            var sources = Io.WasmPackageLoader.LoadWithModules(source, text);
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
-            var compiled = Core.WasmCompiler.compileWithPackagesProgress(packages, text, report);
+            var compiled =
+                Core.WasmCompiler.compileWithPackagesAndModulesProgress(sources.Packages, sources.Modules, text, report);
             if (compiled.IsError)
             {
                 foreach (var diagnostic in compiled.ErrorValue)

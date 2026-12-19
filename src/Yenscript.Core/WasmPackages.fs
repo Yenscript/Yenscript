@@ -22,6 +22,11 @@ type NativeTypeInfo =
       Statics: HostSignature list
       Managed: bool }
 
+type ModuleInfo =
+    { Syntax: CompilationUnit
+      Ownership: OwnershipMode
+      DefaultAlias: string }
+
 type WasmPackage =
     {
         Name: string
@@ -34,6 +39,7 @@ type WasmPackage =
         Types: Map<string, NativeTypeInfo>
         Enums: Map<string, string list>
         Records: Map<string, RecordDeclaration>
+        Module: ModuleInfo option
     }
 
 module WasmPackages =
@@ -250,7 +256,88 @@ module WasmPackages =
                         |> List.choose (function
                             | Record r -> Some(r.Name, r)
                             | _ -> None)
-                        |> Map.ofList })
+                        |> Map.ofList
+                      Module = None })
+
+    /// Builds an importable package view of an ordinary `.ys` module.
+    /// Module declarations are still compiled as functions of the main WASM
+    /// module, sharing the same package signature/host tables.
+    let fromModule (reference: string) (syntax: CompilationUnit) : Result<WasmPackage, Diagnostic list> =
+        let functions =
+            syntax.Members
+            |> List.choose (function
+                | TopLevel.Function f -> Some { f with IsExported = false }
+                | _ -> None)
+
+        let records =
+            syntax.Members
+            |> List.choose (function
+                | TopLevel.Record r -> Some r
+                | _ -> None)
+
+        let diagnostics = ResizeArray<Diagnostic>()
+
+        let addDiagnostic code message position =
+            diagnostics.Add(
+                { Severity = Severity.Error
+                  Code = code
+                  Message = message
+                  Position = position }
+            )
+
+        for name, group in functions |> List.groupBy (fun f -> f.Name) do
+            if group.Length > 1 then
+                addDiagnostic "E112" ("Duplicate module function: " + name) group.[1].Span.Start
+
+        for name, group in records |> List.groupBy (fun r -> r.Name) do
+            if group.Length > 1 then
+                addDiagnostic "E112" ("Duplicate module record: " + name) group.[1].Span.Start
+
+        for memberSyntax in syntax.Members do
+            match memberSyntax with
+            | TopLevel.OwnershipDirective _
+            | TopLevel.UsingPackage _
+            | TopLevel.UsingModule _
+            | TopLevel.ImportAll _
+            | TopLevel.Function _
+            | TopLevel.Record _ -> ()
+            | TopLevel.Statement { Kind = StatementKind.Constant _ } -> ()
+            | TopLevel.Statement s ->
+                addDiagnostic "E200" "Module files may only contain declarations and constants" s.Span.Start
+
+        if diagnostics.Count > 0 then
+            Result.Error(List.ofSeq diagnostics)
+        else
+            let filename = System.IO.Path.GetFileName(reference)
+
+            let defaultAlias =
+                match System.IO.Path.GetFileNameWithoutExtension(filename) with
+                | null -> reference
+                | stem when System.String.IsNullOrWhiteSpace stem -> reference
+                | stem -> stem
+
+            let mode =
+                syntax.Members
+                |> List.tryPick (function
+                    | TopLevel.OwnershipDirective(mode, _) -> Some mode
+                    | _ -> None)
+                |> Option.defaultValue ManualOwnership
+
+            Result.Ok
+                { Name = "\u0000module:" + reference
+                  Version = "0.1.0"
+                  Dependencies = []
+                  Functions = []
+                  UserFunctions = functions
+                  Objects = Map.empty
+                  Types = Map.empty
+                  Enums = Map.empty
+                  Records = records |> List.map (fun r -> r.Name, r) |> Map.ofList
+                  Module =
+                    Some
+                        { Syntax = syntax
+                          Ownership = mode
+                          DefaultAlias = defaultAlias } }
 
     /// Packages embedded in the compiler assembly. Their references never touch
     /// the filesystem and cannot be replaced by host-supplied sources.

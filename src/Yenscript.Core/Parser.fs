@@ -487,17 +487,34 @@ module Parser =
                       Span = span start finish })
 
     let private usingPackage =
-        pipe3
-            getPosition
-            (keyword "using"
-             >>. keyword "package"
-             >>. pipe2
-                 (stringLiteral <|> between (symbol "(") (symbol ")") stringLiteral <|> name)
-                 (opt (keyword "as" >>. name))
-                 (fun n a -> n, a)
-             .>> symbol ";")
-            getPosition
-            (fun start (n, a) finish -> UsingPackage(n, a, span start finish))
+        attempt (
+            pipe3
+                getPosition
+                (keyword "using"
+                 >>. keyword "package"
+                 >>. pipe2
+                     (stringLiteral <|> between (symbol "(") (symbol ")") stringLiteral <|> name)
+                     (opt (keyword "as" >>. name))
+                     (fun n a -> n, a)
+                 .>> symbol ";")
+                getPosition
+                (fun start (n, a) finish -> UsingPackage(n, a, span start finish))
+        )
+
+    let private usingModule =
+        attempt (
+            pipe3
+                getPosition
+                (keyword "using"
+                 >>. keyword "module"
+                 >>. pipe2
+                     (stringLiteral <|> between (symbol "(") (symbol ")") stringLiteral <|> name)
+                     (opt (keyword "as" >>. name))
+                     (fun n a -> n, a)
+                 .>> symbol ";")
+                getPosition
+                (fun start (n, a) finish -> UsingModule(n, a, span start finish))
+        )
 
     let private importAll =
         pipe3
@@ -535,6 +552,7 @@ module Parser =
         whitespace >>. opt ownershipDirective
         .>>. many (
             usingPackage
+            <|> usingModule
             <|> importAll
             <|> recordDeclaration
             <|> functionDeclaration

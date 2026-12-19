@@ -267,3 +267,34 @@ module WasmPackageTests =
             Assert.Equal("E210", d.Code)
             Assert.Equal("export fn is not allowed in a package", d.Message)
         | _ -> failwith "Expected an export diagnostic"
+
+    [<Fact>]
+    let ``modules expose functions records and constants`` () =
+        let moduleSource =
+            "record Point { x: int; y: int; } const OFFSET: int = 7; fn add(a: int, b: int): int { return a + b; } fn pointSum(p: Point): int { return p.x + p.y; } fn plusOffset(v: int): int { return v + OFFSET; }"
+
+        let source =
+            "using module \"geo.ys\" as g; from g import *; fn main() { const p: Point = Point { x: 1, y: 2 }; const a: int = g:add(2, 3); const b: int = pointSum(p); const c: int = plusOffset(OFFSET); }"
+
+        match WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "geo.ys", moduleSource ]) source with
+        | Ok wat -> Assert.Contains("call $f", wat)
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``module functions use their own imports`` () =
+        let sub = "fn twice(x: int): int { return x * 2; }"
+
+        let moduleSource =
+            "using package system; from system import *; using module \"sub.ys\" as s; from s import *; fn run(x: int): int { console:print(convert:intToString(twice(x))); return s:twice(x) + 1; }"
+
+        let source =
+            "using module \"worker.ys\" as w; from w import *; fn main() { const x: int = run(4); }"
+
+        match
+            WasmCompiler.compileWithPackagesAndModules
+                Map.empty
+                (Map.ofList [ "worker.ys", moduleSource; "sub.ys", sub ])
+                source
+        with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
