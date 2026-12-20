@@ -21,6 +21,11 @@ line. It is a breaking migration from the previous implementation line.
 - Cross-target Yenrun executable packing: a Windows, Linux, or macOS Yenrun
   bundle can append a wasm module to a host for any supported target
   (`win-x64`, `linux-x64`, `osx-x64`, `osx-arm64`).
+- Expanded `system.console` terminal/TUI API in Yenscript: newline-free and raw
+  output, flush, clear/region/scroll/alternate-screen operations, cursor and
+  attribute control, 256/RGB colors, terminal size/TTY detection, key polling
+  and EOF helpers. The high-level methods live in the `system` package over the
+  new `env.console_write` and `env.console_control` host imports.
 
 ## Requirements and compatibility
 
