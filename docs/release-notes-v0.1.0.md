@@ -27,6 +27,12 @@ line. It is a breaking migration from the previous implementation line.
 - Build: .NET 9 SDK (a newer SDK may build; managed execution needs a .NET 9
   runtime, as described in the README).
 - Published Native AOT compiler binaries are self-contained.
+- Compiler archives are provided for `win-x64` (Native AOT) and self-contained
+  single-file builds for `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, and
+  `win-arm64`.
+- Official WABT 1.0.42 `wat2wasm` is embedded for Windows/Linux x64, Linux arm64,
+  and macOS arm64; Windows arm64 and macOS x64 builds accept an explicit
+  `--wat2wasm` tool.
 - Generated modules export `memory`, `alloc`, `free`, and `_start`; individual
   source functions may add `export fn` exports.
 - WebAssembly metadata uses version 2.
@@ -37,14 +43,14 @@ line. It is a breaking migration from the previous implementation line.
 - WASI, threads, async/await, and event-oriented runtime support.
 - User-defined generics, closures, maps, and `result`/`option`.
 - Filesystem/network/process APIs beyond explicit host packages.
-- macOS/ARM64 compiler publication from this release cycle; the Yenrun host
-  bundles cover macOS x64 and arm64.
+- Compiler archives for 32-bit x86 or other unlisted runtime identifiers.
 
 ## Known release notes
 
-- `win-x64` and `linux-x64` Native AOT compiler artifacts are built on matching
-  native runners by the release workflow. Native AOT cross-OS compilation is
-  not supported by .NET.
+- Native AOT compiler artifacts are built on matching native runners by the
+  release workflow. Native AOT cross-OS compilation is not supported by .NET;
+  the other compiler archives on the release page are self-contained single-file
+  builds.
 - The Windows default-host Yenrun CI verification is still separate from the
   Linux default-host job.
 - Package security review results and accepted risks are recorded in

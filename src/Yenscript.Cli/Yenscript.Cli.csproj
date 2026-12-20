@@ -5,6 +5,8 @@
     <ProjectReference Include="..\Yenscript.Core\Yenscript.Core.fsproj" />
     <EmbeddedResource Include="Tools\win-x64\wat2wasm.exe" LogicalName="Yenscript.Cli.Tools.win-x64.wat2wasm.exe" />
     <EmbeddedResource Include="Tools\linux-x64\wat2wasm" LogicalName="Yenscript.Cli.Tools.linux-x64.wat2wasm" />
+    <EmbeddedResource Include="Tools\linux-arm64\wat2wasm" LogicalName="Yenscript.Cli.Tools.linux-arm64.wat2wasm" />
+    <EmbeddedResource Include="Tools\osx-arm64\wat2wasm" LogicalName="Yenscript.Cli.Tools.osx-arm64.wat2wasm" />
   </ItemGroup>
 
   <PropertyGroup>
