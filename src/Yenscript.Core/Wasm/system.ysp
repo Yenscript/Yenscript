@@ -20,6 +20,11 @@ native enum color {
     white;
 }
 
+record ConsoleSize {
+    width: int;
+    height: int;
+}
+
 // The host supplies these methods. Strings use the ptr/length host ABI.
 native object console {
     method print(message: string): void @host "env" "console_print";
@@ -35,6 +40,10 @@ native object console {
     // Internal bridge used by console:read; writes UTF-8 bytes into module
     // memory and returns the number of bytes written.
     method _readRaw(buffer: int, capacity: int): int @host "env" "console_read";
+    method _write(message: string): void @host "env" "console_write";
+    // control commands: 0 width, 1 height, 2 isTty, 3 readKey(timeout), 4 pollKey,
+    // 5 readChar, 6 eof, 7 setRawMode, 8 setEcho, 9 flush, 10 enableVt, 11 supportsAnsi.
+    method _control(command: int, argument: int): int @host "env" "console_control";
 }
 
 // __yenscript bindings are implemented by the compiler's portable WASM runtime.
@@ -59,4 +68,245 @@ native object convert {
     method stringToFloat(value: string): float @host "__yenscript" "string_to_float";
     method stringToBool(value: string): bool @host "__yenscript" "string_to_bool";
     method floatToString(value: float): string @host "__yenscript" "float_to_string";
+}
+
+fn _consoleEsc(): string {
+    return strings:fromBytes({27});
+}
+
+fn _consoleCsi(): string {
+    return strings:fromBytes({27,91});
+}
+
+fn _consoleBool(value: bool): int {
+    if (value) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+fn console_write(value: string): void {
+    console:_write(value);
+}
+
+fn console_writeRaw(bytes: table<int>): void {
+    console:_write(strings:fromBytes(bytes));
+}
+
+fn console_flush(): void {
+    console:_control(9, 0);
+}
+
+fn console_clear(): void {
+    console:_write(_consoleCsi() + "2J" + _consoleCsi() + "H");
+}
+
+fn console_clearLine(y: int): void {
+    console:_write(_consoleCsi() + convert:intToString(y + 1) + ";1H" + _consoleCsi() + "2K");
+}
+
+fn console_clearRegion(x: int, y: int, width: int, height: int): void {
+    for (var row: int = 0; row < height; row += 1) {
+        console:_write(
+            _consoleCsi()
+            + convert:intToString(y + row + 1)
+            + ";"
+            + convert:intToString(x + 1)
+            + "H"
+            + _consoleCsi()
+            + convert:intToString(width)
+            + "X"
+        );
+    }
+}
+
+fn console_enterAltScreen(): void {
+    console:_write(_consoleCsi() + "?1049h");
+}
+
+fn console_exitAltScreen(): void {
+    console:_write(_consoleCsi() + "?1049l");
+}
+
+fn console_scroll(count: int): void {
+    if (count > 0) {
+        console:_write(_consoleCsi() + convert:intToString(count) + "S");
+    }
+    if (count < 0) {
+        console:_write(_consoleCsi() + convert:intToString(-count) + "T");
+    }
+}
+
+fn console_setScrollRegion(top: int, bottom: int): void {
+    console:_write(
+        _consoleCsi() + convert:intToString(top + 1) + ";" + convert:intToString(bottom + 1) + "r"
+    );
+}
+
+fn console_width(): int {
+    return console:_control(0, 0);
+}
+
+fn console_height(): int {
+    return console:_control(1, 0);
+}
+
+fn console_size(): ConsoleSize {
+    return ConsoleSize { width: console:width(), height: console:height() };
+}
+
+fn console_isTty(): bool {
+    return console:_control(2, 0) != 0;
+}
+
+fn console_supportsAnsi(): bool {
+    return console:_control(11, 0) != 0;
+}
+
+fn console_enableVt(): void {
+    console:_control(10, 0);
+}
+
+fn console_setCursor(x: int, y: int): void {
+    console:_write(
+        _consoleCsi() + convert:intToString(y + 1) + ";" + convert:intToString(x + 1) + "H"
+    );
+}
+
+fn console_hideCursor(): void {
+    console:_write(_consoleCsi() + "?25l");
+}
+
+fn console_showCursor(): void {
+    console:_write(_consoleCsi() + "?25h");
+}
+
+fn console_saveCursor(): void {
+    console:_write(_consoleEsc() + "7");
+}
+
+fn console_restoreCursor(): void {
+    console:_write(_consoleEsc() + "8");
+}
+
+fn console_moveCursor(dx: int, dy: int): void {
+    if (dx > 0) {
+        console:_write(_consoleCsi() + convert:intToString(dx) + "C");
+    }
+    if (dx < 0) {
+        console:_write(_consoleCsi() + convert:intToString(-dx) + "D");
+    }
+    if (dy > 0) {
+        console:_write(_consoleCsi() + convert:intToString(dy) + "B");
+    }
+    if (dy < 0) {
+        console:_write(_consoleCsi() + convert:intToString(-dy) + "A");
+    }
+}
+
+fn console_writeAt(x: int, y: int, value: string): void {
+    console:setCursor(x, y);
+    console:write(value);
+}
+
+fn console_putChar(x: int, y: int, value: string): void {
+    console:setCursor(x, y);
+    console:write(value);
+}
+
+fn console_fg256(color: int): void {
+    console:_write(_consoleCsi() + "38;5;" + convert:intToString(color) + "m");
+}
+
+fn console_bg256(color: int): void {
+    console:_write(_consoleCsi() + "48;5;" + convert:intToString(color) + "m");
+}
+
+fn console_fgRgb(red: int, green: int, blue: int): void {
+    console:_write(
+        _consoleCsi()
+        + "38;2;"
+        + convert:intToString(red)
+        + ";"
+        + convert:intToString(green)
+        + ";"
+        + convert:intToString(blue)
+        + "m"
+    );
+}
+
+fn console_bgRgb(red: int, green: int, blue: int): void {
+    console:_write(
+        _consoleCsi()
+        + "48;2;"
+        + convert:intToString(red)
+        + ";"
+        + convert:intToString(green)
+        + ";"
+        + convert:intToString(blue)
+        + "m"
+    );
+}
+
+fn console_bold(): void {
+    console:_write(_consoleCsi() + "1m");
+}
+
+fn console_dim(): void {
+    console:_write(_consoleCsi() + "2m");
+}
+
+fn console_underline(): void {
+    console:_write(_consoleCsi() + "4m");
+}
+
+fn console_reverse(): void {
+    console:_write(_consoleCsi() + "7m");
+}
+
+fn console_italic(): void {
+    console:_write(_consoleCsi() + "3m");
+}
+
+fn console_resetAttrs(): void {
+    console:_write(_consoleCsi() + "0m");
+}
+
+fn console_setTitle(value: string): void {
+    console:_write(_consoleEsc() + "]0;" + value + strings:fromBytes({7}));
+}
+
+fn console_reset(): void {
+    console:_write(_consoleCsi() + "0m" + _consoleCsi() + "?25h");
+}
+
+fn console_restore(): void {
+    console:_write(
+        _consoleCsi() + "?1049l" + _consoleCsi() + "0m" + _consoleCsi() + "?25h"
+    );
+}
+
+fn console_readKey(timeoutMs: int): int {
+    return console:_control(3, timeoutMs);
+}
+
+fn console_pollKey(): int {
+    return console:_control(4, 0);
+}
+
+fn console_readChar(): int {
+    return console:_control(5, 0);
+}
+
+fn console_eof(): bool {
+    return console:_control(6, 0) != 0;
+}
+
+fn console_setRawMode(enabled: bool): void {
+    console:_control(7, _consoleBool(enabled));
+}
+
+fn console_setEcho(enabled: bool): void {
+    console:_control(8, _consoleBool(enabled));
 }

@@ -64,6 +64,21 @@ function runFixture(wasmPath) {
     new Uint8Array(memory.buffer, pointer, bytes.length).set(bytes);
     return bytes.length;
   };
+  env.console_write = (pointer, length) => {
+    process.stdout.write(readString(pointer, length));
+  };
+  env.console_control = (command, argument) => {
+    switch (command) {
+      case 0: return 80;
+      case 1: return 24;
+      case 2:
+      case 11: return process.stdout.isTTY ? 1 : 0;
+      case 3:
+      case 4:
+      case 5: return -1;
+      default: return 0;
+    }
+  };
   env.console_beep = (duration, frequency) => {
     if (duration < 0 || frequency < 37 || frequency > 32767)
       fail(`${stem}: invalid console beep parameters`);

@@ -57,6 +57,32 @@ def run(filename, fuel, max_memory_mib):
                        wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()],
                                          [wasmtime.ValType.i32()]),
                        console_read, access_caller=True)
+    def console_write(caller, ptr, length):
+        memory = caller.get("memory")
+        if ptr < 0 or length < 0 or ptr + length > memory.data_len(caller):
+            raise wasmtime.Trap("Invalid console string range")
+        sys.stdout.write(bytes(memory.read(caller, ptr, ptr + length)).decode("utf-8"))
+        sys.stdout.flush()
+    linker.define_func("env", "console_write",
+                       wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()], []),
+                       console_write, access_caller=True)
+    def console_control(command, argument):
+        if command == 0:
+            return 80
+        if command == 1:
+            return 24
+        if command in (2, 11):
+            return 1 if sys.stdout.isatty() else 0
+        if command == 9:
+            sys.stdout.flush()
+            return 0
+        if command in (3, 4, 5):
+            return -1
+        return 0
+    linker.define_func("env", "console_control",
+                       wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()],
+                                         [wasmtime.ValType.i32()]),
+                       console_control)
     def console_beep(duration, frequency):
         if duration < 0 or frequency < 37 or frequency > 32767:
             raise wasmtime.Trap("Invalid console beep parameters")

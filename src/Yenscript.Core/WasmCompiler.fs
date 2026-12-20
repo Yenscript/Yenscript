@@ -2732,9 +2732,16 @@ module WasmCompiler =
                                 r, n + "." + name, [ typ, value ]
                             | _ -> abort "E108" "Invalid receiver" expr.Span.Start
 
-                        match findSignature hostSignatures reference memberName with
+                        let target =
+                            match findSignature hostSignatures reference memberName with
+                            | Some(index, parameters, ret) -> Some(HostFunctionCall index, parameters, ret)
+                            | None ->
+                                findSignature packageSignatures reference (memberName.Replace(".", "_"))
+                                |> Option.map (fun (call, parameters, ret) -> FunctionCall call, parameters, ret)
+
+                        match target with
                         | None -> abort "E108" ("Unknown native method: " + name) expr.Span.Start
-                        | Some(index, parameters, ret) ->
+                        | Some(instruction, parameters, ret) ->
                             if receiverValues.Length + args.Length <> parameters.Length then
                                 abort "E110" "Method argument count mismatch" expr.Span.Start
 
@@ -2748,11 +2755,7 @@ module WasmCompiler =
 
                             let argCode, argCleanup = argumentsCode locals args expectedArgs
 
-                            ret,
-                            (receiverValues |> List.collect snd)
-                            @ argCode
-                            @ [ HostFunctionCall index ]
-                            @ argCleanup
+                            ret, (receiverValues |> List.collect snd) @ argCode @ [ instruction ] @ argCleanup
                 | Name n ->
                     match Map.tryFind n locals with
                     | Some(index, t) -> t, [ LocalGet index ]

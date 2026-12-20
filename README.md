@@ -162,6 +162,8 @@ Each source `export fn` adds one named export with the function's machine signat
 (i32 slots, or f32 for `float`).
 The core `env` functions are `console_print`, `console_warning`,
 `console_error` (each accepting UTF-8 `(ptr, len)`), `console_read(ptr, capacity) -> written`,
+`console_write(ptr, len)` for newline-free output, `console_control(command, argument) -> i32`
+for terminal/TUI queries and controls,
 `console_beep(milliseconds, frequency) -> ()`,
 `console_get_background_color() -> color`, `console_set_background_color(color) -> ()`,
 `console_get_text_color() -> color`, `console_set_text_color(color) -> ()`,

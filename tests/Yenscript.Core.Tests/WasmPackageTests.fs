@@ -11,7 +11,7 @@ module WasmPackageTests =
     let ``system console is declared in embedded package data`` () =
         let package = WasmPackages.loadSystem () |> TestHelpers.unwrap
         Assert.Equal("system", package.Name)
-        Assert.Equal(11, package.Objects.["console"].Length)
+        Assert.Equal(13, package.Objects.["console"].Length)
         Assert.Equal("console_print", package.Objects.["console"].Head.Import)
 
     [<Fact>]
@@ -22,6 +22,22 @@ module WasmPackageTests =
         Assert.Contains("byteAt", names)
         Assert.Contains("sliceBytes", names)
         Assert.Contains("fromBytes", names)
+
+    [<Fact>]
+    let ``system console wrappers are Yenscript package functions`` () =
+        let system = WasmPackages.loadSystem () |> TestHelpers.unwrap
+        let names = system.UserFunctions |> List.map (fun f -> f.Name)
+        Assert.Contains("console_clear", names)
+        Assert.Contains("console_write", names)
+        Assert.Contains("console_writeAt", names)
+        Assert.Contains("console_size", names)
+
+        let source =
+            "using package system; from system import *; fn main() { console:write(\"x\"); console:writeAt(1, 2, \"y\"); console:fgRgb(1, 2, 3); const size: ConsoleSize = console:size(); }"
+
+        match WasmCompiler.compile source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
 
     [<Fact>]
     let ``external declarations become typed host imports`` () =

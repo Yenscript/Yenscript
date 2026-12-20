@@ -120,6 +120,18 @@ input buffer; longer lines are truncated by the host. At end of input the result
 an empty string. The automatically generated string follows the current ownership
 mode (legacy/manual or automatic).
 
+The expanded terminal helpers are ordinary Yenscript functions in the `system`
+package, exposed as methods of the same `console` object: `write`, `writeRaw`,
+`flush`, `clear`, `clearLine`, `clearRegion`, `enterAltScreen`, `exitAltScreen`,
+`scroll`, `setScrollRegion`, `width`, `height`, `size` (returns `ConsoleSize`),
+`isTty`, `supportsAnsi`, `enableVt`, `setCursor`, `hideCursor`, `showCursor`,
+`saveCursor`, `restoreCursor`, `moveCursor`, `writeAt`, `putChar`, `fg256`,
+`bg256`, `fgRgb`, `bgRgb`, `bold`, `dim`, `underline`, `reverse`, `italic`,
+`resetAttrs`, `setTitle`, `reset`, `restore`, `readKey`, `pollKey`, `readChar`,
+`eof`, `setRawMode`, and `setEcho`. Output helpers use ANSI sequences where
+applicable. The two host imports behind them are `env.console_write` and
+`env.console_control`; `console:_control` is an internal bridge.
+
 ### Console colors
 
 The `color` enum contains the C# `ConsoleColor` values in the same order:

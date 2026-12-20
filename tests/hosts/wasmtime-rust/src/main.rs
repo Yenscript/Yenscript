@@ -106,6 +106,31 @@ fn run() -> Result<bool> {
             Ok(())
         },
     )?;
+    linker.func_wrap(
+        "env",
+        "console_write",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<()> {
+            let text = read_host_string(&mut caller, ptr, len)?;
+            print!("{text}");
+            std::io::stdout().flush()?;
+            Ok(())
+        },
+    )?;
+    linker.func_wrap(
+        "env",
+        "console_control",
+        move |command: i32, _argument: i32| -> i32 {
+            match command {
+                0 => 80,
+                1 => 24,
+                2 | 11 => {
+                    if std::io::IsTerminal::is_terminal(&std::io::stdout()) { 1 } else { 0 }
+                }
+                3 | 4 | 5 => -1,
+                _ => 0,
+            }
+        },
+    )?;
     const FOREGROUND_CODES: [i32; 16] = [
         30, 34, 32, 36, 31, 35, 33, 37, 90, 94, 92, 96, 91, 95, 93, 97,
     ];

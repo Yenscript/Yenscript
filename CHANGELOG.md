@@ -36,6 +36,12 @@ compiler; see [roadmap.md](roadmap.md).
   package or `using` declaration is needed. Manual mode calls use integer
   handles; automatic mode exposes `AomHandle` and compiler-managed ownership.
   `aom.*` imports remain lazy and are emitted only when the namespace is used.
+- Expanded `system.console` for terminal/TUI work: newline-free and raw output,
+  flush, clear/region/scroll/alternate-screen operations, cursor control,
+  256-color and RGB attributes, terminal size/TTY detection, non-blocking key
+  input, raw/echo control, EOF reporting, and title/reset helpers. High-level
+  methods are Yenscript functions in the `system` package over the
+  `console_write`/`console_control` host imports.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.
