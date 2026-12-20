@@ -19,8 +19,8 @@ fn factorial(n: int): int {
 }
 
 fn main() {
-    var result: int = factorial(5);
-console:print("result=" + convert:intToString(result));
+    const result: int = factorial(5);
+    console:print("result=" + convert:intToString(result));
     for (var i: int = 0; i < 3; i = i + 1) {
         console:warning("iteration");
     }
@@ -28,8 +28,9 @@ console:print("result=" + convert:intToString(result));
 ```
 
 The required entry point is `fn main()`, with no parameters and a void return type.
-Package and function declarations remain at module scope; executable statements belong
-inside functions. The host explicitly calls the `_start` export once; there is no WASM start section.
+Package/module imports, records, constants, and function declarations remain at
+module scope; executable statements belong inside functions. The host explicitly
+calls the `_start` export once; there is no WASM start section.
 
 ## Build the compiler
 
@@ -112,6 +113,29 @@ Absolute paths are allowed. Restrict resolver access in the host when handling u
 A package declares a host API through native declarations (the host links their WASM
 imports) and may also contain Yenscript functions, which are compiled into the module
 that imports the package.
+
+## Modules
+
+An ordinary `.ys` file can be imported as a module. Module paths are resolved relative
+to the importing source file, in the same way as package paths:
+
+```yenscript
+using module "lib/geometry.ys" as geometry;
+from geometry import *;
+
+fn main() {
+    const p: Point = Point { x: 3.0, y: 4.0 };
+    console:print(convert:floatToString(geometry:length(p)));
+    console:print(convert:floatToString(length(p)));
+}
+```
+
+`using module` registers the alias; `from <alias> import *;` makes the module's
+functions, records, and compile-time constants available unqualified. Qualified calls
+such as `geometry:length(...)` and qualified types such as `geometry.Point` are also
+supported. Modules can themselves use packages and other modules, and may carry their
+own ownership directive. Only the executing file needs the single `fn main()` entry
+point.
 
 ## Ownership modes
 

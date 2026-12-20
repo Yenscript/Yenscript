@@ -29,6 +29,8 @@ Checkboxes describe development capabilities, not published release availability
       packages (`using package math;` and `using package json;`).
 - [x] Optional automatic ownership directive for ordinary strings/tables and
       `@managed` native handles, with compiler-generated ownership and no GC.
+- [x] Ordinary `.ys` modules with `using module` / `from ... import *`, including
+      nested module and package dependencies.
 
 ## M1 - ordered milestones
 
@@ -59,9 +61,12 @@ are complete; M1.5 table Append/Resize, M1.6 const, and M1.7 pow overflow are co
 
 ## M2 - after all of M1
 
-Reference counting and ownership paths; records; u32 and bitwise operations;
-module globals; multi-source modules; string-keyed maps; result/option values;
-byte/codepoint string operations; core-opcode float math; named imports.
+Already implemented ahead of the v0.1 release: automatic ownership/reference
+counting, records/value semantics, and multi-source `.ys` modules.
+
+Still planned: u32 and bitwise operations; module globals; string-keyed maps;
+result/option values; byte/codepoint string operations; core-opcode float math;
+named imports.
 Transcendental functions without core WASM opcodes require explicit host/software
 implementations, not fictional intrinsic opcodes. Cyclic-reference handling and
 weak references need separate design.
@@ -75,7 +80,7 @@ weak references need separate design.
 - [x] Stronger bounds for deeply nested syntax, source size, and very large dependency graphs.
 - [ ] Host-configurable compilation budgets and cancellation in the pure frontend.
 - [ ] Exhaustive malformed-binary fuzzing for metadata reader.
-- [ ] Coalescing/splitting allocator blocks and optional reference ownership support.
+- [ ] Coalescing/splitting allocator blocks.
 - [ ] Consider GC only with an explicit ownership and host interoperability design.
 - [ ] More precise expected-type propagation for mixed nested empty table literals.
 - [x] Package manifest syntax diagnostics rendered against the package file with position.

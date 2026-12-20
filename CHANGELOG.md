@@ -18,6 +18,10 @@ compiler; see [roadmap.md](roadmap.md).
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the
   importing file just like package manifests.
+- Documentation refresh: README and the language reference cover `.ys` modules;
+  the v0.1 checklist and roadmap now record the already implemented records,
+  ownership/reference counting, and modules as extras beyond the original v0.1
+  minimum.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

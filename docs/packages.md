@@ -6,6 +6,12 @@ plugins: `system`, `math`, `json`, `encoding`, `text`, `collections`, and `opera
 or host-supplied text. Built-in package APIs are documented in
 [Built-in packages](builtin-packages.md).
 
+Ordinary `.ys` source modules are a separate mechanism from `.ysp` package
+manifests. They are imported with `using module "path.ys" as alias;` and can expose
+functions, records, and top-level constants; see
+[Modules](language.md#modules). Module paths also resolve relative to the importing
+source file.
+
 ## Resolution
 
 ```yenscript
