@@ -1,0 +1,48 @@
+# Yenscript v0.1.0 release notes
+
+This release is the first release of the embeddable core WebAssembly compiler
+line. It is a breaking migration from the previous implementation line.
+
+## Highlights
+
+- F# compiler core and C# CLI with a typed WebAssembly IR, WAT emission, and
+  embedded WABT `wat2wasm`.
+- `int`, `bool`, `float`, `string`, `table<T>`, enums, native host types/objects,
+  records with value semantics, and `table<Record>`.
+- Automatic ownership/reference counting for strings, tables, records, and
+  `@managed` native handles.
+- Package manifests (`.ysp`) and ordinary `.ys` modules, with nested imports and
+  canonical package identities.
+- `switch` statements/expressions, `if` expressions, string interpolation,
+  compile-time constants, `export fn`, and deterministic PRNG/OS helper packages.
+- Cross-target Yenrun executable packing: a Windows, Linux, or macOS Yenrun
+  bundle can append a wasm module to a host for any supported target
+  (`win-x64`, `linux-x64`, `osx-x64`, `osx-arm64`).
+
+## Requirements and compatibility
+
+- Build: .NET 9 SDK (a newer SDK may build; managed execution needs a .NET 9
+  runtime, as described in the README).
+- Published Native AOT compiler binaries are self-contained.
+- Generated modules export `memory`, `alloc`, `free`, and `_start`; individual
+  source functions may add `export fn` exports.
+- WebAssembly metadata uses version 2.
+
+## Not included in v0.1
+
+- Garbage collection and cyclic-reference handling.
+- WASI, threads, async/await, and event-oriented runtime support.
+- User-defined generics, closures, maps, and `result`/`option`.
+- Filesystem/network/process APIs beyond explicit host packages.
+- macOS/ARM64 compiler publication from this release cycle; the Yenrun host
+  bundles cover macOS x64 and arm64.
+
+## Known release notes
+
+- `win-x64` and `linux-x64` Native AOT compiler artifacts are built on matching
+  native runners by the release workflow. Native AOT cross-OS compilation is
+  not supported by .NET.
+- The Windows default-host Yenrun CI verification is still separate from the
+  Linux default-host job.
+- Package security review results and accepted risks are recorded in
+  `DEPENDENCIES.md`.
