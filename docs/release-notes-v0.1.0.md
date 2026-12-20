@@ -11,6 +11,9 @@ line. It is a breaking migration from the previous implementation line.
   records with value semantics, and `table<Record>`.
 - Automatic ownership/reference counting for strings, tables, records, and
   `@managed` native handles.
+- Built-in AOM namespace for the Yenrun host ABI: no AOM package manifest or
+  import is required, manual mode uses integer handles, and automatic mode uses
+  `AomHandle` with compiler-managed ownership.
 - Package manifests (`.ysp`) and ordinary `.ys` modules, with nested imports and
   canonical package identities.
 - `switch` statements/expressions, `if` expressions, string interpolation,
