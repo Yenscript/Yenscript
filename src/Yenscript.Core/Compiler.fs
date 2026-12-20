@@ -10,6 +10,9 @@ module Compiler =
     let compileWithPackagesAndModules packages modules source =
         WasmCompiler.compileWithPackagesAndModules packages modules source
 
+    let compileWithPackageIdentitiesAndModules packages modules identities source =
+        WasmCompiler.compileWithPackageIdentitiesAndModules packages modules identities source
+
 module Core =
     let compile source = Compiler.compile source
 
@@ -18,3 +21,6 @@ module Core =
 
     let compileWithPackagesAndModules packages modules source =
         Compiler.compileWithPackagesAndModules packages modules source
+
+    let compileWithPackageIdentitiesAndModules packages modules identities source =
+        Compiler.compileWithPackageIdentitiesAndModules packages modules identities source

@@ -8,7 +8,9 @@ module WasmCompiler =
         { Severity = Severity.Error
           Code = code
           Message = message
-          Position = position }
+          Position = position
+          EndPosition = None
+          File = None }
 
     let private failure code message position =
         Error [ diagnostic code message position ]
@@ -823,7 +825,9 @@ module WasmCompiler =
                                     + string diagnostic.Position.Column
                                     + "): "
                                     + diagnostic.Message
-                                Position = { Line = 1; Column = 1 } })
+                                Position = { Line = 1; Column = 1 }
+                                EndPosition = diagnostic.EndPosition
+                                File = diagnostic.File })
 
                     Error diagnostics)
 
@@ -4307,7 +4311,9 @@ module WasmCompiler =
                                     + string diagnostic.Position.Column
                                     + "): "
                                     + diagnostic.Message
-                                Position = { Line = 1; Column = 1 } })
+                                Position = { Line = 1; Column = 1 }
+                                EndPosition = diagnostic.EndPosition
+                                File = diagnostic.File })
                     | None -> diagnostics
 
                 Error diagnostics)
@@ -4501,6 +4507,7 @@ module WasmCompiler =
     let private lowerUnchecked
         (sources: Map<string, string>)
         (modules: Map<string, string>)
+        (identities: Map<string, string>)
         source
         (report: string -> unit)
         =
@@ -4508,7 +4515,10 @@ module WasmCompiler =
             sources
             |> Map.toList
             |> List.map (fun (reference, text) ->
-                WasmPackages.parse text |> Result.map (fun package -> reference, package))
+                WasmPackages.parse text
+                |> Result.map (fun package ->
+                    let identity = Map.tryFind reference identities |> Option.defaultValue reference
+                    reference, { package with Identity = identity }))
 
         let parsedModules =
             modules
@@ -4516,7 +4526,7 @@ module WasmCompiler =
             |> List.map (fun (reference, text) ->
                 Parser.parse text
                 |> Result.bind (fun syntax -> WasmPackages.fromModule reference syntax)
-                |> Result.map (fun package -> reference, package))
+                |> Result.map (fun package -> reference, { package with Identity = reference }))
 
         let errors =
             (parsed @ parsedModules)
@@ -4546,53 +4556,147 @@ module WasmCompiler =
                              | _ -> None)
                          |> Map.ofList)
 
-                let missing =
+                let packageDiagnostic code message (file: string option) position endPosition =
+                    { Severity = Severity.Error
+                      Code = code
+                      Message = message
+                      Position = position
+                      EndPosition = endPosition
+                      File = file }
+
+                let dependencyDiagnostics =
                     packages
                     |> Map.toList
-                    |> List.tryPick (fun (_, package) ->
+                    |> List.collect (fun (_, package) ->
                         package.Dependencies
-                        |> List.tryPick (fun (reference, version) ->
-                            match Map.tryFind reference packages with
-                            | None -> Some("Missing dependency: " + reference)
-                            | Some dependency when dependency.Version <> version ->
-                                Some("Dependency version mismatch: " + reference)
+                        |> List.choose (fun dependency ->
+                            match Map.tryFind dependency.Reference packages with
+                            | None ->
+                                Some(
+                                    packageDiagnostic
+                                        "E212"
+                                        ("Missing dependency: " + dependency.Reference)
+                                        (Some package.Identity)
+                                        dependency.Span.Start
+                                        (Some dependency.Span.End)
+                                )
+                            | Some target when target.Version <> dependency.Version ->
+                                Some(
+                                    packageDiagnostic
+                                        "E212"
+                                        ("Dependency version mismatch: "
+                                         + dependency.Reference
+                                         + " requires "
+                                         + dependency.Version
+                                         + ", found "
+                                         + target.Version)
+                                        (Some package.Identity)
+                                        dependency.Span.Start
+                                        (Some dependency.Span.End)
+                                )
                             | _ -> None))
+                    |> List.distinct
+
+                let nameConflicts =
+                    packages
+                    |> Map.toList
+                    |> List.map snd
+                    |> List.groupBy (fun package -> package.Name)
+                    |> List.choose (fun (name, group) ->
+                        let distinct =
+                            group
+                            |> List.map (fun package -> { package with Identity = "" })
+                            |> List.distinct
+
+                        if distinct.Length > 1 then
+                            let second = group.[1]
+
+                            Some(
+                                packageDiagnostic
+                                    "E212"
+                                    ("Conflicting package manifests with the same name: " + name)
+                                    (Some second.Identity)
+                                    { Line = 1; Column = 1 }
+                                    None
+                            )
+                        else
+                            None)
+
+                let identityConflicts =
+                    packages
+                    |> Map.toList
+                    |> List.groupBy (fun (_, package) -> package.Identity)
+                    |> List.choose (fun (identity, group) ->
+                        if (group |> List.map snd |> List.distinct |> List.length) > 1 then
+                            Some(
+                                packageDiagnostic
+                                    "E212"
+                                    ("Conflicting package sources for identity: " + identity)
+                                    (Some identity)
+                                    { Line = 1; Column = 1 }
+                                    None
+                            )
+                        else
+                            None)
 
                 let reserved =
                     packages
-                    |> Map.exists (fun reference p ->
+                    |> Map.toList
+                    |> List.tryPick (fun (reference, package) ->
                         let declarations =
-                            p.Functions
-                            @ (p.Objects |> Map.toList |> List.collect snd)
-                            @ (p.Types |> Map.toList |> List.collect (fun (_, t) -> t.Methods @ t.Statics))
+                            package.Functions
+                            @ (package.Objects |> Map.toList |> List.collect snd)
+                            @ (package.Types
+                               |> Map.toList
+                               |> List.collect (fun (_, typ) -> typ.Methods @ typ.Statics))
 
-                        not (WasmPackages.isBuiltin reference)
-                        && (List.contains p.Name WasmPackages.builtinReferences
-                            || (declarations |> List.exists (fun f -> f.Module = "__yenscript"))))
+                        if
+                            not (WasmPackages.isBuiltin reference)
+                            && (List.contains package.Name WasmPackages.builtinReferences
+                                || (declarations |> List.exists (fun f -> f.Module = "__yenscript")))
+                        then
+                            Some(
+                                packageDiagnostic
+                                    "E212"
+                                    "Reserved built-in namespace cannot be overridden"
+                                    (Some package.Identity)
+                                    { Line = 1; Column = 1 }
+                                    None
+                            )
+                        else
+                            None)
 
-                let rec cycle active reference =
-                    Set.contains reference active
-                    || (packages.[reference].Dependencies
-                        |> List.exists (fun (dependency, _) ->
-                            Map.containsKey dependency packages
-                            && cycle (Set.add reference active) dependency))
+                let rec findCycle active (package: WasmPackage) =
+                    package.Dependencies
+                    |> List.tryPick (fun dependency ->
+                        match Map.tryFind dependency.Reference packages with
+                        | None -> None
+                        | Some target when Set.contains target.Identity active -> Some(package, dependency, target)
+                        | Some target -> findCycle (Set.add package.Identity active) target)
 
-                let cyclic = packages |> Map.exists (fun r _ -> cycle Set.empty r)
-
-                let conflicts =
+                let cycleDiagnostic =
                     packages
                     |> Map.toList
-                    |> List.groupBy (fun (_, p) -> p.Name)
-                    |> List.exists (fun (_, versions) -> versions |> List.map snd |> List.distinct |> List.length > 1)
+                    |> List.tryPick (fun (_, package) -> findCycle Set.empty package)
+                    |> Option.map (fun (package, dependency, target) ->
+                        packageDiagnostic
+                            "E212"
+                            ("Cyclic package dependency: " + package.Name + " -> " + target.Name)
+                            (Some package.Identity)
+                            dependency.Span.Start
+                            (Some dependency.Span.End))
 
-                match missing with
-                | Some message -> failure "E212" message { Line = 1; Column = 1 }
-                | None when reserved ->
-                    failure "E212" "Reserved built-in namespace cannot be overridden" { Line = 1; Column = 1 }
-                | None when cyclic -> failure "E212" "Cyclic package dependencies" { Line = 1; Column = 1 }
-                | None when conflicts ->
-                    failure "E212" "Conflicting package manifests with the same name" { Line = 1; Column = 1 }
-                | None -> lowerPackages packages source report)
+                let diagnostics =
+                    dependencyDiagnostics
+                    @ nameConflicts
+                    @ identityConflicts
+                    @ (reserved |> Option.toList)
+                    @ (cycleDiagnostic |> Option.toList)
+
+                if not diagnostics.IsEmpty then
+                    Error diagnostics
+                else
+                    lowerPackages packages source report)
 
     /// Resource limits for untrusted input. They are checked before parsing so
     /// that oversized sources cannot force unbounded work. The values are
@@ -4604,6 +4708,7 @@ module WasmCompiler =
     let private lowerWithPackagesCore
         (sources: Map<string, string>)
         (modules: Map<string, string>)
+        (identities: Map<string, string>)
         source
         (report: string -> unit)
         =
@@ -4628,17 +4733,17 @@ module WasmCompiler =
                  + " UTF-8 bytes in total")
                 { Line = 1; Column = 1 }
         else
-            lowerUnchecked sources modules source report
+            lowerUnchecked sources modules identities source report
 
     let lowerWithPackages (sources: Map<string, string>) source =
-        lowerWithPackagesCore sources Map.empty source ignore
+        lowerWithPackagesCore sources Map.empty Map.empty source ignore
 
     /// Same as lowerWithPackages, reporting the frontend stage names as they start.
     let lowerWithPackagesProgress (sources: Map<string, string>) source report =
-        lowerWithPackagesCore sources Map.empty source report
+        lowerWithPackagesCore sources Map.empty Map.empty source report
 
     let lowerWithPackagesAndModules (sources: Map<string, string>) (modules: Map<string, string>) source =
-        lowerWithPackagesCore sources modules source ignore
+        lowerWithPackagesCore sources modules Map.empty source ignore
 
     let lowerWithPackagesAndModulesProgress
         (sources: Map<string, string>)
@@ -4646,7 +4751,18 @@ module WasmCompiler =
         source
         report
         =
-        lowerWithPackagesCore sources modules source report
+        lowerWithPackagesCore sources modules Map.empty source report
+
+    let lowerWithPackageIdentities (sources: Map<string, string>) (identities: Map<string, string>) source =
+        lowerWithPackagesCore sources Map.empty identities source ignore
+
+    let lowerWithPackageIdentitiesAndModules
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        (identities: Map<string, string>)
+        source
+        =
+        lowerWithPackagesCore sources modules identities source ignore
 
     /// Exposes typed IR for tests and embedders without invoking tools or performing I/O.
     let lower source = lowerWithPackages Map.empty source
@@ -4658,9 +4774,18 @@ module WasmCompiler =
         lowerWithPackagesAndModules sources modules source
         |> Result.map WasmEmitter.emit
 
+    let compileWithPackageIdentitiesAndModules
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        (identities: Map<string, string>)
+        source
+        =
+        lowerWithPackageIdentitiesAndModules sources modules identities source
+        |> Result.map WasmEmitter.emit
+
     /// Compiles and reports frontend stages: parse, resolve, lower, emit.
     let compileWithPackagesProgress (sources: Map<string, string>) source (report: string -> unit) =
-        lowerWithPackagesCore sources Map.empty source report
+        lowerWithPackagesCore sources Map.empty Map.empty source report
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -4671,7 +4796,19 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules source report
+        lowerWithPackagesCore sources modules Map.empty source report
+        |> Result.map (fun ir ->
+            report "emit"
+            WasmEmitter.emit ir)
+
+    let compileWithPackageIdentitiesAndModulesProgress
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        (identities: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
+        lowerWithPackagesCore sources modules identities source report
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)

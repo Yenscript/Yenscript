@@ -70,7 +70,9 @@ module Lexer =
                     Message = message
                     Position =
                       { Line = int stream.Position.Line
-                        Column = int stream.Position.Column } } ]
+                        Column = int stream.Position.Column }
+                    EndPosition = None
+                    File = None } ]
 
     /// Tracks nesting for recursive parsers. The depth is restored after the
     /// inner parser returns, on success and on failure, so backtracking cannot

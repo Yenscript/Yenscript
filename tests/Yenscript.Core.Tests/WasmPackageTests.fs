@@ -298,3 +298,40 @@ module WasmPackageTests =
         with
         | Ok _ -> ()
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``dependency diagnostics carry canonical identity and span`` () =
+        let a = "package a; version \"1\";\nrequires \"b\" version \"2\";"
+        let b = "package b; version \"1\";"
+        let identities = Map.ofList [ "a", "file:///a.ysp"; "b", "file:///b.ysp" ]
+
+        match
+            WasmCompiler.compileWithPackageIdentitiesAndModules
+                (Map.ofList [ "a", a; "b", b ])
+                Map.empty
+                identities
+                "fn main() {}"
+        with
+        | Error [ diagnostic ] ->
+            Assert.Equal("E212", diagnostic.Code)
+            Assert.Equal(Some "file:///a.ysp", diagnostic.File)
+            Assert.Equal(2, diagnostic.Position.Line)
+            Assert.True(diagnostic.EndPosition.IsSome)
+        | other -> failwithf "%A" other
+
+    [<Fact>]
+    let ``manifest conflicts are ignored for identical declarations`` () =
+        let package = "package shared; version \"1\"; fn f(): int { return 1; }"
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "a", package; "b", package ]) "fn main() {}" with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``different declarations under one manifest name are rejected`` () =
+        let a = "package shared; version \"1\"; fn f(): int { return 1; }"
+        let b = "package shared; version \"1\"; fn g(): int { return 2; }"
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "a", a; "b", b ]) "fn main() {}" with
+        | Error [ diagnostic ] -> Assert.Equal("E212", diagnostic.Code)
+        | other -> failwithf "%A" other

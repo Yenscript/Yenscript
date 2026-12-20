@@ -11,4 +11,6 @@ type Diagnostic =
     { Severity: Severity
       Code: string
       Message: string
-      Position: Position }
+      Position: Position
+      EndPosition: Position option
+      File: string option }

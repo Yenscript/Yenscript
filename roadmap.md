@@ -85,7 +85,7 @@ weak references need separate design.
 - [ ] More precise expected-type propagation for mixed nested empty table literals.
 - [x] Package manifest syntax diagnostics rendered against the package file with position.
 - [x] Reject a package file reached through inconsistent reference strings.
-- [ ] Canonical package identity API and structured dependency diagnostics with spans.
+- [x] Canonical package identity API and structured dependency diagnostics with spans.
 - [x] Second-engine (Node/V8) execution of the fixture suite in CI.
 - [x] Runnable Rust/Wasmtime host, locked dependencies, fixture/trap checks and CI build/run steps (M1.0 test infrastructure).
 - [ ] Stable AOT-compatible parser dependency and dependency security reviews.

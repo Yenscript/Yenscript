@@ -41,7 +41,19 @@ diagnostic codes and positions unchanged.
 | Wasmtime | 38.0.0 | tests and examples only | Python package; Rust host pins 38 with `Cargo.lock` |
 | xUnit, FsCheck | 2.9.2 / 3.2.0 | tests | Not shipped |
 
-## Known open item
+## Lock files and security review
 
-A full dependency security review (advisories, transitive graphs, lock files) is
-still tracked in [roadmap.md](roadmap.md) under "Further reliability work".
+All four Yenscript projects have committed `packages.lock.json` dependency
+lock files. `Directory.Build.props` enables `RestorePackagesWithLockFile`, and
+CI restores with `--locked-mode` so an unreviewed transitive change fails the
+build instead of silently entering a release.
+
+Review performed on 2026-12-20: `dotnet list Yenscript.sln package --vulnerable
+--include-transitive` reported no known vulnerable packages for
+`Yenscript.Core`, `Yenscript.Cli`, `Yenscript.Core.Tests`, or
+`Yenscript.Cli.Tests` against the configured NuGet sources.
+
+The FParsec `2.0.0-beta2` prerelease risk remains explicitly accepted above:
+the version is pinned, parse behavior is covered by the grammar tests and
+fixture baseline, and upgrades require a deliberate lock-file update and test
+run. Revisit that decision when a stable 2.x release is available.

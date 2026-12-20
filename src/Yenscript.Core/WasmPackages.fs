@@ -27,11 +27,17 @@ type ModuleInfo =
       Ownership: OwnershipMode
       DefaultAlias: string }
 
+type PackageDependency =
+    { Reference: string
+      Version: string
+      Span: SourceSpan }
+
 type WasmPackage =
     {
+        Identity: string
         Name: string
         Version: string
-        Dependencies: (string * string) list
+        Dependencies: PackageDependency list
         Functions: HostSignature list
         /// Yenscript functions implemented in the package and compiled with the module.
         UserFunctions: FunctionDeclaration list
@@ -43,6 +49,14 @@ type WasmPackage =
     }
 
 module WasmPackages =
+    let dependencyDiagnostic code message (file: string) (span: SourceSpan) : Diagnostic =
+        { Severity = Severity.Error
+          Code = code
+          Message = message
+          Position = span.Start
+          EndPosition = Some span.End
+          File = Some file }
+
     type private Declaration =
         | Func of HostSignature
         | Code of FunctionDeclaration
@@ -152,16 +166,30 @@ module WasmPackages =
                  | TopLevel.Record r -> preturn (Record r)
                  | _ -> fail "expected a record declaration")
 
+    let private dependency =
+        pipe3
+            getPosition
+            (keyword "requires"
+             >>. pipe2 stringLiteral (keyword "version" >>. stringLiteral .>> symbol ";") (fun p v -> p, v))
+            getPosition
+            (fun start (p, v) finish ->
+                let toPosition (position: FParsec.Position) =
+                    { Line = int position.Line
+                      Column = int position.Column }
+
+                { Reference = p
+                  Version = v
+                  Span =
+                    { Start = toPosition start
+                      End = toPosition finish } })
+
     let private parser =
         whitespace
         >>. keyword "package"
         >>. pipe4
             (identifier .>> symbol ";")
             (keyword "version" >>. stringLiteral .>> symbol ";")
-            (many (
-                keyword "requires"
-                >>. pipe2 stringLiteral (keyword "version" >>. stringLiteral .>> symbol ";") (fun p v -> p, v)
-            ))
+            (many dependency)
             (many declaration)
             (fun n v deps declarations -> n, v, deps, declarations)
         .>> eof
@@ -211,16 +239,21 @@ module WasmPackages =
                     [ { Severity = Severity.Error
                         Code = "E210"
                         Message = "export fn is not allowed in a package"
-                        Position = f.Span.Start } ]
+                        Position = f.Span.Start
+                        EndPosition = Some f.Span.End
+                        File = None } ]
             | None when invalid ->
                 Result.Error
                     [ { Severity = Severity.Error
                         Code = "E211"
                         Message = "Duplicate declaration or invalid package version"
-                        Position = { Line = 1; Column = 1 } } ]
+                        Position = { Line = 1; Column = 1 }
+                        EndPosition = None
+                        File = None } ]
             | None ->
                 Result.Ok
-                    { Name = n
+                    { Identity = n
+                      Name = n
                       Version = v
                       Dependencies = deps
                       Functions =
@@ -282,7 +315,9 @@ module WasmPackages =
                 { Severity = Severity.Error
                   Code = code
                   Message = message
-                  Position = position }
+                  Position = position
+                  EndPosition = None
+                  File = Some reference }
             )
 
         for name, group in functions |> List.groupBy (fun f -> f.Name) do
@@ -324,7 +359,8 @@ module WasmPackages =
                 |> Option.defaultValue ManualOwnership
 
             Result.Ok
-                { Name = "\u0000module:" + reference
+                { Identity = reference
+                  Name = "\u0000module:" + reference
                   Version = "0.1.0"
                   Dependencies = []
                   Functions = []

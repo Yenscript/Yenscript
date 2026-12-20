@@ -25,7 +25,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - run: dotnet tool restore
-      - run: dotnet build Yenscript.sln -c Release -warnaserror
+      - run: dotnet restore Yenscript.sln --locked-mode
+      - run: dotnet build Yenscript.sln -c Release --no-restore -warnaserror
       - run: dotnet test Yenscript.sln -c Release --no-build
       - run: dotnet fantomas src/Yenscript.Core --check
       - run: dotnet fantomas tests/Yenscript.Core.Tests --check

@@ -23,14 +23,21 @@ public sealed class PackageLoadException : IOException
 /// Package manifests and ordinary `.ys` modules collected for one build.
 public sealed class WasmSourceSet
 {
-    public WasmSourceSet(FSharpMap<string, string> packages, FSharpMap<string, string> modules)
+    public WasmSourceSet(
+        FSharpMap<string, string> packages,
+        FSharpMap<string, string> modules,
+        FSharpMap<string, string> packageIdentities)
     {
         Packages = packages;
         Modules = modules;
+        PackageIdentities = packageIdentities;
     }
 
     public FSharpMap<string, string> Packages { get; }
     public FSharpMap<string, string> Modules { get; }
+
+    /// Maps every source-visible package reference to its canonical package identity.
+    public FSharpMap<string, string> PackageIdentities { get; }
 }
 
 /// File resolution belongs to the host, never to the compiler core.
@@ -45,17 +52,20 @@ public static class WasmPackageLoader
     {
         var syntax = Parser.parse(source);
         var packages = new Dictionary<string, string>(StringComparer.Ordinal);
+        var packageIdentities = new Dictionary<string, string>(StringComparer.Ordinal);
         var modules = new Dictionary<string, string>(StringComparer.Ordinal);
+
         if (syntax.IsError)
         {
-            return new WasmSourceSet(
-                MapModule.OfSeq(packages.Select(p => Tuple.Create(p.Key, p.Value))),
-                MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))));
+            return EmptySourceSet(packages, modules, packageIdentities);
         }
 
-        var active = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var visited = new HashSet<string>(active.Comparer);
-        var referencesByPath = new Dictionary<string, string>(active.Comparer);
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var active = new HashSet<string>(pathComparer);
+        var packageTextByIdentity = new Dictionary<string, string>(pathComparer);
+        var moduleTextByIdentity = new Dictionary<string, string>(pathComparer);
+        var packagePathsByReference = new Dictionary<string, string>(StringComparer.Ordinal);
+        var modulePathsByReference = new Dictionary<string, string>(StringComparer.Ordinal);
         var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(sourcePath))!;
 
         string ResolvePath(string reference, string directory, string extension)
@@ -69,44 +79,91 @@ public static class WasmPackageLoader
             return Path.GetFullPath(Path.Combine(directory, filename));
         }
 
-        string TakeSource(string sourceKind, string reference, string path)
+        string CanonicalIdentity(string path)
         {
-            if (referencesByPath.TryGetValue(path, out var previousReference)
-                && !string.Equals(previousReference, reference, StringComparison.Ordinal))
-                throw new IOException(
-                    $"{sourceKind} {path} is referenced as both \"{previousReference}\" and \"{reference}\"; use one consistent reference");
-            referencesByPath[path] = reference;
-
-            if (active.Contains(path))
-                throw new IOException($"{sourceKind} dependency cycle at {path}");
-
-            var text = File.ReadAllText(path);
-            var sources = sourceKind == "Module" ? modules : packages;
-            if (sources.TryGetValue(reference, out var existing) && existing != text)
-                throw new IOException($"Conflicting {sourceKind.ToLowerInvariant()} reference: {reference}");
-            sources[reference] = text;
-            return text;
+            var full = Path.GetFullPath(path);
+            // Same file reached through differently-cased Windows paths must
+            // produce one canonical identity.
+            return OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full;
         }
 
-        void VisitPackage(string reference, string directory)
+        void RegisterPackageReference(string reference, string identity, string text)
+        {
+            if (packagePathsByReference.TryGetValue(reference, out var previous)
+                && !string.Equals(previous, identity, StringComparison.Ordinal))
+                throw new IOException(
+                    $"Package reference \"{reference}\" resolves to both {previous} and {identity}; references must be unambiguous");
+
+            packagePathsByReference[reference] = identity;
+            packages[reference] = text;
+            packageIdentities[reference] = identity;
+        }
+
+        void VisitPackage(
+            string reference,
+            string directory,
+            string? requesterPath = null,
+            string? requesterText = null,
+            SourceSpan? requesterSpan = null)
         {
             if (WasmPackages.isBuiltin(reference)) return;
             if (active.Count >= 128 || packages.Count >= 1024)
                 throw new IOException("Package dependency graph exceeds resolver limits");
 
             var path = ResolvePath(reference, directory, ".ysp");
-            var text = TakeSource("Package", reference, path);
-            if (visited.Contains(path)) return;
+            var identity = CanonicalIdentity(path);
 
+            if (packagePathsByReference.TryGetValue(reference, out var previousIdentity)
+                && !string.Equals(previousIdentity, identity, StringComparison.Ordinal))
+                throw new IOException(
+                    $"Package reference \"{reference}\" resolves to both {previousIdentity} and {identity}; references must be unambiguous");
+
+            if (active.Contains(identity))
+            {
+                if (packageTextByIdentity.TryGetValue(identity, out var activeText))
+                    RegisterPackageReference(reference, identity, activeText);
+                return;
+            }
+
+            if (packageTextByIdentity.TryGetValue(identity, out var loadedText))
+            {
+                RegisterPackageReference(reference, identity, loadedText);
+                return;
+            }
+
+            if (!File.Exists(path) && requesterPath is not null && requesterText is not null && requesterSpan is not null)
+            {
+                throw new PackageLoadException(
+                    requesterPath,
+                    requesterText,
+                    new[]
+                    {
+                        WasmPackages.dependencyDiagnostic(
+                            "E205",
+                            "Missing dependency: " + reference,
+                            requesterPath,
+                            requesterSpan)
+                    });
+            }
+
+            var text = File.ReadAllText(path);
             var package = WasmPackages.parse(text);
             if (package.IsError)
                 throw new PackageLoadException(path, text, package.ErrorValue.ToList());
 
-            active.Add(path);
+            active.Add(identity);
+            packageTextByIdentity[identity] = text;
+            RegisterPackageReference(reference, identity, text);
+
             foreach (var dependency in package.ResultValue.Dependencies)
-                VisitPackage(dependency.Item1, Path.GetDirectoryName(path)!);
-            active.Remove(path);
-            visited.Add(path);
+                VisitPackage(
+                    dependency.Reference,
+                    Path.GetDirectoryName(path)!,
+                    path,
+                    text,
+                    dependency.Span);
+
+            active.Remove(identity);
         }
 
         void VisitModule(string reference, string directory)
@@ -117,28 +174,52 @@ public static class WasmPackageLoader
                 throw new IOException("Module dependency graph exceeds resolver limits");
 
             var path = ResolvePath(reference, directory, ".ys");
-            var text = TakeSource("Module", reference, path);
-            if (visited.Contains(path)) return;
+            var identity = CanonicalIdentity(path);
 
+            if (modulePathsByReference.TryGetValue(reference, out var previousIdentity)
+                && !string.Equals(previousIdentity, identity, StringComparison.Ordinal))
+                throw new IOException(
+                    $"Module reference \"{reference}\" resolves to both {previousIdentity} and {identity}; references must be unambiguous");
+
+            if (active.Contains(identity))
+                throw new IOException($"Module dependency cycle at {path}");
+
+            if (moduleTextByIdentity.TryGetValue(identity, out var loadedText))
+            {
+                modulePathsByReference[reference] = identity;
+                modules[reference] = loadedText;
+                return;
+            }
+
+            var text = File.ReadAllText(path);
             var parsed = Parser.parse(text);
             if (parsed.IsError)
                 throw new PackageLoadException(path, text, parsed.ErrorValue.ToList());
 
-            active.Add(path);
+            active.Add(identity);
+            moduleTextByIdentity[identity] = text;
+            modulePathsByReference[reference] = identity;
+            modules[reference] = text;
+
             foreach (var member in parsed.ResultValue.Members)
             {
                 switch (member)
                 {
                     case TopLevel.UsingPackage package:
-                        VisitPackage(package.packageName, Path.GetDirectoryName(path)!);
+                        VisitPackage(
+                            package.packageName,
+                            Path.GetDirectoryName(path)!,
+                            path,
+                            text,
+                            package.span);
                         break;
                     case TopLevel.UsingModule moduleDecl:
                         VisitModule(moduleDecl.moduleName, Path.GetDirectoryName(path)!);
                         break;
                 }
             }
-            active.Remove(path);
-            visited.Add(path);
+
+            active.Remove(identity);
         }
 
         foreach (var member in syntax.ResultValue.Members)
@@ -146,7 +227,7 @@ public static class WasmPackageLoader
             switch (member)
             {
                 case TopLevel.UsingPackage package:
-                    VisitPackage(package.packageName, baseDirectory);
+                    VisitPackage(package.packageName, baseDirectory, sourcePath, source, package.span);
                     break;
                 case TopLevel.UsingModule moduleDecl:
                     VisitModule(moduleDecl.moduleName, baseDirectory);
@@ -156,6 +237,18 @@ public static class WasmPackageLoader
 
         return new WasmSourceSet(
             MapModule.OfSeq(packages.Select(p => Tuple.Create(p.Key, p.Value))),
-            MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))));
+            MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))),
+            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))));
+    }
+
+    private static WasmSourceSet EmptySourceSet(
+        Dictionary<string, string> packages,
+        Dictionary<string, string> modules,
+        Dictionary<string, string> packageIdentities)
+    {
+        return new WasmSourceSet(
+            MapModule.OfSeq(packages.Select(p => Tuple.Create(p.Key, p.Value))),
+            MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))),
+            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))));
     }
 }

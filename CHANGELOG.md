@@ -22,6 +22,13 @@ compiler; see [roadmap.md](roadmap.md).
   the v0.1 checklist and roadmap now record the already implemented records,
   ownership/reference counting, and modules as extras beyond the original v0.1
   minimum.
+- Canonical package identities: the CLI resolves file references to normalized
+  absolute paths, accepts different spellings of the same file as one package,
+  and passes a reference-to-identity map to the compiler. Dependency validation
+  now reports canonical file paths and the `requires` source span
+  (`Diagnostic.File` / `Diagnostic.EndPosition`); same-name manifests are checked
+  by declaration content. Added NuGet `packages.lock.json` files, locked-mode CI
+  restore, and the recorded dependency vulnerability review.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

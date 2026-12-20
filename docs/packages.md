@@ -33,19 +33,31 @@ Use forward slashes on Windows or escape backslashes inside quoted strings.
 replaces the package's source-visible name. `from` must follow its `using`.
 Bindings are per source file. Only wildcard imports are supported.
 
-Each package file must be referenced consistently. If the same file is reached through
-two different reference strings (for example `custom.ysp` and `./custom.ysp`), the CLI
-rejects the program instead of loading the package twice. The compiler core keys package
-sources by the exact reference string, so an embedding host must supply a map keyed by
-every reference that appears in the source and in dependency declarations. Canonical
-package identities are a planned API change; until then a file has exactly one reference.
+The CLI resolves each package reference to a canonical package identity: a normalized
+absolute file path for a file package (or the built-in name for an embedded package).
+The same file may be reached through different reference strings such as `custom.ysp`
+and `./custom.ysp`; both resolve to one identity and one package. A reference that
+resolves to two different files is rejected as ambiguous.
+
+The editor-facing source still uses reference strings (and aliases), but validation,
+cycle detection, same-name checks, and diagnostics use canonical identities. Embedders
+can pass a reference-to-identity map explicitly with
+`compileWithPackageIdentitiesAndModules`; the older `compileWithPackages` API keeps the
+reference itself as the canonical identity for compatibility.
 
 The resolver rejects cycles, missing files, conflicting references, and invalid
 manifests. The core validates missing/cyclic dependencies and exact version matches
 also for embedding callers. Version constraints are **exact strings**, not semver
 ranges or a package manager. A dependency is loaded for type checking/linking, not
 automatically wildcard-imported into source scope. Files sharing a manifest name
-must have identical declarations/version; conflicting definitions are rejected.
+must have identical declarations and version (ignoring their reference/identity);
+conflicting definitions are rejected.
+
+Package dependency diagnostics are structured: the `Diagnostic` carries the canonical
+`File`, the `requires` span as `Position`/`EndPosition`, and the CLI renders it against
+the package source rather than the main source. Missing files (`E205`), version
+mismatches, cycles, and manifest conflicts (`E212`) follow this path. Hosts can also
+inspect `WasmPackage.Identity` for canonical-identity-aware tooling.
 
 ## Embedded packages
 

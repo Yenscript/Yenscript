@@ -31,7 +31,8 @@ public static class WasmBuildCommand
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
             var compiled =
-                Core.WasmCompiler.compileWithPackagesAndModulesProgress(sources.Packages, sources.Modules, text, report);
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgress(
+                    sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (!compiled.IsError) return ExitCodes.Success;
             foreach (var diagnostic in compiled.ErrorValue)
                 DiagnosticRenderer.Render(stderr, source, text, diagnostic);
@@ -67,7 +68,8 @@ public static class WasmBuildCommand
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
             var compiled =
-                Core.WasmCompiler.compileWithPackagesAndModulesProgress(sources.Packages, sources.Modules, text, report);
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgress(
+                    sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (compiled.IsError)
             {
                 foreach (var diagnostic in compiled.ErrorValue)
