@@ -101,7 +101,7 @@ jobs:
       - name: Check out default host Yenrun
         run: |
           git clone https://github.com/Yenscript/Yenrun.git artifacts/yenrun
-          git -C artifacts/yenrun checkout 8808002d0389164ea25471d476626c573c5b5547
+          git -C artifacts/yenrun checkout 43cdb595569446c1fbd45de6a52b4d912656e686
       - name: Publish Yenrun
         working-directory: artifacts/yenrun
         run: >-
