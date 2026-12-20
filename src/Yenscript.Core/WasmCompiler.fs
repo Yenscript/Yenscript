@@ -119,6 +119,14 @@ module WasmCompiler =
         | Some moduleInfo -> moduleInfo.DefaultAlias
         | None -> package.Name
 
+    let private defaultAomReference packages (syntax: CompilationUnit) =
+        if ownershipMode syntax = AutomaticOwnership && Map.containsKey "aom-auto" packages then
+            Some "aom-auto"
+        elif Map.containsKey "aom" packages then
+            Some "aom"
+        else
+            None
+
     let private typeBindings packages (syntax: CompilationUnit) =
         let aliases =
             syntax.Members
@@ -137,7 +145,12 @@ module WasmCompiler =
                 | _ -> None)
             |> List.distinct
 
-        aliases, imports
+        if Map.containsKey "aom" aliases then
+            aliases, imports
+        else
+            match defaultAomReference packages syntax with
+            | Some reference -> Map.add "aom" reference aliases, reference :: imports
+            | None -> aliases, imports
 
     let rec private resolveType (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) owner pos typeRef : Ty =
         let aliases, imports = typeBindings packages syntax
@@ -288,6 +301,13 @@ module WasmCompiler =
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
                     state)
             (Ok(Map.empty, Set.empty))
+        |> Result.map (fun (aliases, imported) ->
+            if Map.containsKey "aom" aliases then
+                aliases, imported
+            else
+                match defaultAomReference packages syntax with
+                | Some reference -> Map.add "aom" reference aliases, Set.add reference imported
+                | None -> aliases, imported)
 
     let private globalConstType cv =
         match cv with
@@ -4340,6 +4360,82 @@ module WasmCompiler =
         { syntax with
             Members = syntax.Members @ importedConstants }
 
+    let rec private syntaxUsesAom (syntax: CompilationUnit) =
+        let rec typeRef name =
+            match name with
+            | NamedType path -> List.contains "aom" path || List.contains "AomHandle" path
+            | TableType inner -> typeRef inner
+
+        let rec expression (expr: Expr) =
+            let check = expression
+
+            match expr.Kind with
+            | Name name -> name = "aom" || name = "AomHandle"
+            | Integer _
+            | Float _
+            | Text _
+            | Boolean _
+            | Null -> false
+            | Member(receiver, _)
+            | Unary(_, receiver) -> check receiver
+            | Call(callee, arguments) -> check callee || List.exists check arguments
+            | ColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
+            | Table elements -> List.exists check elements
+            | Binary(_, left, right) -> check left || check right
+            | Interpolated parts ->
+                parts
+                |> List.exists (function
+                    | HolePart hole -> check hole
+                    | LiteralPart _ -> false)
+            | IfExpression(condition, thenValue, elseValue) -> check condition || check thenValue || check elseValue
+            | SwitchExpression(discriminant, cases, defaultArm) ->
+                check discriminant
+                || (cases
+                    |> List.exists (fun case -> List.exists check case.Values || check case.Arm))
+                || (defaultArm |> Option.exists check)
+            | RecordLiteral(_, fields) -> fields |> List.exists (fun (_, value) -> check value)
+
+        and checkStatement (s: Statement) =
+            match s.Kind with
+            | StatementKind.Variable(_, typ, initial) -> typeRef typ || (initial |> Option.exists expression)
+            | StatementKind.Constant(_, typ, initial) -> typeRef typ || expression initial
+            | StatementKind.Assignment(target, value)
+            | StatementKind.CompoundAssignment(target, _, value) -> expression target || expression value
+            | StatementKind.ExpressionStatement expr -> expression expr
+            | StatementKind.Return(Some expr) -> expression expr
+            | StatementKind.Return None
+            | StatementKind.Break
+            | StatementKind.Continue -> false
+            | StatementKind.If(condition, thenBody, elseBody) ->
+                expression condition
+                || List.exists checkStatement thenBody
+                || List.exists checkStatement elseBody
+            | StatementKind.While(condition, body) -> expression condition || List.exists checkStatement body
+            | StatementKind.For(initial, condition, increment, body) ->
+                checkStatement initial
+                || expression condition
+                || checkStatement increment
+                || List.exists checkStatement body
+            | StatementKind.Switch(discriminant, cases, defaultBody) ->
+                expression discriminant
+                || (cases
+                    |> List.exists (fun case ->
+                        List.exists expression case.Values || List.exists checkStatement case.Arm))
+                || (defaultBody |> Option.exists (List.exists checkStatement))
+
+        syntax.Members
+        |> List.exists (function
+            | Function f ->
+                (f.Parameters |> List.exists (fun parameter -> typeRef parameter.Type))
+                || typeRef f.ReturnType
+                || List.exists checkStatement f.Body
+            | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
+            | Statement s -> checkStatement s
+            | UsingPackage(reference, _, _)
+            | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
+            | ImportAll(name, _) -> name = "aom"
+            | OwnershipDirective _ -> false)
+
     /// Stage 4: lower every function body. Functions are lowered independently,
     /// so a type error in one body does not hide errors in the others.
     let private lowerPackages
@@ -4352,6 +4448,42 @@ module WasmCompiler =
         Parser.parse source
         |> Result.bind (fun syntax ->
             let mode = ownershipMode syntax
+
+            let moduleSyntaxes =
+                packages
+                |> Map.toList
+                |> List.choose (fun (_, package) -> package.Module |> Option.map (fun moduleInfo -> moduleInfo.Syntax))
+
+            let allSyntaxes = syntax :: moduleSyntaxes
+
+            let explicitAomAlias =
+                allSyntaxes
+                |> List.exists (fun unitSyntax ->
+                    unitSyntax.Members
+                    |> List.exists (function
+                        | UsingPackage(_, Some alias, _) -> alias = "aom"
+                        | _ -> false))
+
+            let packages =
+                if not (List.exists syntaxUsesAom allSyntaxes) || explicitAomAlias then
+                    packages
+                    |> Map.filter (fun reference _ -> reference <> "aom" && reference <> "aom-auto")
+                else
+                    let automatic =
+                        allSyntaxes
+                        |> List.exists (fun unitSyntax -> ownershipMode unitSyntax = AutomaticOwnership)
+
+                    let manual =
+                        allSyntaxes
+                        |> List.exists (fun unitSyntax -> ownershipMode unitSyntax = ManualOwnership)
+
+                    packages
+                    |> Map.filter (fun reference _ ->
+                        match reference with
+                        | "aom" -> manual
+                        | "aom-auto" -> automatic
+                        | _ -> true)
+
             let effectiveSyntax = effectiveSyntaxWithModuleConstants packages syntax
             report "resolve"
 
@@ -4555,6 +4687,21 @@ module WasmCompiler =
                              | Ok p -> Some p
                              | _ -> None)
                          |> Map.ofList)
+
+                let userPackageNames =
+                    (parsed @ parsedModules)
+                    |> List.choose (function
+                        | Ok(_, package) -> Some package.Name
+                        | _ -> None)
+                    |> Set.ofList
+
+                let packages =
+                    packages
+                    |> Map.filter (fun reference package ->
+                        match reference with
+                        | "aom" -> not (Set.contains package.Name userPackageNames)
+                        | "aom-auto" -> not (Set.contains package.Name userPackageNames)
+                        | _ -> true)
 
                 let packageDiagnostic code message (file: string option) position endPosition =
                     { Severity = Severity.Error

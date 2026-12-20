@@ -149,6 +149,10 @@ An optional directive at the very beginning of a file selects ownership:
 the compiler manages ordinary strings and tables with deterministic reference
 counting and inserts the same ownership operations for native package types
 marked `@managed`. It does not use GC, and ordinary code does not import AOM.
+The Yenrun AOM ABI is a built-in `aom` namespace: no `aom.ysp` package import is
+needed, manual mode uses integer handles, and automatic mode uses `AomHandle`
+with compiler-managed ownership. `aom.*` host imports are emitted only when the
+namespace is used.
 See [Language reference](docs/language.md) and [Packages](docs/packages.md).
 
 ## Execution and embedding

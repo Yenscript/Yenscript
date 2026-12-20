@@ -384,7 +384,9 @@ module WasmPackages =
           "encoding"
           "text"
           "collections"
-          "operating_system" ]
+          "operating_system"
+          "aom"
+          "aom-auto" ]
 
     let isBuiltin reference =
         List.contains reference builtinReferences

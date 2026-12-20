@@ -32,6 +32,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Diagnostics truncate source lines longer than 120 columns around the diagnostic
   column with ellipses, preserving caret positions; the full line is no longer
   printed.
+- Built-in `aom` namespace for the Yenrun host ABI: no `aom.ysp`/`aom-auto.ysp`
+  package or `using` declaration is needed. Manual mode calls use integer
+  handles; automatic mode exposes `AomHandle` and compiler-managed ownership.
+  `aom.*` imports remain lazy and are emitted only when the namespace is used.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

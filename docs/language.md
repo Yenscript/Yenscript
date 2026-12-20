@@ -105,6 +105,15 @@ native function adopt(value: Handle): Handle @host "aom" "adopt";
 native function publish(value: Handle): Handle @host "aom" "publish";
 ```
 
+The Yenrun AOM host ABI is available as a built-in `aom` namespace in the
+compiler; no `aom.ysp` package or `using` declaration is needed. In manual mode
+`aom:newObject()` and the other AOM calls use integer handles. In automatic mode
+the same namespace exposes `AomHandle` and the compiler inserts the
+`retain`/`release`/`adopt`/`publish` operations for those handles. The compiler
+emits `aom.*` host imports only when a compilation unit or module uses this
+namespace. A host other than Yenrun must still provide the AOM imports if a
+module uses them.
+
 The compiler-generated behavior is:
 
 - managed function parameters are borrowed, then retained for the function body;

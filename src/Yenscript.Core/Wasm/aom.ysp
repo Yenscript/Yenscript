@@ -1,0 +1,24 @@
+package aom;
+version "0.1.0";
+
+// Optional host-side managed object ABI implemented by Yenrun.
+native function newObject(): int @host "aom" "new_object";
+native function newChild(parent: int, index: int): int @host "aom" "new_child";
+native function newChildWithWeak(parent: int, index: int, weakTarget: int, weakIndex: int): int @host "aom" "new_child_with_weak";
+native function newLinkedChild(parent: int, parentField: int, childField: int, weakIndex: int): int @host "aom" "new_linked_child";
+native function newLinkedChildVoid(parent: int, parentField: int, childField: int, weakIndex: int): void @host "aom" "new_linked_child_void";
+native function batch(commands: table<int>): int @host "aom" "batch";
+native function batchRepeat(commands: table<int>, iterations: int): int @host "aom" "batch_repeat";
+native function newArray(): int @host "aom" "new_array";
+native function newString(value: string): int @host "aom" "new_string";
+native function setField(object: int, index: int, value: int): void @host "aom" "set_field";
+native function getField(object: int, index: int): int @host "aom" "get_field";
+native function setWeakField(object: int, index: int, value: int): void @host "aom" "set_weak_field";
+native function getWeakField(object: int, index: int): int @host "aom" "get_weak_field";
+native function arrayPush(array: int, value: int): void @host "aom" "array_push";
+native function arrayGet(array: int, index: int): int @host "aom" "array_get";
+native function arraySet(array: int, index: int, value: int): void @host "aom" "array_set";
+native function arrayLength(array: int): int @host "aom" "array_length";
+native function stringLength(value: int): int @host "aom" "string_length";
+native function stringByte(value: int, index: int): int @host "aom" "string_byte";
+native function kind(value: int): int @host "aom" "kind";

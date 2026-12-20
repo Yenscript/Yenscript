@@ -1,0 +1,33 @@
+package aomauto;
+version "1.0.0";
+
+// Native handles managed by the compiler in AutomaticOwnershipManagment mode.
+native type AomHandle @managed { }
+
+// Compiler-generated ownership operations.
+native function retain(value: AomHandle): AomHandle @host "aom" "retain";
+native function release(value: AomHandle): void @host "aom" "release";
+native function adopt(value: AomHandle): AomHandle @host "aom" "adopt";
+native function publish(value: AomHandle): AomHandle @host "aom" "publish";
+
+native function newObject(): AomHandle @host "aom" "new_object";
+native function newChild(parent: AomHandle, index: int): AomHandle @host "aom" "new_child";
+native function newChildWithWeak(parent: AomHandle, index: int, weakTarget: AomHandle, weakIndex: int): AomHandle @host "aom" "new_child_with_weak";
+native function newLinkedChild(parent: AomHandle, parentField: int, childField: int, weakIndex: int): AomHandle @host "aom" "new_linked_child";
+native function newLinkedChildVoid(parent: AomHandle, parentField: int, childField: int, weakIndex: int): void @host "aom" "new_linked_child_void";
+native function newArray(): AomHandle @host "aom" "new_array";
+native function newString(value: string): AomHandle @host "aom" "new_string";
+
+native function setField(object: AomHandle, index: int, value: AomHandle): void @host "aom" "set_field";
+native function getField(object: AomHandle, index: int): AomHandle @host "aom" "get_field";
+native function setWeakField(object: AomHandle, index: int, value: AomHandle): void @host "aom" "set_weak_field";
+native function getWeakField(object: AomHandle, index: int): AomHandle @host "aom" "get_weak_field";
+
+native function arrayPush(array: AomHandle, value: AomHandle): void @host "aom" "array_push";
+native function arrayGet(array: AomHandle, index: int): AomHandle @host "aom" "array_get";
+native function arraySet(array: AomHandle, index: int, value: AomHandle): void @host "aom" "array_set";
+native function arrayLength(array: AomHandle): int @host "aom" "array_length";
+
+native function stringLength(value: AomHandle): int @host "aom" "string_length";
+native function stringByte(value: AomHandle, index: int): int @host "aom" "string_byte";
+native function kind(value: AomHandle): int @host "aom" "kind";
