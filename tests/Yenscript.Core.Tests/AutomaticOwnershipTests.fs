@@ -333,3 +333,31 @@ fn main() {
         Assert.Contains("call $table_grow", wat)
         Assert.Contains("call $table_resize", wat)
         Assert.Contains("call $table_free_payload", wat)
+
+    [<Fact>]
+    let ``built-in AOM namespace requires no package import`` () =
+        let manual =
+            WasmCompiler.lower "fn main() { const value: int = aom:newObject(); }"
+            |> TestHelpers.unwrap
+
+        Assert.Contains(manual.Hosts, fun host -> host.Module = "aom" && host.Name = "new_object")
+
+        let automatic =
+            WasmCompiler.lower
+                """
+@AutomaticOwnershipManagment;
+
+export fn make(): AomHandle {
+    return aom:newObject();
+}
+
+fn main() {}
+"""
+            |> TestHelpers.unwrap
+
+        Assert.Contains(automatic.Hosts, fun host -> host.Module = "aom" && host.Name = "new_object")
+
+    [<Fact>]
+    let ``AOM host imports are omitted when the namespace is unused`` () =
+        let moduleFile = WasmCompiler.lower "fn main() {}" |> TestHelpers.unwrap
+        Assert.DoesNotContain(moduleFile.Hosts, fun host -> host.Module = "aom")
