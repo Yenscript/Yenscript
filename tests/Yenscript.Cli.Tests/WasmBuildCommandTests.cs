@@ -37,6 +37,23 @@ public sealed class WasmBuildCommandTests
     }
 
     [Fact]
+    public void LongSourceLinesAreTruncated()
+    {
+        using var dir = new TestDirectory();
+        var longLine = "fn main() { const x: int = 1 + ; } // " + new string(' ', 300);
+        var source = dir.Write("main.ys", longLine);
+        var errors = new StringWriter();
+
+        Assert.Equal(1, WasmBuildCommand.Check(source, errors));
+
+        var text = errors.ToString();
+        var renderedLine = text.Split('\n').First(line => line.Contains("const x", StringComparison.Ordinal));
+        Assert.Contains("...", renderedLine);
+        Assert.True(renderedLine.Length <= 140, renderedLine);
+        Assert.DoesNotContain(longLine, text);
+    }
+
+    [Fact]
     public async Task BuildReportsCompilationStages()
     {
         using var dir = new TestDirectory();

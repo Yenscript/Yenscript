@@ -29,6 +29,9 @@ compiler; see [roadmap.md](roadmap.md).
   (`Diagnostic.File` / `Diagnostic.EndPosition`); same-name manifests are checked
   by declaration content. Added NuGet `packages.lock.json` files, locked-mode CI
   restore, and the recorded dependency vulnerability review.
+- Diagnostics truncate source lines longer than 120 columns around the diagnostic
+  column with ellipses, preserving caret positions; the full line is no longer
+  printed.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.
