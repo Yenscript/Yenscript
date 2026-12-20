@@ -411,3 +411,22 @@ module WasmPackageTests =
         match moduleImport with
         | Ok ir -> Assert.Equal(2, ir.Functions.Length)
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``modules without an ownership directive inherit the program mode`` () =
+        let ir =
+            WasmCompiler.lowerWithPackagesAndModules
+                Map.empty
+                (Map.ofList [ "worker.ys", "fn make(value: int): int { return value + 1; }" ])
+                "@AutomaticOwnershipManagment; using module \"worker.ys\" as w; from w import make; fn main() { const x: int = make(1); }"
+            |> TestHelpers.unwrap
+
+        Assert.True(ir.AutomaticOwnership)
+
+    [<Fact>]
+    let ``os sleepMillis uses the existing host bridge`` () =
+        let ir =
+            WasmCompiler.lower "using package operating_system as os; from os import *; fn main() { sleepMillis(1); }"
+            |> TestHelpers.unwrap
+
+        Assert.Contains(ir.Hosts, fun host -> host.Module = "env" && host.Name = "os_sleep_millis")

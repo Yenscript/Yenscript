@@ -82,6 +82,7 @@ module WasmIrTests =
             | IfValue(typ, _, _) -> Assert.True(typ = ValType.I32 || typ = ValType.F32)
             | WasmInstruction.Constant value -> Assert.True(value.Type = ValType.I32 || value.Type = ValType.F32)
             | SourcePoint _
+            | SourceFile _
             | StringEqual
             | ManagedRetain
             | ManagedIsUnique
@@ -194,12 +195,14 @@ module WasmIrTests =
     let private emitBody parameters results locals body =
         let entry =
             { Index = 0
+              Name = ""
               Signature = { Parameters = []; Results = [] }
               Locals = []
               Body = [] }
 
         let tested =
             { Index = 1
+              Name = ""
               Signature =
                 { Parameters = parameters
                   Results = results }
@@ -320,12 +323,14 @@ module WasmIrTests =
 
         let entry =
             { Index = 0
+              Name = ""
               Signature = { Parameters = []; Results = [] }
               Locals = []
               Body = [] }
 
         let body =
             { Index = 1
+              Name = ""
               Signature = signature
               Locals = []
               Body =
