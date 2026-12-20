@@ -334,6 +334,7 @@ module WasmPackages =
             | TopLevel.UsingPackage _
             | TopLevel.UsingModule _
             | TopLevel.ImportAll _
+            | TopLevel.ImportNames _
             | TopLevel.Function _
             | TopLevel.Record _ -> ()
             | TopLevel.Statement { Kind = StatementKind.Constant _ } -> ()

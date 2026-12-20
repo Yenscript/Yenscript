@@ -42,6 +42,11 @@ compiler; see [roadmap.md](roadmap.md).
   input, raw/echo control, EOF reporting, and title/reset helpers. High-level
   methods are Yenscript functions in the `system` package over the
   `console_write`/`console_control` host imports.
+- Package imports are now selective: `from pkg import name;` imports a named
+  top-level declaration instead of requiring `*`. Unused packages, unreachable
+  functions, unused host imports, and their string data are pruned from the
+  emitted module; core string/conversion runtime operations no longer depend on
+  the user-visible `system` package.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

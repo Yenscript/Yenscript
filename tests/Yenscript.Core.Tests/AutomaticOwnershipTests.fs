@@ -280,7 +280,9 @@ fn main() {
     console.TextColor = console.color.green;
     console.ForegroundColor = console.color.white;
     const background: color = console.BackgroundColor;
+    const text: color = console.TextColor;
     if (background == console.color.green) {}
+    if (text == console.color.green) {}
 }
 """
 

@@ -20,14 +20,16 @@ Exports:
 There is no WASM start section. Instantiation does not execute source code.
 The source `main` takes no arguments and returns void.
 
-Imports normally include `env.console_print`, `env.console_warning`,
-`env.console_error`, each `(i32 ptr, i32 byteLength) -> ()`, plus
-`env.console_read(i32 ptr, i32 capacity) -> i32` for `console:read()`. The read
+Imports are emitted only for functions reachable from `main` and exported
+functions. When used, console imports include `env.console_print`,
+`env.console_warning`, `env.console_error`, each `(i32 ptr, i32 byteLength) -> ()`,
+plus `env.console_read(i32 ptr, i32 capacity) -> i32` for `console:read()`. The read
 import writes at most `capacity` UTF-8 bytes of one input line into linear memory
 and returns the number of bytes written. `env.console_beep(i32 milliseconds, i32 frequency) -> ()`
-plays a tone for `console:beep(milliseconds, frequency)`. Every module also imports
-`env.random_bits() -> i32` (built-in packages are always connected): `_start` calls it
-once to seed the random generator before `main` runs.
+plays a tone for `console:beep(milliseconds, frequency)`. Reachable uses of
+`random`/`randomInt` import `env.random_bits() -> i32`; `_start` calls it once to
+seed the random generator before `main` runs. A module that does not use random
+functions has no `random_bits` import.
 Color properties use `env.console_get_background_color() -> i32`,
 `env.console_set_background_color(i32) -> ()`,
 `env.console_get_text_color() -> i32`, and

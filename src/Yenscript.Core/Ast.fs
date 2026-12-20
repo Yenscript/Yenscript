@@ -86,6 +86,7 @@ type TopLevel =
     | UsingPackage of packageName: string * alias: string option * span: SourceSpan
     | UsingModule of moduleName: string * alias: string option * span: SourceSpan
     | ImportAll of packageName: string * span: SourceSpan
+    | ImportNames of packageName: string * names: (string * SourceSpan) list * span: SourceSpan
     | Function of FunctionDeclaration
     | Statement of Statement
     | Record of RecordDeclaration

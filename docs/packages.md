@@ -29,9 +29,12 @@ resolve against the source directory. Dependencies resolve against the declaring
 package's directory, not the process working directory. Absolute paths are supported.
 Use forward slashes on Windows or escape backslashes inside quoted strings.
 
-`using` registers a package; wildcard `from` exposes its declarations. An alias
-replaces the package's source-visible name. `from` must follow its `using`.
-Bindings are per source file. Only wildcard imports are supported.
+`using` registers a package; `from` exposes declarations from an already registered
+package. The wildcard form `from pkg import *;` exposes all declarations; the named
+form `from pkg import sqrt, factorial;` exposes only the selected top-level
+functions, objects, types, enums, or module constants. An alias replaces the
+package's source-visible name. `from` must follow its `using`. Bindings are per
+source file and do not leak.
 
 The CLI resolves each package reference to a canonical package identity: a normalized
 absolute file path for a file package (or the built-in name for an embedded package).
@@ -70,7 +73,7 @@ returns all seven. The published compiler embeds `Yenscript.Core` (and therefore
 these resources) inside `yenscriptc.exe` through Native AOT.
 
 The CLI resolver skips built-in references instead of looking for files, and the
-compiler core adds all seven packages to its package map before validation. A
+compiler core knows all embedded packages before validation. A
 host-supplied source map containing a `system`, `math`, `json`, `encoding`, `text`, `collections`, or `operating_system` key is rejected
 with `E212` ("The built-in ... package cannot be replaced"). User packages cannot
 declare one of those package names or use the reserved `__yenscript` host module.
@@ -78,8 +81,11 @@ declare one of those package names or use the reserved `__yenscript` host module
 Built-in native declarations target either the host-facing `env` module (`console`)
 or the internal `__yenscript` module. The latter resolves to portable runtime
 functions emitted by the compiler (`WasmBuiltins.fs` and `WasmJson.fs`) and adds no
-external imports. Built-in packages are always present in the compiler's package
-map; other packages still require explicit `using package` declarations.
+external imports. Built-in packages are known to the compiler, but only code
+reachable from `main` and exported functions is emitted: functions, string data,
+and host imports of unused packages or unused package functions are pruned. The
+minimal `fn main() {}` module has no `env` imports. Other packages still require
+explicit `using package` declarations.
 
 Built-in package API names are matched case-insensitively (`math:Factorial`,
 `convert:IntToString`, `doc:isnull()`). Package aliases and references, identifiers in

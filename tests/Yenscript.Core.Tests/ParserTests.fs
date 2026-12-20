@@ -48,7 +48,7 @@ module ParserTests =
     [<Theory>]
     [<InlineData("fn main() { var x = 1; }")>]
     [<InlineData("fn main() { const x: int = 1 }")>]
-    [<InlineData("from system import console;")>]
+    [<InlineData("from system import ;")>]
     [<InlineData("fn main() { while true {} }")>]
     [<InlineData("fn main() { const x: table<int> = {1,}; }")>]
     [<InlineData("/* unclosed")>]

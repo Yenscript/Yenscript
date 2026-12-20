@@ -517,11 +517,24 @@ module Parser =
         )
 
     let private importAll =
+        attempt (
+            pipe3
+                getPosition
+                (keyword "from" >>. name .>> keyword "import" .>> symbol "*" .>> symbol ";")
+                getPosition
+                (fun start n finish -> ImportAll(n, span start finish))
+        )
+
+    let private importName =
+        pipe3 getPosition name getPosition (fun start name finish -> name, span start finish)
+
+    let private importNames =
         pipe3
             getPosition
-            (keyword "from" >>. name .>> keyword "import" .>> symbol "*" .>> symbol ";")
+            (keyword "from" >>. name .>> keyword "import" .>>. sepBy1 importName (symbol ",")
+             .>> symbol ";")
             getPosition
-            (fun start n finish -> ImportAll(n, span start finish))
+            (fun start (packageName, names) finish -> ImportNames(packageName, names, span start finish))
 
     let private ownershipDirective =
         let mode =
@@ -554,6 +567,7 @@ module Parser =
             usingPackage
             <|> usingModule
             <|> importAll
+            <|> importNames
             <|> recordDeclaration
             <|> functionDeclaration
             <|> (statement |>> Statement)

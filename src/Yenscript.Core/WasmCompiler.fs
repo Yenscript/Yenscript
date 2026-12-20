@@ -62,6 +62,7 @@ module WasmCompiler =
 
     let private format = Ty.format
     let private compatible = Ty.compatible
+    let private runtimeReference = "__runtime"
 
     let private ignoreCaseEquals (left: string) (right: string) =
         System.String.Equals(left, right, System.StringComparison.OrdinalIgnoreCase)
@@ -93,6 +94,27 @@ module WasmCompiler =
             candidates |> List.tryFind (fun candidate -> ignoreCaseEquals candidate name)
         else
             None
+
+    type private ImportSelection =
+        | AllNames
+        | SelectedNames of Set<string>
+
+    type private ImportScope = Map<string, ImportSelection>
+
+    let private importHasName (imports: ImportScope) reference name =
+        match Map.tryFind reference imports with
+        | Some AllNames -> true
+        | Some(SelectedNames names) ->
+            Set.contains name names
+            || (WasmPackages.isBuiltin reference
+                && names |> Set.exists (fun candidate -> ignoreCaseEquals candidate name))
+        | None -> false
+
+    let private addImportName (imports: ImportScope) reference name =
+        match Map.tryFind reference imports with
+        | Some AllNames -> imports
+        | Some(SelectedNames names) -> Map.add reference (SelectedNames(Set.add name names)) imports
+        | None -> Map.add reference (SelectedNames(Set.singleton name)) imports
 
     let private machineSignature (parameters: Ty list) (result: Ty) : FuncSig =
         { Parameters = parameters |> List.map storageType
@@ -140,16 +162,29 @@ module WasmCompiler =
 
         let imports =
             syntax.Members
-            |> List.choose (function
-                | ImportAll(n, _) -> Map.tryFind n aliases
-                | _ -> None)
-            |> List.distinct
+            |> List.fold
+                (fun (imports: ImportScope) memberSyntax ->
+                    match memberSyntax with
+                    | ImportAll(name, _) ->
+                        match Map.tryFind name aliases with
+                        | Some reference -> Map.add reference AllNames imports
+                        | None -> imports
+                    | ImportNames(name, names, _) ->
+                        match Map.tryFind name aliases with
+                        | Some reference ->
+                            names
+                            |> List.fold
+                                (fun state (importedName, _) -> addImportName state reference importedName)
+                                imports
+                        | None -> imports
+                    | _ -> imports)
+                Map.empty
 
         if Map.containsKey "aom" aliases then
             aliases, imports
         else
             match defaultAomReference packages syntax with
-            | Some reference -> Map.add "aom" reference aliases, reference :: imports
+            | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imports
             | None -> aliases, imports
 
     let rec private resolveType (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) owner pos typeRef : Ty =
@@ -201,8 +236,17 @@ module WasmCompiler =
                 match tryPackageRecord reference name with
                 | Some recordType -> recordType
                 | None ->
-                    let recordCandidates =
+                    let importedReferences =
                         imports
+                        |> Map.toList
+                        |> List.choose (fun (reference, _) ->
+                            if importHasName imports reference name then
+                                Some reference
+                            else
+                                None)
+
+                    let recordCandidates =
+                        importedReferences
                         |> List.choose (fun r -> tryPackageRecord r name |> Option.map (fun t -> r, t))
 
                     match recordCandidates with
@@ -212,22 +256,33 @@ module WasmCompiler =
                         match tryNative reference name with
                         | Some nativeType -> nativeType
                         | None ->
-                            let candidates = imports |> List.filter (fun r -> (tryNative r name).IsSome)
+                            let candidates =
+                                importedReferences |> List.filter (fun r -> (tryNative r name).IsSome)
 
                             match candidates with
                             | [ r ] -> native r name
                             | [] -> abort "E102" ("Unknown type: " + name) pos
                             | _ -> abort "E103" ("Ambiguous type: " + name) pos
             | None ->
-                let recordCandidates =
+                let importedReferences =
                     imports
+                    |> Map.toList
+                    |> List.choose (fun (reference, _) ->
+                        if importHasName imports reference name then
+                            Some reference
+                        else
+                            None)
+
+                let recordCandidates =
+                    importedReferences
                     |> List.choose (fun r -> tryPackageRecord r name |> Option.map (fun t -> r, t))
 
                 match recordCandidates with
                 | [ _, recordType ] -> recordType
                 | _ :: _ -> abort "E103" ("Ambiguous type: " + name) pos
                 | [] ->
-                    let candidates = imports |> List.filter (fun r -> (tryNative r name).IsSome)
+                    let candidates =
+                        importedReferences |> List.filter (fun r -> (tryNative r name).IsSome)
 
                     match candidates with
                     | [ reference ] -> native reference name
@@ -273,7 +328,7 @@ module WasmCompiler =
         |> List.fold
             (fun state memberSyntax ->
                 Result.bind
-                    (fun (aliases, imported) ->
+                    (fun (aliases, imported: ImportScope) ->
                         match memberSyntax with
                         | UsingPackage(reference, alias, span)
                         | UsingModule(reference, alias, span) ->
@@ -288,11 +343,27 @@ module WasmCompiler =
                                     Ok(Map.add name reference aliases, imported)
                         | ImportAll(name, span) ->
                             if Map.containsKey name aliases then
-                                Ok(aliases, Set.add aliases.[name] imported)
+                                Ok(aliases, Map.add aliases.[name] AllNames imported)
                             else
                                 failure
                                     "E101"
                                     "Add the system package before importing it; use its declared alias"
+                                    span.Start
+                        | ImportNames(name, names, span) ->
+                            if Map.containsKey name aliases then
+                                let reference = aliases.[name]
+
+                                let updated =
+                                    names
+                                    |> List.fold
+                                        (fun state (importedName, _) -> addImportName state reference importedName)
+                                        imported
+
+                                Ok(aliases, updated)
+                            else
+                                failure
+                                    "E101"
+                                    "Add the package before importing names from it; use its declared alias"
                                     span.Start
                         | Function _ -> Ok(aliases, imported)
                         | Record _ -> Ok(aliases, imported)
@@ -300,13 +371,13 @@ module WasmCompiler =
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
                     state)
-            (Ok(Map.empty, Set.empty))
+            (Ok(Map.empty, (Map.empty: ImportScope)))
         |> Result.map (fun (aliases, imported) ->
             if Map.containsKey "aom" aliases then
                 aliases, imported
             else
                 match defaultAomReference packages syntax with
-                | Some reference -> Map.add "aom" reference aliases, Set.add reference imported
+                | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imported
                 | None -> aliases, imported)
 
     let private globalConstType cv =
@@ -625,70 +696,89 @@ module WasmCompiler =
     /// Flattens package declarations into WASM imports with resolved Ty
     /// signatures. Type errors from independent declarations are accumulated.
     let private resolveHosts packages (syntax: CompilationUnit) position =
+        let runtimeHostEntries =
+            [ for name, import, parameters in
+                  [ "strings._concat", "concat", [ "left", "string"; "right", "string" ]
+                    "strings._append", "concat_append", [ "left", "string"; "right", "string" ]
+                    "convert.intToString", "int_to_string", [ "value", "int" ]
+                    "convert.boolToString", "bool_to_string", [ "value", "bool" ]
+                    "convert.floatToString", "float_to_string", [ "value", "float" ] ] ->
+                  let signature: HostSignature =
+                      { Name = name
+                        Parameters = parameters |> List.map (fun (parameter, typ) -> parameter, NamedType [ typ ])
+                        ReturnType = NamedType [ "string" ]
+                        Module = "__yenscript"
+                        Import = import }
+
+                  runtimeReference, signature ]
+
         let hostEntries =
-            packages
-            |> Map.toList
-            |> List.collect (fun (reference, package) ->
-                let methods =
-                    package.Objects
-                    |> Map.toList
-                    |> List.collect (fun (name, methods) ->
-                        methods
-                        |> List.map (fun method ->
-                            { method with
-                                Name = name + "." + method.Name }))
+            runtimeHostEntries
+            @ (packages
+               |> Map.toList
+               |> List.collect (fun (reference, package) ->
+                   let methods =
+                       package.Objects
+                       |> Map.toList
+                       |> List.collect (fun (name, methods) ->
+                           methods
+                           |> List.map (fun method ->
+                               { method with
+                                   Name = name + "." + method.Name }))
 
-                let typed =
-                    package.Types
-                    |> Map.toList
-                    |> List.collect (fun (name, typ) ->
-                        let self = "self", NamedType [ name ]
+                   let typed =
+                       package.Types
+                       |> Map.toList
+                       |> List.collect (fun (name, typ) ->
+                           let self = "self", NamedType [ name ]
 
-                        let methods =
-                            typ.Methods
-                            |> List.map (fun m ->
-                                { m with
-                                    Name = name + "." + m.Name
-                                    Parameters = self :: m.Parameters })
+                           let methods =
+                               typ.Methods
+                               |> List.map (fun m ->
+                                   { m with
+                                       Name = name + "." + m.Name
+                                       Parameters = self :: m.Parameters })
 
-                        let statics =
-                            typ.Statics
-                            |> List.map (fun m ->
-                                { m with
-                                    Name = name + ".static." + m.Name })
+                           let statics =
+                               typ.Statics
+                               |> List.map (fun m ->
+                                   { m with
+                                       Name = name + ".static." + m.Name })
 
-                        let properties =
-                            typ.Properties
-                            |> List.collect (fun p ->
-                                let gm, gn = p.Getter
+                           let properties =
+                               typ.Properties
+                               |> List.collect (fun p ->
+                                   let gm, gn = p.Getter
 
-                                let getter =
-                                    { Name = name + ".get." + p.Name
-                                      Parameters = [ self ]
-                                      ReturnType = p.Type
-                                      Module = gm
-                                      Import = gn }
+                                   let getter =
+                                       { Name = name + ".get." + p.Name
+                                         Parameters = [ self ]
+                                         ReturnType = p.Type
+                                         Module = gm
+                                         Import = gn }
 
-                                let setter =
-                                    p.Setter
-                                    |> Option.map (fun (sm, sn) ->
-                                        { Name = name + ".set." + p.Name
-                                          Parameters = [ self; "value", p.Type ]
-                                          ReturnType = NamedType [ "void" ]
-                                          Module = sm
-                                          Import = sn })
+                                   let setter =
+                                       p.Setter
+                                       |> Option.map (fun (sm, sn) ->
+                                           { Name = name + ".set." + p.Name
+                                             Parameters = [ self; "value", p.Type ]
+                                             ReturnType = NamedType [ "void" ]
+                                             Module = sm
+                                             Import = sn })
 
-                                getter :: Option.toList setter)
+                                   getter :: Option.toList setter)
 
-                        methods @ statics @ properties)
+                           methods @ statics @ properties)
 
-                (package.Functions @ methods @ typed)
-                |> List.map (fun signature -> reference, signature))
+                   (package.Functions @ methods @ typed)
+                   |> List.map (fun signature -> reference, signature)))
 
         if
             hostEntries
             |> List.exists (fun (reference, signature) ->
-                not (WasmPackages.isBuiltin reference) && signature.Module = "__yenscript")
+                not (WasmPackages.isBuiltin reference)
+                && reference <> runtimeReference
+                && signature.Module = "__yenscript")
         then
             failure "E212" "Reserved runtime host module" position
         else
@@ -939,17 +1029,24 @@ module WasmCompiler =
             let importedCallable name pos =
                 let hostMatches =
                     imported
-                    |> Set.toList
-                    |> List.choose (fun reference ->
-                        findSignature hostSignatures reference name
-                        |> Option.map (fun (call, parameters, result) -> HostFunctionCall call, parameters, result))
+                    |> Map.toList
+                    |> List.choose (fun (reference, _) ->
+                        if importHasName imported reference name then
+                            findSignature hostSignatures reference name
+                            |> Option.map (fun (call, parameters, result) ->
+                                HostFunctionCall call, parameters, result)
+                        else
+                            None)
 
                 let packageMatches =
                     imported
-                    |> Set.toList
-                    |> List.choose (fun reference ->
-                        findSignature packageSignatures reference name
-                        |> Option.map (fun (call, parameters, result) -> FunctionCall call, parameters, result))
+                    |> Map.toList
+                    |> List.choose (fun (reference, _) ->
+                        if importHasName imported reference name then
+                            findSignature packageSignatures reference name
+                            |> Option.map (fun (call, parameters, result) -> FunctionCall call, parameters, result)
+                        else
+                            None)
 
                 match hostMatches @ packageMatches with
                 | [ signature ] -> Some signature
@@ -1230,8 +1327,12 @@ module WasmCompiler =
                 | Name name when not (Map.containsKey name locals) ->
                     let matches =
                         imported
-                        |> Set.toList
-                        |> List.choose (fun r -> typeName r name |> Option.map (fun canonical -> r, canonical))
+                        |> Map.toList
+                        |> List.choose (fun (reference, _) ->
+                            if importHasName imported reference name then
+                                typeName reference name |> Option.map (fun canonical -> reference, canonical)
+                            else
+                                None)
 
                     match matches with
                     | [ match' ] -> Some match'
@@ -1259,7 +1360,13 @@ module WasmCompiler =
 
                 match receiver.Kind with
                 | Name n when not (Map.containsKey n locals) ->
-                    imported |> Set.toList |> List.tryPick (fun reference -> matches reference n)
+                    imported
+                    |> Map.toList
+                    |> List.tryPick (fun (reference, _) ->
+                        if importHasName imported reference n then
+                            matches reference n
+                        else
+                            None)
                 | Member({ Kind = Name alias }, n) when
                     Map.containsKey alias aliases && not (Map.containsKey alias locals)
                     ->
@@ -1732,13 +1839,8 @@ module WasmCompiler =
                        else
                            NewRecord(temp, fieldCodes)) ]
                 | Interpolated parts ->
-                    let systemReference =
-                        packageReferenceFor "system"
-                        |> Option.defaultWith (fun () ->
-                            abort "E204" "The system package is not loaded" expr.Span.Start)
-
                     let builtinCall name =
-                        findSignature hostSignatures systemReference name
+                        findSignature hostSignatures runtimeReference name
                         |> Option.map (fun (call, _, _) -> call)
                         |> Option.defaultWith (fun () ->
                             abort "E204" ("Missing built-in function: " + name) expr.Span.Start)
@@ -2164,8 +2266,12 @@ module WasmCompiler =
                         match receiver.Kind with
                         | Name n when not (Map.containsKey n locals) ->
                             imported
-                            |> Set.toList
-                            |> List.choose (fun r -> objectName r n |> Option.map (fun canonical -> r, canonical))
+                            |> Map.toList
+                            |> List.choose (fun (reference, _) ->
+                                if importHasName imported reference n then
+                                    objectName reference n |> Option.map (fun canonical -> reference, canonical)
+                                else
+                                    None)
                         | Member({ Kind = Name alias }, n) when Map.containsKey alias aliases ->
                             let r = aliases.[alias]
 
@@ -2801,19 +2907,14 @@ module WasmCompiler =
                     if lt = Ty.String then
                         match op with
                         | "+" ->
-                            let systemReference =
-                                packageReferenceFor "system"
-                                |> Option.defaultWith (fun () ->
-                                    abort "E204" "The system package is not loaded" expr.Span.Start)
-
                             let concatCall =
-                                findSignature hostSignatures systemReference "strings._concat"
+                                findSignature hostSignatures runtimeReference "strings._concat"
                                 |> Option.map (fun (call, _, _) -> call)
                                 |> Option.defaultWith (fun () ->
                                     abort "E204" "Missing built-in function: strings._concat" expr.Span.Start)
 
                             let appendCall =
-                                findSignature hostSignatures systemReference "strings._append"
+                                findSignature hostSignatures runtimeReference "strings._append"
                                 |> Option.map (fun (call, _, _) -> call)
                                 |> Option.defaultWith (fun () ->
                                     abort "E204" "Missing built-in function: strings._append" expr.Span.Start)
@@ -3221,11 +3322,7 @@ module WasmCompiler =
                 | _ -> false
 
             let stringAppendCall (position: Position) =
-                let systemReference =
-                    packageReferenceFor "system"
-                    |> Option.defaultWith (fun () -> abort "E204" "The system package is not loaded" position)
-
-                findSignature hostSignatures systemReference "strings._append"
+                findSignature hostSignatures runtimeReference "strings._append"
                 |> Option.map (fun (call, _, _) -> call)
                 |> Option.defaultWith (fun () -> abort "E204" "Missing built-in function: strings._append" position)
 
@@ -4348,14 +4445,18 @@ module WasmCompiler =
 
         let importedConstants =
             imports
-            |> List.collect (fun reference ->
+            |> Map.toList
+            |> List.collect (fun (reference, _) ->
                 match Map.tryFind reference packages with
                 | Some package ->
                     package.Module
                     |> Option.map (fun moduleInfo ->
                         moduleInfo.Syntax.Members
                         |> List.choose (function
-                            | Statement({ Kind = StatementKind.Constant _ } as constant) -> Some(Statement constant)
+                            | Statement({ Kind = StatementKind.Constant(name, _, _) } as constant) when
+                                importHasName imports reference name
+                                ->
+                                Some(Statement constant)
                             | _ -> None))
                     |> Option.defaultValue []
                 | None -> [])
@@ -4436,8 +4537,116 @@ module WasmCompiler =
             | Statement s -> checkStatement s
             | UsingPackage(reference, _, _)
             | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
-            | ImportAll(name, _) -> name = "aom"
+            | ImportAll(name, _) -> name = "aom" || name = "aom-auto"
+            | ImportNames(name, _, _) -> name = "aom" || name = "aom-auto"
             | OwnershipDirective _ -> false)
+
+    /// Collects the function, host and data references of one instruction tree.
+    let private instructionUsage (instructions: WasmInstruction list) =
+        let rec walk state items =
+            match items with
+            | [] -> state
+            | instruction :: rest ->
+                let calls, hosts, constants = state
+
+                let walkFields state fields =
+                    fields
+                    |> List.fold (fun state (_, code: WasmInstruction list) -> walk state code) state
+
+                let next =
+                    match instruction with
+                    | FunctionCall target -> Set.add target.Index calls, hosts, constants
+                    | HostFunctionCall target -> calls, Set.add target.Index hosts, constants
+                    | Constant(WasmConstant.I32 value) -> calls, hosts, Set.add value constants
+                    | NewTable(_, _, elements)
+                    | NewManagedTable(_, _, elements) ->
+                        elements |> List.fold (fun state element -> walk state element) state
+                    | NewRecord(_, fields)
+                    | NewManagedRecord(_, fields) -> walkFields state fields
+                    | NewRecordTable(_, _, elements)
+                    | NewManagedRecordTable(_, _, elements) ->
+                        elements
+                        |> List.fold (fun state recordFields -> walkFields state recordFields) state
+                    | IfBlock(thenBody, elseBody)
+                    | IfValue(_, thenBody, elseBody) -> walk (walk state thenBody) elseBody
+                    | WhileBlock(condition, body) -> walk (walk state condition) body
+                    | ForBlock(condition, body, step) -> walk (walk (walk state condition) body) step
+                    | _ -> state
+
+                walk next rest
+
+        walk (Set.empty, Set.empty, Set.empty) instructions
+
+    /// Drops functions, host imports, and string data unreachable from `main`
+    /// and exported functions. Function labels stay stable, so calls remain valid
+    /// after pruning.
+    let private pruneUnreachable (moduleFile: WasmModule) =
+        let byIndex =
+            moduleFile.Functions |> List.map (fun fn -> fn.Index, fn) |> Map.ofList
+
+        let rec reachable pending visited =
+            match pending with
+            | [] -> visited
+            | index :: rest when Set.contains index visited -> reachable rest visited
+            | index :: rest ->
+                match Map.tryFind index byIndex with
+                | None -> reachable rest (Set.add index visited)
+                | Some fn ->
+                    let calls, _, _ = instructionUsage fn.Body
+                    let pending' = (calls |> Set.toList) @ rest
+                    reachable pending' (Set.add index visited)
+
+        let roots =
+            moduleFile.EntryPoint
+            :: (moduleFile.Exports |> List.map (fun export -> export.FunctionIndex))
+
+        let liveFunctions = reachable roots Set.empty
+
+        let functions =
+            moduleFile.Functions
+            |> List.filter (fun fn -> Set.contains fn.Index liveFunctions)
+
+        let _, usedHosts, referencedConstants =
+            functions
+            |> List.fold
+                (fun (calls, hosts, constants) fn ->
+                    let functionCalls, functionHosts, functionConstants = instructionUsage fn.Body
+
+                    Set.union calls functionCalls, Set.union hosts functionHosts, Set.union constants functionConstants)
+                (Set.empty, Set.empty, Set.empty)
+
+        let usesConsoleReadBridge =
+            moduleFile.Hosts
+            |> List.exists (fun host ->
+                host.Module = "__yenscript"
+                && host.Name = "console_read"
+                && Set.contains host.Index usedHosts)
+
+        let usesRandomRuntime =
+            moduleFile.Hosts
+            |> List.exists (fun host ->
+                host.Module = "__yenscript"
+                && Set.contains host.Index usedHosts
+                && (host.Name = "random"
+                    || host.Name = "random_int"
+                    || host.Name = "random_bits"
+                    || host.Name = "seed_random"))
+
+        let hosts =
+            moduleFile.Hosts
+            |> List.filter (fun host ->
+                Set.contains host.Index usedHosts
+                || (usesConsoleReadBridge && host.Module = "env" && host.Name = "console_read")
+                || (usesRandomRuntime && host.Module = "env" && host.Name = "random_bits"))
+
+        let data =
+            moduleFile.Data
+            |> List.filter (fun data -> Set.contains data.Offset referencedConstants)
+
+        { moduleFile with
+            Hosts = hosts
+            Functions = functions
+            Data = data }
 
     /// Stage 4: lower every function body. Functions are lowered independently,
     /// so a type error in one body does not hide errors in the others.
@@ -4585,12 +4794,12 @@ module WasmCompiler =
                                                     effectiveSyntaxWithModuleConstants
                                                         packages
                                                         moduleInfo.Syntax,
-                                                    (moduleAliases, Set.add reference moduleImports),
+                                                    (moduleAliases, Map.add reference AllNames moduleImports),
                                                     moduleConsts,
                                                     moduleInfo.Ownership
                                                 | None ->
                                                     effectiveSyntax,
-                                                    (Map.empty, Set.singleton reference),
+                                                    (Map.empty, Map.ofList [ reference, AllNames ]),
                                                     Map.empty,
                                                     mode
 
@@ -4622,7 +4831,7 @@ module WasmCompiler =
                                         if diagnostics.Count > 0 then
                                             Error(List.ofSeq diagnostics)
                                         else
-                                            Ok
+                                            let moduleFile =
                                                 { Hosts = hosts
                                                   Functions = List.ofSeq loweredFunctions
                                                   EntryPoint = entry.Index
@@ -4635,7 +4844,9 @@ module WasmCompiler =
                                                         |> Map.exists (fun _ package ->
                                                             package.Module
                                                             |> Option.exists (fun moduleInfo ->
-                                                                moduleInfo.Ownership = AutomaticOwnership))) })))))))
+                                                                moduleInfo.Ownership = AutomaticOwnership))) }
+
+                                            Ok(pruneUnreachable moduleFile))))))))
 
     /// Package sources are keyed by the exact source import reference.
     /// The host resolves paths and dependencies; the compiler validates their manifests.

@@ -16,6 +16,9 @@ line. It is a breaking migration from the previous implementation line.
   `AomHandle` with compiler-managed ownership.
 - Package manifests (`.ysp`) and ordinary `.ys` modules, with nested imports and
   canonical package identities.
+- Selective named imports (`from math import sqrt;`) in addition to wildcard
+  imports, and reachability pruning that removes unused built-in packages,
+  functions, host imports, and string data from the emitted module.
 - `switch` statements/expressions, `if` expressions, string interpolation,
   compile-time constants, `export fn`, and deterministic PRNG/OS helper packages.
 - Cross-target Yenrun executable packing: a Windows, Linux, or macOS Yenrun

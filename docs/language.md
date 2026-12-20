@@ -609,12 +609,15 @@ from host import *;
 - `using package <name-or-path> [as alias];` registers a package. A bare name resolves to
   `<name>.ysp` beside the source; quoted relative paths resolve against the source
   directory (dependencies against the declaring package's directory); absolute paths are
-  allowed. Named imports and empty imports are rejected.
-- `from alias import *;` imports unqualified declarations from an already registered
-  package. Only wildcard imports exist. Bindings are per source file and do not leak.
-- Without a wildcard import, package functions can still be called through the alias:
-  `math:sqrt(9.0)`, `json:parse(text)`. After `from math import *;`, `sqrt(9.0)` is also
-  valid. Unqualified names that resolve in more than one imported package are ambiguous
+  allowed.
+- `from alias import *;` imports all unqualified declarations from an already registered
+  package. `from alias import name1, name2;` imports only the named top-level
+  functions, objects, types, enums, or module constants. Bindings are per source file
+  and do not leak.
+- Without an imported name, package functions can still be called through the alias:
+  `math:sqrt(9.0)`, `json:parse(text)`. After `from math import sqrt;`, only `sqrt` is
+  available unqualified; after `from math import *;`, all declarations are available.
+  Unqualified names that resolve in more than one imported package are ambiguous
   (`E103`).
 - The built-in packages are `system`, `math`, `json`, `encoding`, `text`, `collections`, and `operating_system` (usually aliased as `os`). They are embedded in the
   compiler and require no files (see [Built-in packages](builtin-packages.md) and

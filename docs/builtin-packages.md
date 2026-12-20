@@ -286,10 +286,9 @@ records directly; `math.Vec2`/`math.Vec3` are available as qualified types.
 | `randomBits()` | `(): int` | Raw 32-bit host entropy (the `env.random_bits` import) |
 
 The generator is splitmix64 in the portable WASM runtime with module-local state.
-Every module imports `env.random_bits() -> i32` (built-in packages are always
-connected), and `_start` seeds the generator from it before `main` runs, so
-`random`/`randomInt` produce a new sequence on every execution. Hosts must provide
-`env.random_bits`. Calling
+When reachable code uses `random`/`randomInt`, the module imports
+`env.random_bits() -> i32` and `_start` seeds the generator from it before `main`
+runs, so `random`/`randomInt` produce a new sequence on every execution. Calling
 `seedRandom` replaces the host seed and makes the sequence reproducible.
 `fixedRandomInt` draws from a separate stream with a fixed initial state (`0`); it is
 identical on every execution and independent of `seedRandom`. The generator is not

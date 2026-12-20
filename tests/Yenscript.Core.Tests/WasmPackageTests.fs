@@ -351,3 +351,63 @@ module WasmPackageTests =
         match WasmCompiler.compileWithPackages (Map.ofList [ "a", a; "b", b ]) "fn main() {}" with
         | Error [ diagnostic ] -> Assert.Equal("E212", diagnostic.Code)
         | other -> failwithf "%A" other
+
+    [<Fact>]
+    let ``unused packages do not contribute functions or host imports`` () =
+        let plain = WasmCompiler.lower "fn main() {}" |> TestHelpers.unwrap
+        Assert.Empty(plain.Hosts)
+        Assert.Single(plain.Functions) |> ignore
+
+        let unused =
+            WasmCompiler.lower "using package json; using package operating_system; fn main() {}"
+            |> TestHelpers.unwrap
+
+        Assert.Empty(unused.Hosts)
+        Assert.Single(unused.Functions) |> ignore
+
+    [<Fact>]
+    let ``only used host imports survive package pruning`` () =
+        let ir =
+            WasmCompiler.lower "using package system; from system import *; fn main() { console:write(\"x\"); }"
+            |> TestHelpers.unwrap
+
+        let envHosts =
+            ir.Hosts
+            |> List.filter (fun host -> host.Module = "env")
+            |> List.map (fun host -> host.Name)
+            |> Set.ofList
+
+        Assert.Equal<Set<string>>(Set.singleton "console_write", envHosts)
+
+    [<Fact>]
+    let ``named imports restrict unqualified names`` () =
+        let ok =
+            WasmCompiler.lower "using package math; from math import sqrt; fn main() { const x: float = sqrt(9.0); }"
+
+        match ok with
+        | Ok ir -> Assert.DoesNotContain(ir.Hosts, fun host -> host.Module = "env")
+        | Error errors -> failwithf "%A" errors
+
+        match
+            WasmCompiler.lower "using package math; from math import sqrt; fn main() { const x: int = factorial(5); }"
+        with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E100")
+        | Ok _ -> failwith "factorial should not be visible through a named import"
+
+    [<Fact>]
+    let ``named imports can select objects and module functions`` () =
+        let objectImport =
+            WasmCompiler.lower "using package system; from system import console; fn main() { console:write(\"x\"); }"
+            |> TestHelpers.unwrap
+
+        Assert.Contains(objectImport.Hosts, fun host -> host.Name = "console_write")
+
+        let moduleImport =
+            WasmCompiler.lowerWithPackagesAndModules
+                Map.empty
+                (Map.ofList [ "worker.ys", "fn twice(value: int): int { return value * 2; }" ])
+                "using module \"worker.ys\" as w; from w import twice; fn main() { const x: int = twice(4); }"
+
+        match moduleImport with
+        | Ok ir -> Assert.Equal(2, ir.Functions.Length)
+        | Error errors -> failwithf "%A" errors

@@ -160,7 +160,7 @@ See [Language reference](docs/language.md) and [Packages](docs/packages.md).
 Modules export `memory`, `alloc(i32)->i32`, `free(i32,i32)`, and `_start()`.
 Each source `export fn` adds one named export with the function's machine signature
 (i32 slots, or f32 for `float`).
-The core `env` functions are `console_print`, `console_warning`,
+The `env` functions a module can import include `console_print`, `console_warning`,
 `console_error` (each accepting UTF-8 `(ptr, len)`), `console_read(ptr, capacity) -> written`,
 `console_write(ptr, len)` for newline-free output, `console_control(command, argument) -> i32`
 for terminal/TUI queries and controls,
@@ -171,9 +171,10 @@ for terminal/TUI queries and controls,
 The embedded `operating_system` package additionally uses `os_args_count`,
 `os_arg_length`, `os_arg_byte`, `os_env_length`, `os_env_byte`, `os_cwd_length`,
 `os_cwd_byte`, `os_chdir`, `os_now_seconds`, `os_monotonic_millis`,
-`os_sleep_millis`, and `os_exit`. Because built-in packages are always connected,
-hosts must provide these imports too. `console:error` does not terminate the program.
-Additional imports are determined by the connected packages.
+`os_sleep_millis`, and `os_exit`. Only host imports reachable from `main` and
+exported functions are emitted; a minimal module has no `env` imports, and hosts
+only need to implement the imports actually declared by the module. `console:error`
+does not terminate the program.
 
 `wasmtime run hello.wasm` alone is insufficient: the standard CLI does not supply
 our `env.console_*` imports. The default host is

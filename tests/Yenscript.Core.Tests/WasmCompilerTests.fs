@@ -320,7 +320,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``float arithmetic lowers to f32 instructions`` () =
         let source =
-            "fn calc(a: float): float { const y: float = a * 2.0 + 1.0; const less: bool = y < 4.0; const neg: float = -y; return neg; } fn main() {}"
+            "fn calc(a: float): float { const y: float = a * 2.0 + 1.0; const less: bool = y < 4.0; const neg: float = -y; return neg; } fn main() { const x: float = calc(1.0); }"
 
         match WasmCompiler.compile source with
         | Ok wat ->
@@ -471,8 +471,8 @@ module WasmCompilerTests =
         | Ok watMath, Ok watPlain ->
             Assert.Contains("(func (export \"_start\") call $host", watMath)
             Assert.Contains("call $builtin_seed_random call $f", watMath)
-            Assert.Contains("(func (export \"_start\") call $host", watPlain)
-            Assert.Contains("call $builtin_seed_random call $f", watPlain)
+            Assert.DoesNotContain("call $builtin_seed_random", watPlain)
+            Assert.DoesNotContain("random_bits", watPlain)
         | other -> failwithf "%A" other
 
     [<Theory>]

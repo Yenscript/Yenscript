@@ -178,7 +178,8 @@ module WasmIrTests =
     [<Fact>]
     let ``host signatures distinguish internal descriptors and external ptr len`` () =
         let ir =
-            WasmCompiler.lower "using package system; from system import *; fn main() { console:print(\"ok\"); }"
+            WasmCompiler.lower
+                "using package system; from system import *; fn wrap(v: string): string { return v; } fn main() { console:print(wrap(\"a\") + \"b\"); }"
             |> TestHelpers.unwrap
 
         let console = ir.Hosts |> List.find (fun h -> h.Name = "console_print")
