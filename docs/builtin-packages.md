@@ -543,6 +543,7 @@ arguments/environment/cwd callbacks avoid host-side string allocation.
 | `nowSeconds()` | `(): int` | Unix epoch seconds |
 | `monotonicMillis()` | `(): int` | Monotonic milliseconds since host start, capped to int32 |
 | `wait(seconds)` | `(int): void` | Sleeps for whole seconds; negative or too-large duration traps |
+| `sleepMillis(milliseconds)` | `(int): void` | Sleeps for milliseconds; negative duration traps; uses the existing `env.os_sleep_millis` host import |
 | `exit(code)` | `(int): void` | Terminates the host with the given process exit code |
 
 Host imports used by the package (module `env`): `os_args_count`, `os_arg_length`,

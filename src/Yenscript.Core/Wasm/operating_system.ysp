@@ -70,6 +70,14 @@ fn wait(seconds: int): void {
     }
 }
 
+fn sleepMillis(milliseconds: int): void {
+    if (milliseconds < 0) {
+        _sleepMillis(-1);
+    } else {
+        _sleepMillis(milliseconds);
+    }
+}
+
 fn exit(code: int): void {
     _exit(code);
 }

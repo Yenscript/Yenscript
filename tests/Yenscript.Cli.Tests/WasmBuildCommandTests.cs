@@ -89,6 +89,32 @@ public sealed class WasmBuildCommandTests
     }
 
     [Fact]
+    public async Task BuildMapsModuleBodiesAndEmitsFunctionNames()
+    {
+        using var dir = new TestDirectory();
+        dir.Write("geometry.ys", "fn add(left: int, right: int): int { return left + right; }");
+        var source = dir.Write(
+            "main.ys",
+            "using module \"geometry.ys\" as g; from g import add; fn main() { const x: int = add(1, 2); }");
+        var output = Path.Combine(dir.Root, "main.wasm");
+        var errors = new StringWriter();
+
+        Assert.Equal(0, await WasmBuildCommand.RunAsync(source, output, null, errors, CancellationToken.None));
+        Assert.Empty(errors.ToString());
+
+        using var metadata = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(output, ".meta.json")));
+        var files = metadata.RootElement.GetProperty("mappings").EnumerateArray()
+            .Select(mapping => mapping.GetProperty("file").GetString()!)
+            .ToHashSet();
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        Assert.Contains(files, file => string.Equals(file, Path.GetFullPath(source), comparison));
+        Assert.Contains(files, file => string.Equals(file, Path.GetFullPath(Path.Combine(dir.Source, "geometry.ys")), comparison));
+
+        Assert.Contains("_add", File.ReadAllText(Path.ChangeExtension(output, ".wat")));
+        Assert.Contains("add", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(output)));
+    }
+
+    [Fact]
     public void EmbeddedWat2WasmResourceIsAvailable()
     {
         var executable = EmbeddedTools.ExtractWat2Wasm(out var directory);

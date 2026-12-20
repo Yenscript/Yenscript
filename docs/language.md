@@ -74,6 +74,8 @@ files may not contain executable top-level statements.
 An optional directive at the very beginning of a source file selects the ownership
 mode for that compilation unit. It must appear before package imports and any
 declarations. Both spellings with `Managment` and `Management` are accepted.
+Imported modules without their own directive inherit the ownership mode of the
+executing program; an explicit directive in a module overrides that inheritance.
 
 ```yenscript
 @AutomaticOwnershipManagment;
@@ -81,7 +83,10 @@ declarations. Both spellings with `Managment` and `Management` are accepted.
 
 - `@ManualOwnershipManagment;` is the default: ownership uses the current explicit
   model. Strings and tables remain in linear memory, and AOM handles are ordinary
-  native values whose lifetime the program/host controls.
+  native values whose lifetime the program/host controls. Record values and
+  temporaries are copied onto the heap as needed and are not reclaimed
+  automatically in manual mode; long-running allocation-heavy loops should use
+  automatic ownership.
 - `@AutomaticOwnershipManagment;` makes the compiler manage ordinary strings and
   tables automatically, plus native values whose package type is declared with
   `@managed`. The compiler inserts ownership operations and deterministic

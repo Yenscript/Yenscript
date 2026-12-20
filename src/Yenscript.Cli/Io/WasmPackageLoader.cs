@@ -26,11 +26,13 @@ public sealed class WasmSourceSet
     public WasmSourceSet(
         FSharpMap<string, string> packages,
         FSharpMap<string, string> modules,
-        FSharpMap<string, string> packageIdentities)
+        FSharpMap<string, string> packageIdentities,
+        FSharpMap<string, string> moduleIdentities)
     {
         Packages = packages;
         Modules = modules;
         PackageIdentities = packageIdentities;
+        ModuleIdentities = moduleIdentities;
     }
 
     public FSharpMap<string, string> Packages { get; }
@@ -38,6 +40,8 @@ public sealed class WasmSourceSet
 
     /// Maps every source-visible package reference to its canonical package identity.
     public FSharpMap<string, string> PackageIdentities { get; }
+    /// Maps every source-visible module reference to its canonical file identity.
+    public FSharpMap<string, string> ModuleIdentities { get; }
 }
 
 /// File resolution belongs to the host, never to the compiler core.
@@ -66,6 +70,7 @@ public static class WasmPackageLoader
         var moduleTextByIdentity = new Dictionary<string, string>(pathComparer);
         var packagePathsByReference = new Dictionary<string, string>(StringComparer.Ordinal);
         var modulePathsByReference = new Dictionary<string, string>(StringComparer.Ordinal);
+        var moduleDisplayPathsByReference = new Dictionary<string, string>(StringComparer.Ordinal);
         var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(sourcePath))!;
 
         string ResolvePath(string reference, string directory, string extension)
@@ -187,6 +192,7 @@ public static class WasmPackageLoader
             if (moduleTextByIdentity.TryGetValue(identity, out var loadedText))
             {
                 modulePathsByReference[reference] = identity;
+                moduleDisplayPathsByReference[reference] = path;
                 modules[reference] = loadedText;
                 return;
             }
@@ -199,6 +205,7 @@ public static class WasmPackageLoader
             active.Add(identity);
             moduleTextByIdentity[identity] = text;
             modulePathsByReference[reference] = identity;
+            moduleDisplayPathsByReference[reference] = path;
             modules[reference] = text;
 
             foreach (var member in parsed.ResultValue.Members)
@@ -238,17 +245,20 @@ public static class WasmPackageLoader
         return new WasmSourceSet(
             MapModule.OfSeq(packages.Select(p => Tuple.Create(p.Key, p.Value))),
             MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))),
-            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))));
+            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))),
+            MapModule.OfSeq(moduleDisplayPathsByReference.Select(p => Tuple.Create(p.Key, p.Value))));
     }
 
     private static WasmSourceSet EmptySourceSet(
         Dictionary<string, string> packages,
         Dictionary<string, string> modules,
-        Dictionary<string, string> packageIdentities)
+        Dictionary<string, string> packageIdentities,
+        Dictionary<string, string>? moduleIdentities = null)
     {
         return new WasmSourceSet(
             MapModule.OfSeq(packages.Select(p => Tuple.Create(p.Key, p.Value))),
             MapModule.OfSeq(modules.Select(p => Tuple.Create(p.Key, p.Value))),
-            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))));
+            MapModule.OfSeq(packageIdentities.Select(p => Tuple.Create(p.Key, p.Value))),
+            MapModule.OfSeq((moduleIdentities ?? []).Select(p => Tuple.Create(p.Key, p.Value))));
     }
 }

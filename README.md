@@ -153,6 +153,8 @@ The Yenrun AOM ABI is a built-in `aom` namespace: no `aom.ysp` package import is
 needed, manual mode uses integer handles, and automatic mode uses `AomHandle`
 with compiler-managed ownership. `aom.*` host imports are emitted only when the
 namespace is used.
+Imported modules without their own ownership directive inherit the program's
+mode; manual mode does not automatically reclaim record allocations.
 See [Language reference](docs/language.md) and [Packages](docs/packages.md).
 
 ## Execution and embedding

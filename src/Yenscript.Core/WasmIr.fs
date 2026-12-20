@@ -46,6 +46,8 @@ type NumericOp =
 
 type WasmInstruction =
     | SourcePoint of Position
+    /// Marks the source file for subsequent `SourcePoint` instructions in a function.
+    | SourceFile of string
     | Constant of WasmConstant
     | LocalGet of WasmLocal
     | LocalSet of WasmLocal
@@ -104,6 +106,7 @@ type WasmExport = { Name: string; FunctionIndex: int }
 
 type WasmFunction =
     { Index: int
+      Name: string
       Signature: FuncSig
       Body: WasmInstruction list
       Locals: WasmLocal list }

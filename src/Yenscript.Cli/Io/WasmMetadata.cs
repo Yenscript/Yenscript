@@ -7,33 +7,54 @@ namespace Yenscript.Cli.Io;
 /// Reads the assembled binary; metadata offsets are never guessed from WAT lines.
 public static class WasmMetadata
 {
-    public sealed record Mapping(int FunctionIndex, int Offset, int FunctionOffset, int Line, int Column);
+    public sealed record Mapping(int FunctionIndex, int Offset, int FunctionOffset, int Line, int Column, string? File = null);
     public sealed record Export(string Name, int FunctionIndex);
     public sealed record Document(int Version, string Source, string SourceSha256, string WasmSha256, string OffsetConvention, List<Mapping> Mappings, List<Export> Exports);
 
     /// Exports owned by the generated ABI; source `export fn` names cannot use them.
     private static readonly HashSet<string> GeneratedExportNames = ["_start", "alloc", "free"];
 
-    public static string Create(byte[] binary, string wat, string source, string sourceText)
+    public static string Create(
+        byte[] binary, string wat, string source, string sourceText,
+        IReadOnlyDictionary<string, string>? moduleIdentities = null)
     {
-        try { return CreateChecked(binary, wat, source, sourceText); }
+        try { return CreateChecked(binary, wat, source, sourceText, moduleIdentities); }
         catch (Exception error) when (error is IndexOutOfRangeException or OverflowException or ArgumentOutOfRangeException)
         {
             throw new IOException("Malformed WebAssembly while reading instruction metadata", error);
         }
     }
 
-    private static string CreateChecked(byte[] binary, string wat, string source, string sourceText)
+    private static string CreateChecked(
+        byte[] binary, string wat, string source, string sourceText,
+        IReadOnlyDictionary<string, string>? moduleIdentities)
     {
         if (binary.Length < 8 || !binary.AsSpan(0, 8).SequenceEqual(new byte[] { 0, 97, 115, 109, 1, 0, 0, 0 }))
             throw new IOException("Assembler output is not a core WebAssembly v1 module");
-        var points = Regex.Matches(wat, @";; ys:(\d+):(\d+)")
-            .Select(m => (Line: int.Parse(m.Groups[1].Value), Column: int.Parse(m.Groups[2].Value))).ToArray();
+        var markers = new List<(bool IsFile, string Value)>();
+        foreach (Match match in Regex.Matches(wat, @";; (ysfile|ys):([^\r\n]+)"))
+        {
+            var value = match.Groups[2].Value;
+            if (match.Groups[1].Value == "ysfile")
+            {
+                markers.Add((true, value));
+            }
+            else
+            {
+                var parts = value.Split(':');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out var line) || !int.TryParse(parts[1], out var column))
+                    throw new IOException("Invalid source marker in WAT");
+                markers.Add((false, line + ":" + column));
+            }
+        }
+
+        var mainFile = Path.GetFullPath(source);
+        var mainDirectory = Path.GetDirectoryName(mainFile)!;
         var mappings = new List<Mapping>();
         var exports = new List<Export>();
         var cursor = 8;
         var importedFunctions = 0;
-        var point = 0;
+        var markerIndex = 0;
         int Uleb()
         {
             uint value = 0;
@@ -110,17 +131,33 @@ public static class WasmMetadata
                     var locals = Uleb();
                     for (var i = 0; i < locals; i++) { Uleb(); cursor++; }
                     (int Line, int Column)? active = null;
+                    var activeFile = mainFile;
                     while (cursor < bodyEnd)
                     {
                         var offset = cursor;
                         var opcode = binary[cursor++];
                         if (opcode == 0x01)
                         {
-                            if (point >= points.Length) throw new IOException("Unexpected source marker in WASM");
-                            active = points[point++];
+                            if (markerIndex >= markers.Count) throw new IOException("Unexpected source marker in WASM");
+                            var marker = markers[markerIndex++];
+
+                            if (marker.IsFile)
+                            {
+                                var reference = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(marker.Value));
+                                activeFile = moduleIdentities != null && moduleIdentities.TryGetValue(reference, out var identity)
+                                    ? Path.GetFullPath(identity)
+                                    : Path.IsPathRooted(reference)
+                                        ? Path.GetFullPath(reference)
+                                        : Path.GetFullPath(Path.Combine(mainDirectory, reference));
+                            }
+                            else
+                            {
+                                var parts = marker.Value.Split(':');
+                                active = (int.Parse(parts[0]), int.Parse(parts[1]));
+                            }
                         }
                         if (active is { } position)
-                            mappings.Add(new(f + importedFunctions, offset, offset - bodyStart, position.Line, position.Column));
+                            mappings.Add(new(f + importedFunctions, offset, offset - bodyStart, position.Line, position.Column, activeFile));
                         switch (opcode)
                         {
                             case 0x02: case 0x03: case 0x04: SkipLeb(); break;
@@ -172,8 +209,8 @@ public static class WasmMetadata
             }
             cursor = end;
         }
-        if (point != points.Length) throw new IOException("WASM source markers do not match WAT");
-        var document = new Document(2, Path.GetFullPath(source),
+        if (markerIndex != markers.Count) throw new IOException("WASM source markers do not match WAT");
+        var document = new Document(2, mainFile,
             Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sourceText))).ToLowerInvariant(),
             Convert.ToHexString(SHA256.HashData(binary)).ToLowerInvariant(),
             "absolute-byte-offset-and-function-body-relative-offset", mappings, exports);

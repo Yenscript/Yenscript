@@ -1677,7 +1677,8 @@ module WasmCompiler =
             let markersOf code =
                 code
                 |> List.filter (function
-                    | SourcePoint _ -> true
+                    | SourcePoint _
+                    | SourceFile _ -> true
                     | _ -> false)
 
             let nonNullLocals: System.Collections.Generic.HashSet<int> =
@@ -4396,7 +4397,12 @@ module WasmCompiler =
                     else
                         []
 
-                let code = List.ofSeq prologue @ code @ functionCleanup
+                let sourceFile =
+                    match owner with
+                    | Some reference when emitSourcePoints -> [ SourceFile reference ]
+                    | _ -> []
+
+                let code = List.ofSeq prologue @ sourceFile @ code @ functionCleanup
 
                 let body =
                     if returnType = Ty.Void then
@@ -4406,6 +4412,7 @@ module WasmCompiler =
 
                 Ok(
                     { Index = functionIndex
+                      Name = main.Name
                       Signature =
                         machineSignature
                             (main.Parameters |> List.map (fun p -> primitive p.Span.Start p.Type))
@@ -4668,6 +4675,15 @@ module WasmCompiler =
 
             let allSyntaxes = syntax :: moduleSyntaxes
 
+            let moduleModes =
+                packages
+                |> Map.toList
+                |> List.choose (fun (reference, package) ->
+                    package.Module
+                    |> Option.map (fun moduleInfo -> reference, defaultArg moduleInfo.Ownership mode))
+
+            let allModes = mode :: (moduleModes |> List.map snd)
+
             let explicitAomAlias =
                 allSyntaxes
                 |> List.exists (fun unitSyntax ->
@@ -4682,12 +4698,9 @@ module WasmCompiler =
                     |> Map.filter (fun reference _ -> reference <> "aom" && reference <> "aom-auto")
                 else
                     let automatic =
-                        allSyntaxes
-                        |> List.exists (fun unitSyntax -> ownershipMode unitSyntax = AutomaticOwnership)
+                        allModes |> List.exists (fun unitMode -> unitMode = AutomaticOwnership)
 
-                    let manual =
-                        allSyntaxes
-                        |> List.exists (fun unitSyntax -> ownershipMode unitSyntax = ManualOwnership)
+                    let manual = allModes |> List.exists (fun unitMode -> unitMode = ManualOwnership)
 
                     packages
                     |> Map.filter (fun reference _ ->
@@ -4796,7 +4809,7 @@ module WasmCompiler =
                                                         moduleInfo.Syntax,
                                                     (moduleAliases, Map.add reference AllNames moduleImports),
                                                     moduleConsts,
-                                                    moduleInfo.Ownership
+                                                    defaultArg moduleInfo.Ownership mode
                                                 | None ->
                                                     effectiveSyntax,
                                                     (Map.empty, Map.ofList [ reference, AllNames ]),
@@ -4814,7 +4827,7 @@ module WasmCompiler =
                                                         packageGlobalConsts
                                                         (Some reference)
                                                         packageMode
-                                                        false
+                                                        package.Module.IsSome
                                                         call.Index
                                                         offset
                                                         packageSyntax
@@ -4839,12 +4852,9 @@ module WasmCompiler =
                                                   Data = List.ofSeq loweredData
                                                   MemoryPages = max 1 (int ((int64 offset + 65535L) / 65536L))
                                                   AutomaticOwnership =
-                                                    mode = AutomaticOwnership
-                                                    || (packages
-                                                        |> Map.exists (fun _ package ->
-                                                            package.Module
-                                                            |> Option.exists (fun moduleInfo ->
-                                                                moduleInfo.Ownership = AutomaticOwnership))) }
+                                                    allModes
+                                                    |> List.exists (fun unitMode ->
+                                                        unitMode = AutomaticOwnership) }
 
                                             Ok(pruneUnreachable moduleFile))))))))
 

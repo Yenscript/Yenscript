@@ -23,9 +23,12 @@ type NativeTypeInfo =
       Managed: bool }
 
 type ModuleInfo =
-    { Syntax: CompilationUnit
-      Ownership: OwnershipMode
-      DefaultAlias: string }
+    {
+        Syntax: CompilationUnit
+        /// None means inherit the ownership mode of the importing program.
+        Ownership: OwnershipMode option
+        DefaultAlias: string
+    }
 
 type PackageDependency =
     { Reference: string
@@ -357,7 +360,6 @@ module WasmPackages =
                 |> List.tryPick (function
                     | TopLevel.OwnershipDirective(mode, _) -> Some mode
                     | _ -> None)
-                |> Option.defaultValue ManualOwnership
 
             Result.Ok
                 { Identity = reference

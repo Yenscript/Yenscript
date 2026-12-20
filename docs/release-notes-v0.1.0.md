@@ -19,6 +19,12 @@ line. It is a breaking migration from the previous implementation line.
 - Selective named imports (`from math import sqrt;`) in addition to wildcard
   imports, and reachability pruning that removes unused built-in packages,
   functions, host imports, and string data from the emitted module.
+- Modules inherit the root program's ownership mode unless they declare their
+  own; automatic ownership now covers records in imported modules. Source
+  metadata maps module function bodies with per-mapping `file` paths, and Wasm
+  function names are emitted for readable backtraces.
+- `os:sleepMillis` exposes sub-second pacing over the existing
+  `env.os_sleep_millis` host import.
 - `switch` statements/expressions, `if` expressions, string interpolation,
   compile-time constants, `export fn`, and deterministic PRNG/OS helper packages.
 - Cross-target Yenrun executable packing: a Windows, Linux, or macOS Yenrun

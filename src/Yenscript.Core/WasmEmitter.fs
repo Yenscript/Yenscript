@@ -95,10 +95,36 @@ module WasmEmitter =
 
         let checkedScratchBase = ref -1
 
+        let debugName (name: string) =
+            name
+            |> Seq.map (fun character ->
+                if System.Char.IsLetterOrDigit character || character = '_' then
+                    character
+                else
+                    '_')
+            |> Seq.toArray
+            |> System.String
+
+        let functionLabels =
+            ir.Functions
+            |> List.map (fun fn ->
+                let name = debugName fn.Name
+                let label = "$f" + string fn.Index + (if name = "" then "" else "_" + name)
+                fn.Index, label)
+            |> Map.ofList
+
+        let functionLabel index =
+            Map.tryFind index functionLabels |> Option.defaultValue ("$f" + string index)
+
         let rec render instructions =
             instructions
             |> List.map (function
                 | SourcePoint p -> "    nop ;; ys:" + string p.Line + ":" + string p.Column
+                | SourceFile reference ->
+                    let encoded =
+                        System.Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(reference))
+
+                    "    nop ;; ysfile:" + encoded
                 | Constant value -> "    " + constant value
                 | LocalGet local -> "    local.get " + string local.Index
                 | LocalSet local -> "    local.set " + string local.Index
@@ -181,7 +207,7 @@ module WasmEmitter =
                 | Numeric(typ, operation) -> "    " + opcode typ operation
                 | Drop _ -> "    drop"
                 | HostFunctionCall target -> "    call $h" + string target.Index
-                | FunctionCall target -> "    call $f" + string target.Index
+                | FunctionCall target -> "    call " + functionLabel target.Index
                 | FunctionReturn _ -> "    return"
                 | Unreachable -> "    unreachable"
                 | StringEqual -> "    call $builtin_string_equal"
@@ -460,8 +486,8 @@ module WasmEmitter =
                     else
                         ""
 
-                "  (func $f"
-                + string f.Index
+                "  (func "
+                + functionLabel f.Index
                 + parameters f.Signature
                 + results f.Signature
                 + "\n"
@@ -576,8 +602,8 @@ module WasmEmitter =
             |> List.map (fun export ->
                 "  (export \""
                 + export.Name
-                + "\" (func $f"
-                + string export.FunctionIndex
+                + "\" (func "
+                + functionLabel export.FunctionIndex
                 + "))\n")
             |> String.concat ""
 
@@ -629,8 +655,8 @@ module WasmEmitter =
         + exportedFunctions
         + "  (func (export \"_start\") "
         + randomSeedInit
-        + "call $f"
-        + string ir.EntryPoint
+        + "call "
+        + functionLabel ir.EntryPoint
         + ")\n"
         + String.concat "\n" segments
         + "\n)\n"

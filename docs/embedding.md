@@ -200,7 +200,8 @@ checked UTF-8 ranges, no WASI filesystem/network grants, and source-map reportin
   "wasmSha256": "...",
   "offsetConvention": "absolute-byte-offset-and-function-body-relative-offset",
   "mappings": [
-    { "functionIndex": 7, "offset": 400, "functionOffset": 8, "line": 2, "column": 5 }
+    { "functionIndex": 7, "offset": 400, "functionOffset": 8, "line": 2, "column": 5,
+      "file": "/absolute/path/main.ys" }
   ],
   "exports": [
     { "name": "add", "functionIndex": 30 }
@@ -219,6 +220,17 @@ Offsets are read from the **actual assembled code section**. The compiler emits
 non-optimizing nop markers for statement starts; WABT's ordinary assembly preserves
 them. Metadata generation checks marker counts and decodes instruction boundaries.
 Do not strip/optimize/rewrite the binary without regenerating maps.
+
+Mappings from imported `.ys` module bodies carry their own absolute `file` path;
+main-file mappings also include `file`. Module statements are mapped even though
+the compiler otherwise compiles module functions as part of the same Wasm module.
+The `file` field is additive within metadata version 2.
+
+The compiler also emits a Wasm function-name section (through
+`wat2wasm --debug-names`) using labels such as `f0_main` and
+`f202_m4transform`. Runtimes that read the standard name section show these names
+in backtraces; the leading `f` plus index keeps labels unique across modules and
+built-in packages.
 
 `offset` is absolute from the start of the `.wasm` file; `functionOffset` is relative
 to the beginning of the function body, including local declarations. Function index

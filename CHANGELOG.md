@@ -47,6 +47,15 @@ compiler; see [roadmap.md](roadmap.md).
   functions, unused host imports, and their string data are pruned from the
   emitted module; core string/conversion runtime operations no longer depend on
   the user-visible `system` package.
+- Fixed module ownership inheritance: imported modules without their own
+  ownership directive now inherit the executing program's mode. Automatic
+  ownership therefore applies to records allocated by imported modules, avoiding
+  false memory-exhaustion traps in long render loops when only the main file
+  declares the directive. Manual mode is documented as not reclaiming record
+  temporaries.
+- Added `os:sleepMillis` over the existing `env.os_sleep_millis` import.
+- Source metadata now covers module bodies with per-mapping `file` paths, and
+  emitted Wasm includes a function-name section for readable backtraces.
 - Inline managed-header checks in `$managed_retain`, `$managed_dec`,
   `$managed_release`, and `$managed_is_unique`, removing `$managed_header_ok`
   call overhead from each reference-count operation.

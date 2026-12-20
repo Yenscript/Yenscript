@@ -91,6 +91,7 @@ public static class WasmBuildCommand
                 RedirectStandardOutput = true
             };
             start.ArgumentList.Add(temporary + ".wat");
+            start.ArgumentList.Add("--debug-names");
             start.ArgumentList.Add("-o");
             start.ArgumentList.Add(temporary + ".wasm");
             using var process = Process.Start(start) ?? throw new IOException("Cannot start wat2wasm");
@@ -112,7 +113,8 @@ public static class WasmBuildCommand
             }
             var bytes = await File.ReadAllBytesAsync(temporary + ".wasm", cancellationToken);
             stages.Start("write artifacts");
-            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue, source, text);
+            var moduleIdentities = sources.ModuleIdentities.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue, source, text, moduleIdentities);
             await File.WriteAllTextAsync(temporary + ".meta.json", metadata, cancellationToken);
             // Assemble and validate metadata before touching any previous output.
             File.Move(temporary + ".wasm", destination, overwrite: true);
