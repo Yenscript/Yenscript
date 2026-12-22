@@ -274,9 +274,11 @@ do not silently regenerate this baseline to conceal a regression.
 Yenscript modules. It is a separate MIT repository (F# core on Wasmtime .NET and a
 C# CLI):
 
-- `yenrun run program.wasm` links `env.console_print`, `env.console_warning`,
-  `env.console_error`, `env.console_read`, `env.console_beep`, the four color
-  getters/setters, and `env.random_bits`, applies `--fuel` and
+- `yenrun run program.wasm` links the console imports used by the module
+  (`console_print`, `console_warning`, `console_error`, `console_read`,
+  `console_write`, `console_control`, `console_beep`, and the color
+  getters/setters), `env.random_bits` when random functions are reachable, and
+  the `env.os_*` imports used by `operating_system`; it applies `--fuel` and
   `--max-memory-mib`, invokes `_start`
   once, and exits with code 1 on a trap or out-of-fuel condition;
 - `yenrun pack program.wasm -o program.exe` appends the module to a self-contained
@@ -290,8 +292,21 @@ packages declare
 additional imports (`external` and `objects` fixtures) need an embedder that links
 those functions; the Python and Rust examples in this document remain the reference
 for that. Yenrun is a test host: it has no source mapping, no WASI, and no garbage
-collector, and it runs one instance per process. CI builds Yenrun, runs the
-console-compatible fixtures, and packs and runs a module with it.
+collector, and it runs one instance per process. CI has default-host jobs on
+Linux and Windows; both build the integration fixtures, run the console-compatible
+fixtures, verify expected traps, and pack/run a module.
+
+### Default-host compatibility pin
+
+The CI default-host jobs check out Yenrun at commit
+`ccb6e4ad3571c40eaeee2104005239700be1ec3d`. This revision is the tested host ABI
+baseline for the current compiler line: it includes the expanded
+`env.console_write` / `env.console_control` imports and the existing console,
+OS, and AOM imports. Update the pin only together with host-import/ABI docs and
+the default-host jobs; an older host fails to instantiate modules that use the
+new console APIs. `yenrun --version` currently prints the same `0.1.0` for older
+and newer host builds, so the commit pin is the authoritative compatibility
+marker.
 
 ## .NET embedding
 

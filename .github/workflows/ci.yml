@@ -101,7 +101,7 @@ jobs:
       - name: Check out default host Yenrun
         run: |
           git clone https://github.com/Yenscript/Yenrun.git artifacts/yenrun
-          git -C artifacts/yenrun checkout 43cdb595569446c1fbd45de6a52b4d912656e686
+          git -C artifacts/yenrun checkout ccb6e4ad3571c40eaeee2104005239700be1ec3d
       - name: Publish Yenrun
         working-directory: artifacts/yenrun
         run: >-
@@ -127,3 +127,51 @@ jobs:
         run: |
           artifacts/yenrun-publish/yenrun pack artifacts/wasm-integration/exports.wasm -o artifacts/packed-exports
           artifacts/packed-exports
+  default-host-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -I scripts/install-wabt.py
+      - run: python -I -m pip install wasmtime==38.0.0
+      - name: Build integration fixtures
+        shell: bash
+        run: bash scripts/wasm-integration.sh
+      - name: Check out default host Yenrun
+        shell: bash
+        run: |
+          git clone https://github.com/Yenscript/Yenrun.git artifacts/yenrun
+          git -C artifacts/yenrun checkout ccb6e4ad3571c40eaeee2104005239700be1ec3d
+      - name: Publish Yenrun
+        shell: bash
+        working-directory: artifacts/yenrun
+        run: >-
+          dotnet publish src/Yenrun.Cli/Yenrun.Cli.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o "${{ github.workspace }}/artifacts/yenrun-publish"
+      - name: Execute console fixtures with Yenrun
+        shell: bash
+        run: |
+          host=artifacts/yenrun-publish/yenrun.exe
+          for name in control scopes control-flow functions strings strings-eq string-append encoding encoding-auto globals text collections text-collections-auto os floats math-float math-extra math-geometry json external objects package-code tables tables-resize stdlib exports convert random interpolation if-expression switch const-fold records records-auto record-field record-cow record-write record-view; do
+            "$host" run "artifacts/wasm-integration/$name.wasm"
+          done
+          for name in trap bounds null float-trap convert-trap random-trap fix-random-trap const-trap; do
+            if "$host" run "artifacts/wasm-integration/$name.wasm"; then
+              echo "expected a trap for $name" >&2
+              exit 1
+            fi
+          done
+      - name: Pack and run a module with Yenrun
+        shell: bash
+        run: |
+          artifacts/yenrun-publish/yenrun.exe pack artifacts/wasm-integration/exports.wasm -o artifacts/packed-exports.exe
+          artifacts/packed-exports.exe
