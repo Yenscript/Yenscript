@@ -228,7 +228,8 @@ The public API returns WAT text, not binary WASM disguised as a string.
 - [Packages](docs/packages.md)
 - [ABI, source maps, and embedding](docs/embedding.md)
 - [Roadmap](roadmap.md)
-- [v0.1 checklist](docs/v0.1-checklist.md)
+- [v0.2 checklist](docs/v0.2-checklist.md)
+- [v0.1 checklist (legacy)](docs/v0.1-checklist.md)
 - [Changelog](CHANGELOG.md)
 - [Dependencies](DEPENDENCIES.md)
 

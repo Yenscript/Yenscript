@@ -50,23 +50,23 @@ work, not a promise that unpublished changes are included in release binaries.
 - [x] M1.6: typed compile-time const declarations.
 - [x] M1.7: math.pow traps on overflow instead of wrapping.
 
-## Towards v0.1
+## v0.1 (closed)
 
-No version of this development line has been released yet. The
-[v0.1 checklist](docs/v0.1-checklist.md) lists the remaining release blockers;
-in short: canonical package identity and dependency diagnostics, and release
-engineering. M1.1 floats,
-M1.2 exports, M1.3 control flow, M1.4 string equality, and the default host Yenrun
-are complete; M1.5 table Append/Resize, M1.6 const, and M1.7 pow overflow are complete.
+The v0.1 line is closed. Its [checklist](docs/v0.1-checklist.md) is retained as a
+legacy historical document. Active work is tracked by the
+[v0.2 checklist](docs/v0.2-checklist.md). Post-v0.1 fixes already landed on
+`main` include named imports, reachability pruning, the expanded console API,
+module ownership inheritance, module source maps, readable backtrace names,
+`os:sleepMillis`, and the long-render regression.
 
 ## M2 - after all of M1
 
 Already implemented ahead of the v0.1 release: automatic ownership/reference
 counting, records/value semantics, and multi-source `.ys` modules.
 
-Still planned: u32 and bitwise operations; module globals; string-keyed maps;
-result/option values; byte/codepoint string operations; core-opcode float math;
-named imports.
+Still planned for v0.2: u32 and bitwise operations; generics; module globals;
+string-keyed maps; result/option values; byte/codepoint string operations;
+core-opcode float math. Named imports are already implemented.
 Transcendental functions without core WASM opcodes require explicit host/software
 implementations, not fictional intrinsic opcodes. Cyclic-reference handling and
 weak references need separate design.
