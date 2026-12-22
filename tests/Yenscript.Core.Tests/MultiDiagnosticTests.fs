@@ -49,3 +49,10 @@ native function second(y: void): int @host "h" "second";
     let ``a single independent error still yields one diagnostic`` () =
         let source = "fn first() { const x: int = true; } fn main() {}"
         Assert.Equal<string list>([ "E105" ], WasmCompiler.lower source |> codes)
+
+    [<Fact>]
+    let ``multiple errors inside one function body are all reported`` () =
+        let source =
+            "fn main() { const first: int = true; const second: bool = 1; const third: string = 2; }"
+
+        Assert.Equal<string list>([ "E105"; "E105"; "E105" ], WasmCompiler.lower source |> codes)

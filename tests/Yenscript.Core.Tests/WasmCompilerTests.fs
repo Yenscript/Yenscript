@@ -109,7 +109,7 @@ module WasmCompilerTests =
 
     [<Theory>]
     [<InlineData("using package system; from system import *; fn main() { console:print(\"hello\"); }")>]
-    [<InlineData("using package system as s; fn main() { s.console:warning(\"hello\"); }")>]
+    [<InlineData("using package system as s; from s import console; fn main() { s.console:warning(\"hello\"); }")>]
     let ``system console is an object not a package`` source =
         match WasmCompiler.compile source with
         | Ok wat ->

@@ -228,7 +228,7 @@ module WasmPackageTests =
         match
             WasmCompiler.compileWithPackages
                 (Map.ofList [ "host", host ])
-                "using package host as h; fn main() { h:add(true,2); }"
+                "using package host as h; from h import add; fn main() { h:add(true,2); }"
         with
         | Error [ d ] -> Assert.Equal("E105", d.Code)
         | other -> failwithf "%A" other
@@ -430,3 +430,24 @@ module WasmPackageTests =
             |> TestHelpers.unwrap
 
         Assert.Contains(ir.Hosts, fun host -> host.Module = "env" && host.Name = "os_sleep_millis")
+
+    [<Fact>]
+    let ``using a package alone does not expose its declarations`` () =
+        match WasmCompiler.lower "using package math; fn main() { const x: float = math:sqrt(9.0); }" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E108")
+        | Ok _ -> failwith "A qualified call must require an explicit from-import"
+
+        match
+            WasmCompiler.lower
+                "using package math; from math import sqrt; fn main() { const x: float = math:factorial(5); }"
+        with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E108")
+        | Ok _ -> failwith "Only explicitly imported names may be used through an alias"
+
+        match
+            WasmCompiler.lower
+                "using package math; from math import sqrt; fn main() { const x: float = math:sqrt(9.0); }"
+        with
+        | Ok _
+        | Error [] -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics

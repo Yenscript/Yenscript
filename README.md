@@ -130,10 +130,11 @@ fn main() {
 }
 ```
 
-`using module` registers the alias; `from <alias> import *;` makes the module's
-functions, records, and compile-time constants available unqualified. Qualified calls
-such as `geometry:length(...)` and qualified types such as `geometry.Point` are also
-supported. Modules can themselves use packages and other modules, and may carry their
+`using module` only registers the alias. `from <alias> import name;` imports just that
+function, record, or constant; `from <alias> import *;` imports all declarations.
+Imported names work both unqualified and qualified (`geometry:length(...)`,
+`geometry.Point`); nothing is accessible through `using` alone. Modules can
+themselves use packages and other modules, and may carry their
 own ownership directive. Only the executing file needs the single `fn main()` entry
 point.
 

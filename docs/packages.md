@@ -123,8 +123,9 @@ native function create(): Counter @host "host" "counter_create";
 - String host arguments expand to `(ptr, len)`. String returns are a descriptor
   reference. Table/native values are i32 references/handles. See [ABI](embedding.md).
 - Package manifests may declare records: `record Point { x: int; y: int; }`. They are
-  imported like other package declarations; record types can be used qualified as
-  `alias.Point` and record literals use `Point { x: ..., y: ... }`.
+  imported like other package declarations; after importing `Point`, the type can
+  be used as `Point` or `alias.Point` and record literals use
+  `Point { x: ..., y: ... }`.
   Opaque type declarations may have empty bodies. User-defined classes or generic
   package types are not implemented. `table<T>` is a built-in type constructor.
 - `@managed` marks a native type whose values are managed by the compiler in
@@ -159,8 +160,10 @@ fn addThenSquare(a: int, b: int): int {
 ```
 
 Main source imports package functions like native functions: `from alias import *;`
-makes them callable by name, and `alias:name(...)` calls them qualified. Native and
-Yenscript declarations share the package namespace, so duplicate names are rejected
+imports all names, `from alias import name;` imports only the selected names, and
+imported names are callable unqualified or qualified (`alias:name(...)`). `using`
+alone exposes nothing. Native and Yenscript declarations share the package namespace,
+so duplicate names are rejected
 (`E211`). `export fn` is not allowed in packages (`E210`).
 
 Package functions may call each other and themselves recursively, call native functions

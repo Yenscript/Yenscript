@@ -300,6 +300,8 @@ module WasmCompiler =
                         None)
 
             match reference with
+            | Some r when not (importHasName imports r name) ->
+                abort "E102" ("Type is not imported from package '" + alias + "': " + name) pos
             | Some r ->
                 match tryPackageRecord r name with
                 | Some recordType -> recordType
@@ -1118,6 +1120,7 @@ module WasmCompiler =
                 |> Option.defaultWith (fun () -> abort "E106" ("Unknown record field: " + fieldName) pos)
 
             let managedScopes = ResizeArray<ResizeArray<WasmLocal * Ty>>()
+            let recoveredDiagnostics = ResizeArray<Diagnostic>()
 
             let pushManagedScope () =
                 managedScopes.Add(ResizeArray<WasmLocal * Ty>())
@@ -1323,6 +1326,7 @@ module WasmCompiler =
                 match receiver.Kind with
                 | Member({ Kind = Name alias }, name) when not (Map.containsKey alias locals) ->
                     Map.tryFind alias aliases
+                    |> Option.filter (fun reference -> importHasName imported reference name)
                     |> Option.map (fun r -> r, defaultArg (typeName r name) name)
                 | Name name when not (Map.containsKey name locals) ->
                     let matches =
@@ -1370,7 +1374,10 @@ module WasmCompiler =
                 | Member({ Kind = Name alias }, n) when
                     Map.containsKey alias aliases && not (Map.containsKey alias locals)
                     ->
-                    matches aliases.[alias] n
+                    if importHasName imported aliases.[alias] n then
+                        matches aliases.[alias] n
+                    else
+                        None
                 | _ -> None
 
             let consoleColorCase reference colorName =
@@ -2244,6 +2251,9 @@ module WasmCompiler =
                         |> Option.defaultWith (fun () ->
                             abort "E101" ("Unknown package alias: " + alias) expr.Span.Start)
 
+                    if not (importHasName imported reference name) then
+                        abort "E108" ("Package function is not imported: " + name) expr.Span.Start
+
                     let target =
                         match findSignature hostSignatures reference name with
                         | Some(call, parameters, result) -> Some(HostFunctionCall call, parameters, result)
@@ -2276,9 +2286,12 @@ module WasmCompiler =
                         | Member({ Kind = Name alias }, n) when Map.containsKey alias aliases ->
                             let r = aliases.[alias]
 
-                            match objectName r n with
-                            | Some canonical -> [ r, canonical ]
-                            | None -> []
+                            if importHasName imported r n then
+                                match objectName r n with
+                                | Some canonical -> [ r, canonical ]
+                                | None -> []
+                            else
+                                []
                         | _ -> []
 
                     let receiverIsSimple =
@@ -4267,10 +4280,14 @@ module WasmCompiler =
                     statements
                     |> List.fold
                         (fun (locals, offset, chunks, data) statement ->
-                            let locals, offset, code, data =
-                                statementCompile (locals, offset, data) loops statement
+                            try
+                                let locals, offset, code, data =
+                                    statementCompile (locals, offset, data) loops statement
 
-                            locals, offset, code :: chunks, data)
+                                locals, offset, code :: chunks, data
+                            with CompilationErrors errors ->
+                                recoveredDiagnostics.AddRange errors
+                                locals, offset, chunks, data)
                         (locals, offset, [], data)
 
                 let cleanup =
@@ -4350,6 +4367,9 @@ module WasmCompiler =
                     abort "E114" "Not all function paths return a value" main.Span.Start
 
                 let _, offset, code, data = block parameters startOffset [] None main.Body
+
+                if recoveredDiagnostics.Count > 0 then
+                    abortAll (List.ofSeq recoveredDiagnostics)
 
                 let rec assignedList statements =
                     statements

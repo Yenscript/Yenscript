@@ -19,6 +19,11 @@ line. It is a breaking migration from the previous implementation line.
 - Selective named imports (`from math import sqrt;`) in addition to wildcard
   imports, and reachability pruning that removes unused built-in packages,
   functions, host imports, and string data from the emitted module.
+- Strict import visibility: `using package` only registers an alias; declarations
+  are accessible only after an explicit `from ... import ...` (named or `*`),
+  unqualified or through the alias.
+- Function-body diagnostics recover at statement granularity and report multiple
+  errors from the same function body.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

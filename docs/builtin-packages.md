@@ -37,12 +37,13 @@ from collections import *;
 from os import *;
 ```
 
-`from alias import *;` makes a package's declarations available unqualified. Without it,
-package functions can still be called through the alias (`math:sqrt(9.0)`,
-`json:parse(text)`), and package types can be referenced as `alias.Type`
-(`json.Json`). Objects such as `console` are used as `console:print(...)` after a
-wildcard import, or as `alias.object:method(...)` (`system.console:print(...)`) when the
-object is qualified.
+`using package alias;` registers the alias only and exposes no declarations.
+`from alias import name;` imports just that declaration; `from alias import *;`
+imports all declarations. Imported functions work unqualified and through the
+alias (`sqrt(9.0)`, `math:sqrt(9.0)`); imported types work as `Type` and
+`alias.Type` (`json.Json`). Objects such as `console` must be imported explicitly
+(`from system import console;`); after that both `console:print(...)` and
+`system.console:print(...)` work.
 
 Built-in package API names are case-insensitive. `convert:IntToString`,
 `CONVERT:INTTOSTRING`, `math:Factorial`, `math:PoW`, `json:Parse`, `doc:isnull()`,
@@ -174,7 +175,9 @@ Strings are immutable. `left + right` concatenates two `string` operands into a 
 string; both operands must be strings (there is no implicit numeric conversion), and
 `+=` updates a variable. Once imported with `from system import *;`, the object methods
 can be called as `console:print(...)`, `strings:equals(...)`, or `convert:intToString(...)`.
-The compiler also accepts `system.console:print(...)` without a wildcard import.
+Named imports also work: after `from system import console;`, both
+`console:print(...)` and `system.console:print(...)` are available. `using package
+system;` alone exposes no names.
 `byteAt` and `sliceBytes` use byte indices, not codepoint indices; slicing may cut a
 multi-byte UTF-8 sequence. `fromBytes` checks the `0..255` byte range but does not
 validate UTF-8; use `encoding:utf8Decode` for strict UTF-8 validation.
@@ -198,8 +201,10 @@ use `convert` explicitly.
 
 ## `math`
 
-`math` is a package of top-level functions. After `from math import *;` they can be called
-unqualified; `math:name(...)` works through the package alias. Integer and float functions
+`math` is a package of top-level functions. `from math import name;` imports one
+function; `from math import *;` imports all of them. Imported functions work both
+unqualified and through the alias (`math:name(...)`); `using package math;` alone
+exposes nothing. Integer and float functions
 do not overload one name: int versions keep the short names (`abs`, `min`, `max`, `clamp`,
 `pow`, `sign`) and float versions use `fabs`, `fmin`, `fmax`, `fclamp`, `fpow`, `fsign`,
 plus `sqrt`/`floor`/etc.
@@ -255,8 +260,9 @@ instead of trapping; see [Language](language.md) for NaN comparison rules.
 ### Geometry
 
 `math` also declares the records `Vec2 { x: float; y: float; }` and
-`Vec3 { x: float; y: float; z: float; }`. After `from math import *;` use the
-records directly; `math.Vec2`/`math.Vec3` are available as qualified types.
+`Vec3 { x: float; y: float; z: float; }`. Import them with
+`from math import Vec2, Vec3;` (or `*`) to use them directly or as
+`math.Vec2`/`math.Vec3`.
 
 | Function | Signature | Behavior |
 | --- | --- | --- |
@@ -360,8 +366,9 @@ fn main() {
 | `push(array, value)` | `(array: Json, value: Json): void` | Appends an element |
 
 As package functions they are also available as `json:parse(...)`,
-`json:stringify(...)`, and so on. `Json` is also available qualified as `json.Json` if
-the package was registered with `using package json;` but not wildcard-imported.
+`json:stringify(...)`, and so on after importing them. `Json` is available as
+`json.Json` after importing `Json` (`from json import Json;` or `from json import *;`),
+not merely after `using package json;`.
 
 ### `Json` methods and properties
 

@@ -55,10 +55,11 @@ fn main() {
 }
 ```
 
-`using module` registers the alias. `from <alias> import *;` makes the module's
-functions, records, and compile-time constants available without a qualifier;
-qualified function calls such as `geometry:pointSum(...)` remain available without
-the wildcard import. A module declares functions, records, and top-level constants,
+`using module` only registers the alias. `from <alias> import name;` imports just
+that function, record, or constant; `from <alias> import *;` imports all
+declarations. Imported names work both unqualified and qualified
+(`geometry:pointSum(...)`); `using` alone exposes no names. A module declares
+functions, records, and top-level constants,
 and may itself use packages and other modules. It does not need a `main` function;
 the executing file must still provide the single `fn main()` entry point. Module
 files may not contain executable top-level statements.
@@ -619,9 +620,9 @@ from host import *;
   package. `from alias import name1, name2;` imports only the named top-level
   functions, objects, types, enums, or module constants. Bindings are per source file
   and do not leak.
-- Without an imported name, package functions can still be called through the alias:
-  `math:sqrt(9.0)`, `json:parse(text)`. After `from math import sqrt;`, only `sqrt` is
-  available unqualified; after `from math import *;`, all declarations are available.
+- `using` alone exposes no names. After `from math import sqrt;`, only `sqrt` is
+  available, both unqualified (`sqrt(9.0)`) and through the alias
+  (`math:sqrt(9.0)`). After `from math import *;`, all declarations are available.
   Unqualified names that resolve in more than one imported package are ambiguous
   (`E103`).
 - The built-in packages are `system`, `math`, `json`, `encoding`, `text`, `collections`, and `operating_system` (usually aliased as `os`). They are embedded in the

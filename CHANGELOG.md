@@ -47,6 +47,14 @@ compiler; see [roadmap.md](roadmap.md).
   functions, unused host imports, and their string data are pruned from the
   emitted module; core string/conversion runtime operations no longer depend on
   the user-visible `system` package.
+- Package import visibility is strict: `using package` only registers an alias
+  and exposes no declarations. Only names imported with `from alias import ...`
+  (named or `*`) are accessible, either unqualified or through the alias.
+- Lowering now recovers from an error at statement granularity inside a function
+  body and continues through later statements and nested blocks, reporting all
+  collected diagnostics together instead of stopping at the first body error.
+- CI has both Linux and Windows default-host jobs pinned to the same Yenrun
+  revision and host/ABI expectations are documented.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding
