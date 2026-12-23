@@ -58,6 +58,8 @@ the development environment.
 - `map` string hashing and equality now read the string descriptor and payload
   directly instead of calling `strings:byteAt` for every byte; equality also
   has a pointer-equality fast path.
+- Integer map probes use a cheaper multiplicative hash mix and compare integer
+  keys inline instead of calling the generic key-equality helper.
 - Map slot clearing and growth use `memory.fill` instead of a per-word loop.
 - `strings` equality/concat/append helpers use direct descriptor length/payload
   loads and the equality pointer fast path.
@@ -75,6 +77,8 @@ workloads):
 | `map_string` | 0.3828s | 0.2001s | 47.7% faster |
 | `string_builder` | 0.1731s | 0.1556s | 10.1% faster |
 | `allocations` | 0.2200s | 0.2079s | 5.5% faster |
+| `map_int` | 0.2296s | 0.2224s | 3.1% faster |
+| `set_int` | 0.3408s | 0.3185s | 6.5% faster |
 
 The other workloads did not show a meaningful change beyond run-to-run
 noise. Run the suite locally for your machine and compiler build; raw
