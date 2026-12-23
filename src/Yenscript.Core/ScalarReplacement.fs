@@ -1,0 +1,136 @@
+namespace Yenscript.Core
+
+open System
+open System.Collections.Generic
+
+/// Finds local option/result values whose only reads are tag/payload method
+/// calls. Those locals can keep their tag and payload in Wasm locals instead of
+/// allocating a temporary managed record.
+module ScalarReplacement =
+    let private ignoreCaseEquals (left: string) (right: string) =
+        String.Equals(left, right, StringComparison.OrdinalIgnoreCase)
+
+    let private allowedMethod (name: string) =
+        ignoreCaseEquals name "IsSome"
+        || ignoreCaseEquals name "IsNone"
+        || ignoreCaseEquals name "IsOk"
+        || ignoreCaseEquals name "IsErr"
+        || ignoreCaseEquals name "Unwrap"
+        || ignoreCaseEquals name "UnwrapErr"
+
+    let private increment (counts: Dictionary<string, int>) (name: string) =
+        match counts.TryGetValue name with
+        | true, count -> counts.[name] <- count + 1
+        | _ -> counts.[name] <- 1
+
+    /// Names that are declared exactly once and are referenced only as the
+    /// receiver of an option/result method call. The lowering still verifies
+    /// the declaration type and the direct constructor initializer.
+    let candidateNames (functionDecl: FunctionDeclaration) =
+        let declared = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        let totalRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        let allowedRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+
+        let rec walkBlock (statements: Statement list) =
+            for statement in statements do
+                walkStatement statement
+
+        and walkStatement (statement: Statement) =
+            match statement.Kind with
+            | Variable(name, _, initial) ->
+                increment declared name
+                initial |> Option.iter walkExpr
+            | StatementKind.Constant(name, _, initial) ->
+                increment declared name
+                walkExpr initial
+            | Assignment(target, value) ->
+                walkExpr target
+                walkExpr value
+            | CompoundAssignment(target, _, value) ->
+                walkExpr target
+                walkExpr value
+            | ExpressionStatement expr -> walkExpr expr
+            | Return value -> value |> Option.iter walkExpr
+            | If(condition, yes, no) ->
+                walkExpr condition
+                walkBlock yes
+                walkBlock no
+            | While(condition, body) ->
+                walkExpr condition
+                walkBlock body
+            | For(initial, condition, increment, body) ->
+                walkStatement initial
+                walkExpr condition
+                walkStatement increment
+                walkBlock body
+            | Switch(discriminant, cases, defaultBody) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    walkBlock case.Arm
+
+                defaultBody |> Option.iter walkBlock
+            | Break
+            | Continue -> ()
+
+        and walkExpr (expr: Expr) =
+            match expr.Kind with
+            | Integer _
+            | Float _
+            | Text _
+            | Boolean _
+            | Null -> ()
+            | Name name -> increment totalRefs name
+            | Member(receiver, _) -> walkExpr receiver
+            | Call(callee, arguments) ->
+                walkExpr callee
+                arguments |> List.iter walkExpr
+            | ColonCall(receiver, methodName, arguments) ->
+                match receiver.Kind with
+                | Name name when allowedMethod methodName ->
+                    increment allowedRefs name
+                    arguments |> List.iter walkExpr
+                | _ ->
+                    walkExpr receiver
+                    arguments |> List.iter walkExpr
+            | Table elements -> elements |> List.iter walkExpr
+            | Binary(_, left, right) ->
+                walkExpr left
+                walkExpr right
+            | Unary(_, operand) -> walkExpr operand
+            | Interpolated parts ->
+                for part in parts do
+                    match part with
+                    | LiteralPart _ -> ()
+                    | HolePart hole -> walkExpr hole
+            | IfExpression(condition, thenValue, elseValue) ->
+                walkExpr condition
+                walkExpr thenValue
+                walkExpr elseValue
+            | SwitchExpression(discriminant, cases, defaultArm) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    walkExpr case.Arm
+
+                defaultArm |> Option.iter walkExpr
+            | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
+
+        for parameter in functionDecl.Parameters do
+            increment declared parameter.Name
+
+        walkBlock functionDecl.Body
+
+        let candidates = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+
+        for KeyValue(name, declarationCount) in declared do
+            if declarationCount = 1 then
+                let refs = match totalRefs.TryGetValue name with | true, value -> value | _ -> 0
+                let allowed = match allowedRefs.TryGetValue name with | true, value -> value | _ -> 0
+
+                if allowed > 0 && refs = 0 then
+                    candidates.Add name |> ignore
+
+        candidates

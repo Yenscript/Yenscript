@@ -107,6 +107,8 @@ compiler; see [roadmap.md](roadmap.md).
   specialized integer map operations, and non-null table locals. Added
   `@UncheckedArithmetic;`, unsafe scalar `table:GetUnchecked`/`SetUnchecked`,
   and manual-ownership `GetView` borrows for performance-tuned code.
+- Added scalar replacement for non-escaping local `option`/`result` constants
+  with primitive payloads, keeping their tag and payload in Wasm locals.
 - Refreshed README, language/package/embedding docs, roadmap, and checklists for
   the current enum, option/result, map/set, strict-diagnostic, filesystem/time,
   and benchmark features; added a link to the updated Zed extension.

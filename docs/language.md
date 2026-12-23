@@ -588,6 +588,11 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.
+- As a scalar-replacement optimization, a `const` option/result local with a
+  primitive payload, initialized directly with a constructor and read only
+  through its tag/payload methods, keeps the tag and payload in Wasm locals. No
+  temporary tagged record is allocated; values that escape or use other
+  operations keep the normal representation.
 
 ## Enums
 

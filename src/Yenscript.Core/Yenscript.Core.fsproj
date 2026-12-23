@@ -20,6 +20,7 @@
     <Compile Include="Lexer.fs" />
     <Compile Include="Ast.fs" />
     <Compile Include="StrictAnalysis.fs" />
+    <Compile Include="ScalarReplacement.fs" />
     <Compile Include="Types.fs" />
     <Compile Include="Parser.fs" />
     <Compile Include="WasmPackages.fs" />

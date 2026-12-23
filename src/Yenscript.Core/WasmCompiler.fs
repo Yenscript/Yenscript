@@ -33,6 +33,15 @@ module WasmCompiler =
         | CVFloat of single
         | CVString of string
 
+    /// A local option/result whose tag and payload live in Wasm locals instead
+    /// of a temporary heap record. Only primitive payloads are scalarized.
+    type private ScalarizedValue =
+        { TagLocal: WasmLocal
+          ValueLocal: WasmLocal
+          ErrorLocal: WasmLocal option
+          SuccessType: Ty
+          ErrorType: Ty option }
+
     /// Cyrillic identifiers are rejected in variable and parameter names.
     let private containsCyrillic (name: string) =
         let isCyrillic (rune: Rune) =
@@ -1106,6 +1115,8 @@ module WasmCompiler =
         (Ok bindings)
         |> Result.bind (fun (aliases, imported) ->
             let automatic = ownershipMode = AutomaticOwnership
+            let scalarCandidateNames = ScalarReplacement.candidateNames main
+            let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
 
             let isManagedNative (ty: Ty) =
                 match ty with
@@ -2572,6 +2583,43 @@ module WasmCompiler =
                     && not (Map.containsKey "set" aliases)
                     ->
                     Ty.Set Ty.Unknown, [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
+                | ColonCall({ Kind = Name n }, methodName, args) when
+                    (match Map.tryFind n locals with
+                     | Some(local, _) -> scalarizedValues.ContainsKey local.Index
+                     | None -> false)
+                    ->
+                    if not args.IsEmpty then
+                        abort "E110" "Scalarized option/result methods take no arguments" expr.Span.Start
+
+                    let tagLocal, _ = Map.find n locals
+                    let info = scalarizedValues.[tagLocal.Index]
+                    let tag = [ LocalGet info.TagLocal ]
+
+                    match info.ErrorType, methodName with
+                    | None, name when ignoreCaseEquals name "IsSome" ->
+                        Ty.Bool, tag
+                    | None, name when ignoreCaseEquals name "IsNone" ->
+                        Ty.Bool, tag @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
+                    | None, name when ignoreCaseEquals name "Unwrap" ->
+                        info.SuccessType,
+                        tag
+                        @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
+                        @ [ LocalGet info.ValueLocal ]
+                    | Some _, name when ignoreCaseEquals name "IsOk" ->
+                        Ty.Bool, tag
+                    | Some _, name when ignoreCaseEquals name "IsErr" ->
+                        Ty.Bool, tag @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
+                    | Some _, name when ignoreCaseEquals name "Unwrap" ->
+                        info.SuccessType,
+                        tag
+                        @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
+                        @ [ LocalGet info.ValueLocal ]
+                    | Some errorType, name when ignoreCaseEquals name "UnwrapErr" ->
+                        errorType,
+                        tag
+                        @ [ IfBlock([ Unreachable ], []) ]
+                        @ [ LocalGet info.ErrorLocal.Value ]
+                    | _ -> abort "E105" "Use result:IsOk/IsErr/Unwrap/UnwrapErr" expr.Span.Start
                 | ColonCall(receiver, name, args) ->
                     let objectName reference objectLiteral =
                         canonicalName reference (Map.keys packages.[reference].Objects) objectLiteral
@@ -4500,122 +4548,229 @@ module WasmCompiler =
                     if Map.containsKey n locals then
                         abort "E220" ("Variable '" + n + "' shadows an outer declaration") statement.Span.Start
 
-                    match tryConstEval initial with
-                    | Some cv ->
-                        if not (compatible t (constValueType cv)) then
-                            abort
-                                "E105"
-                                ("Expected " + format t + ", got " + format (constValueType cv))
-                                statement.Span.Start
+                    let scalarized =
+                        if scalarCandidateNames.Contains n then
+                            let scalarPayloadType (ty: Ty) =
+                                match ty with
+                                | Ty.Int
+                                | Ty.Bool
+                                | Ty.Float
+                                | Ty.Enum _ -> true
+                                | _ -> false
 
-                        constNames.Add n
-                        knownConsts.Value <- Map.add n cv knownConsts.Value
-                        locals, offset, code, data
-                    | None ->
-                        let viewValue =
-                            if true then
-                                match initial.Kind with
-                                | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ]) when
-                                    ignoreCaseEquals methodName "GetView"
-                                    ->
-                                    match t, Map.tryFind tableName locals with
-                                    | Ty.Record declaredName, Some(_, Ty.Table(Ty.Record rname)) when
-                                        declaredName = rname
-                                        ->
-                                        let tableVar, _ = Map.find tableName locals
-                                        let indexType, indexCode = expression locals indexExpr
+                            match t, initial.Kind with
+                            | Ty.Option payload, Call({ Kind = Name ctor }, args) when
+                                scalarPayloadType payload
+                                ->
+                                let make () =
+                                    let tagLocal = allocateLocal ValType.I32
+                                    let valueLocal = allocateLocal (storageType payload)
 
-                                        if indexType <> Ty.Int then
-                                            abort "E105" "Use table:GetView(int)" initial.Span.Start
+                                    scalarizedValues.[tagLocal.Index] <-
+                                        { TagLocal = tagLocal
+                                          ValueLocal = valueLocal
+                                          ErrorLocal = None
+                                          SuccessType = payload
+                                          ErrorType = None }
 
-                                        let tableLocal = allocateLocal ValType.I32
-                                        let indexLocal = allocateLocal ValType.I32
-                                        let addrLocal = allocateLocal ValType.I32
-                                        let lenLocal = allocateLocal ValType.I32
-                                        let elementSize = 4 * (recordFields rname initial.Span.Start).Length
+                                    tagLocal, valueLocal
 
-                                        let boundsAndAddress =
-                                            [ LocalGet tableLocal; Load(ValType.I32, 0); LocalSet lenLocal ]
-                                            @ [ LocalGet indexLocal
-                                                LocalGet lenLocal
-                                                Numeric(ValType.I32, NumericOp.GreaterOrEqual) ]
-                                            @ [ IfBlock([ Unreachable ], []) ]
-                                            @ [ LocalGet indexLocal; i32 0; Numeric(ValType.I32, NumericOp.LessThan) ]
-                                            @ [ IfBlock([ Unreachable ], []) ]
-                                            @ [ LocalGet tableLocal
-                                                Load(ValType.I32, 8)
-                                                LocalGet indexLocal
-                                                i32 elementSize
-                                                Numeric(ValType.I32, NumericOp.Multiply)
-                                                Numeric(ValType.I32, NumericOp.Add)
-                                                LocalSet addrLocal ]
+                                if ignoreCaseEquals ctor "none" && args.IsEmpty then
+                                    let tagLocal, _ = make ()
+                                    Some(Map.add n (tagLocal, t) locals, [ i32 0; LocalSet tagLocal ])
+                                elif ignoreCaseEquals ctor "some" && args.Length = 1 then
+                                    let actual, argCode = expression locals args.[0]
 
-                                        Some(
-                                            Ty.Record rname,
-                                            [ LocalGet tableVar ]
-                                            @ [ LocalSet tableLocal ]
-                                            @ indexCode
-                                            @ [ LocalSet indexLocal ]
-                                            @ boundsAndAddress
-                                            @ [ LocalGet addrLocal ]
-                                        )
-                                    | _ -> None
-                                | _ -> None
-                            else
-                                None
+                                    if not (compatible payload actual) then
+                                        abort
+                                            "E105"
+                                            ("Expected " + format payload + ", got " + format actual)
+                                            initial.Span.Start
 
-                        let actual, value =
-                            match viewValue with
-                            | Some(actual, value) -> actual, value
-                            | None ->
-                                match t with
-                                | Ty.Record _ -> expression locals initial
-                                | _ ->
-                                    if automatic && isManaged t then
-                                        managedExpression locals initial
-                                    else
-                                        expression locals initial
+                                    let tagLocal, valueLocal = make ()
 
-                        if not (compatible t actual) then
-                            abort "E105" ("Expected " + format t + ", got " + format actual) statement.Span.Start
+                                    Some(
+                                        Map.add n (tagLocal, t) locals,
+                                        argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                                    )
+                                else
+                                    None
+                            | Ty.Result(okType, errorType), Call({ Kind = Name ctor }, args) when
+                                scalarPayloadType okType
+                                && scalarPayloadType errorType
+                                ->
+                                let make () =
+                                    let tagLocal = allocateLocal ValType.I32
+                                    let valueLocal = allocateLocal (storageType okType)
+                                    let errorLocal = allocateLocal (storageType errorType)
 
-                        let value =
-                            match viewValue, t with
-                            | Some _, _ -> value
-                            | None, Ty.Record _ -> copyRecordValue locals initial t actual value initial.Span.Start
-                            | None, _ -> value
+                                    scalarizedValues.[tagLocal.Index] <-
+                                        { TagLocal = tagLocal
+                                          ValueLocal = valueLocal
+                                          ErrorLocal = Some errorLocal
+                                          SuccessType = okType
+                                          ErrorType = Some errorType }
 
-                        let index = allocateLocal (storageType t)
+                                    tagLocal, valueLocal, errorLocal
 
-                        let knownNonNullRecord =
-                            (match t with
-                             | Ty.Record _ -> true
-                             | _ -> false)
-                            && (viewValue.IsSome
-                                || match initial.Kind with
-                                   | RecordLiteral _ -> true
-                                   | ColonCall({ Kind = Name tableName }, methodName, [ _ ]) when
-                                       ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView"
-                                       ->
-                                       match Map.tryFind tableName locals with
-                                       | Some(_, Ty.Table(Ty.Record _)) -> true
-                                       | _ -> false
-                                   | _ -> false)
+                                if ignoreCaseEquals ctor "ok" && args.Length = 1 then
+                                    let actual, argCode = expression locals args.[0]
 
-                        if
-                            knownNonNullRecord
-                            || (match t with
-                                | Ty.Table _ -> true
-                                | _ -> false)
-                        then
-                            nonNullLocals.Add index.Index |> ignore
+                                    if not (compatible okType actual) then
+                                        abort
+                                            "E105"
+                                            ("Expected " + format okType + ", got " + format actual)
+                                            initial.Span.Start
 
-                        if automatic && isManaged t && viewValue.IsNone then
-                            addManagedLocal index t
+                                    let tagLocal, valueLocal, _ = make ()
 
+                                    Some(
+                                        Map.add n (tagLocal, t) locals,
+                                        argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                                    )
+                                elif ignoreCaseEquals ctor "err" && args.Length = 1 then
+                                    let actual, argCode = expression locals args.[0]
+
+                                    if not (compatible errorType actual) then
+                                        abort
+                                            "E105"
+                                            ("Expected " + format errorType + ", got " + format actual)
+                                            initial.Span.Start
+
+                                    let tagLocal, _, errorLocal = make ()
+
+                                    Some(
+                                        Map.add n (tagLocal, t) locals,
+                                        argCode @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
+                                    )
+                                else
+                                    None
+                            | _ -> None
+                        else
+                            None
+
+                    match scalarized with
+                    | Some(nextLocals, valueCode) ->
                         constNames.Add n
                         knownConsts.Value <- Map.remove n knownConsts.Value
-                        Map.add n (index, t) locals, offset, code @ value @ [ LocalSet index ], data
+                        nextLocals, offset, code @ valueCode, data
+                    | None ->
+                        match tryConstEval initial with
+                        | Some cv ->
+                            if not (compatible t (constValueType cv)) then
+                                abort
+                                    "E105"
+                                    ("Expected " + format t + ", got " + format (constValueType cv))
+                                    statement.Span.Start
+
+                            constNames.Add n
+                            knownConsts.Value <- Map.add n cv knownConsts.Value
+                            locals, offset, code, data
+                        | None ->
+                            let viewValue =
+                                if true then
+                                    match initial.Kind with
+                                    | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ]) when
+                                        ignoreCaseEquals methodName "GetView"
+                                        ->
+                                        match t, Map.tryFind tableName locals with
+                                        | Ty.Record declaredName, Some(_, Ty.Table(Ty.Record rname)) when
+                                            declaredName = rname
+                                            ->
+                                            let tableVar, _ = Map.find tableName locals
+                                            let indexType, indexCode = expression locals indexExpr
+
+                                            if indexType <> Ty.Int then
+                                                abort "E105" "Use table:GetView(int)" initial.Span.Start
+
+                                            let tableLocal = allocateLocal ValType.I32
+                                            let indexLocal = allocateLocal ValType.I32
+                                            let addrLocal = allocateLocal ValType.I32
+                                            let lenLocal = allocateLocal ValType.I32
+                                            let elementSize = 4 * (recordFields rname initial.Span.Start).Length
+
+                                            let boundsAndAddress =
+                                                [ LocalGet tableLocal; Load(ValType.I32, 0); LocalSet lenLocal ]
+                                                @ [ LocalGet indexLocal
+                                                    LocalGet lenLocal
+                                                    Numeric(ValType.I32, NumericOp.GreaterOrEqual) ]
+                                                @ [ IfBlock([ Unreachable ], []) ]
+                                                @ [ LocalGet indexLocal; i32 0; Numeric(ValType.I32, NumericOp.LessThan) ]
+                                                @ [ IfBlock([ Unreachable ], []) ]
+                                                @ [ LocalGet tableLocal
+                                                    Load(ValType.I32, 8)
+                                                    LocalGet indexLocal
+                                                    i32 elementSize
+                                                    Numeric(ValType.I32, NumericOp.Multiply)
+                                                    Numeric(ValType.I32, NumericOp.Add)
+                                                    LocalSet addrLocal ]
+
+                                            Some(
+                                                Ty.Record rname,
+                                                [ LocalGet tableVar ]
+                                                @ [ LocalSet tableLocal ]
+                                                @ indexCode
+                                                @ [ LocalSet indexLocal ]
+                                                @ boundsAndAddress
+                                                @ [ LocalGet addrLocal ]
+                                            )
+                                        | _ -> None
+                                    | _ -> None
+                                else
+                                    None
+
+                            let actual, value =
+                                match viewValue with
+                                | Some(actual, value) -> actual, value
+                                | None ->
+                                    match t with
+                                    | Ty.Record _ -> expression locals initial
+                                    | _ ->
+                                        if automatic && isManaged t then
+                                            managedExpression locals initial
+                                        else
+                                            expression locals initial
+
+                            if not (compatible t actual) then
+                                abort "E105" ("Expected " + format t + ", got " + format actual) statement.Span.Start
+
+                            let value =
+                                match viewValue, t with
+                                | Some _, _ -> value
+                                | None, Ty.Record _ -> copyRecordValue locals initial t actual value initial.Span.Start
+                                | None, _ -> value
+
+                            let index = allocateLocal (storageType t)
+
+                            let knownNonNullRecord =
+                                (match t with
+                                 | Ty.Record _ -> true
+                                 | _ -> false)
+                                && (viewValue.IsSome
+                                    || match initial.Kind with
+                                       | RecordLiteral _ -> true
+                                       | ColonCall({ Kind = Name tableName }, methodName, [ _ ]) when
+                                           ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView"
+                                           ->
+                                           match Map.tryFind tableName locals with
+                                           | Some(_, Ty.Table(Ty.Record _)) -> true
+                                           | _ -> false
+                                       | _ -> false)
+
+                            if
+                                knownNonNullRecord
+                                || (match t with
+                                    | Ty.Table _ -> true
+                                    | _ -> false)
+                            then
+                                nonNullLocals.Add index.Index |> ignore
+
+                            if automatic && isManaged t && viewValue.IsNone then
+                                addManagedLocal index t
+
+                            constNames.Add n
+                            knownConsts.Value <- Map.remove n knownConsts.Value
+                            Map.add n (index, t) locals, offset, code @ value @ [ LocalSet index ], data
                 | CompoundAssignment({ Kind = Name n }, "+", rhs) when
                     (match Map.tryFind n locals with
                      | Some(_, Ty.String) -> true

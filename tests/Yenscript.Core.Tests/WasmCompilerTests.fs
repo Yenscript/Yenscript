@@ -1,5 +1,6 @@
 namespace Yenscript.Core.Tests
 
+open System.Text.RegularExpressions
 open Xunit
 open Yenscript.Core
 
@@ -829,4 +830,16 @@ module WasmCompilerTests =
 
         match WasmCompiler.compile source with
         | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``local option and result values are scalarized`` () =
+        let source =
+            "@AutomaticOwnershipManagment; fn main() { const r: result<int, int> = ok(7); if (r:IsOk()) { const x: int = r:Unwrap(); } const e: result<int, int> = err(3); if (e:IsErr()) { const y: int = e:UnwrapErr(); } const o: option<int> = some(9); if (o:IsSome()) { const z: int = o:Unwrap(); } const n: option<int> = none(); if (n:IsNone()) {} }"
+
+        match WasmCompiler.compile source with
+        | Ok wat ->
+            let main = Regex.Match(wat, @"(?s)\(func \$f\d+_main\b.*?\n  \)")
+            Assert.True(main.Success)
+            Assert.DoesNotContain("managed_alloc", main.Value)
         | Error errors -> failwithf "%A" errors
