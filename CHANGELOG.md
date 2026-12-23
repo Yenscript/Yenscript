@@ -61,6 +61,10 @@ compiler; see [roadmap.md](roadmap.md).
   component-wise and length-clamp helpers; Vec4 arithmetic; 4×4 matrix
   construction, transforms, projection/orthographic helpers; and quaternion
   construction, composition, rotation, slerp, and matrix conversion.
+- Expanded `operating_system` with `Date`/`Time`/`DateTime`/`DateTimeOffset`/
+  `Duration`, epoch/civil conversion, leap-year and month rules, ISO 8601
+  formatting/parsing, calendar arithmetic, and explicit-offset local conversion.
+  Added a small `parseArgs`/`flag`/`option`/`hasOption` argument parser.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

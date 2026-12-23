@@ -603,6 +603,49 @@ Host imports used by the package (module `env`): `os_args_count`, `os_arg_length
 `exit` is host-dependent; Yenrun terminates the process with the
 requested code, while embedding hosts may choose to isolate it.
 
+### Date and time
+
+`operating_system` declares `Date`, `Time`, `DateTime`, `DateTimeOffset`, and
+`Duration` records:
+
+```yenscript
+const epoch: DateTime = dateTimeFromEpochSeconds(946684800);
+const parsed: DateTime = parseIso("2024-02-29T12:34:56Z");
+console:print(formatIso(parsed));
+```
+
+- `isLeapYear(year)`, `daysInMonth(year, month)`;
+- `dateTimeFromEpochSeconds(seconds)`, `epochSecondsFromDateTime(value)`;
+- `nowUtc()`, `nowLocal(offsetSeconds)` (UTC plus an explicit offset);
+- `addSeconds(value, seconds)`, `addDays(value, days)`,
+  `addDuration(value, duration)`;
+- `toDateTimeOffset(value, offsetSeconds)`, `toUtcDateTime(value)`;
+- `durationFromSeconds`, `durationSeconds`, `durationAdd`, `durationSub`;
+- `formatDateIso(date)`, `formatTimeIso(time)`, `formatIso(dateTime)`,
+  `parseIso(text)` (strict `YYYY-MM-DDTHH:MM:SS` with optional trailing `Z`).
+
+Calendar conversion is implemented in Yenscript with the civil-date algorithm;
+the host only supplies `nowSeconds`. There is no automatic timezone database in
+the package: local time uses an explicit offset, and invalid ISO input traps.
+`nowSeconds` is i32 epoch seconds, so the full represented range is bounded by
+the 32-bit epoch.
+
+### Argument parsing
+
+`parseArgs(values)` returns a `ParsedArgs` record with `flags`, `options`, and
+`positionals` tables. Tokens after `--` are positional; bare `--name`/`-n` are
+flags; `--name=value` and `-n=value` are options.
+
+```yenscript
+const parsed: ParsedArgs = parseArgs(os:args());
+if (flag(parsed, "verbose")) { ... }
+const output: string = option(parsed, "output");
+const present: bool = hasOption(parsed, "output");
+```
+
+`option` returns `""` when the option is absent; `hasOption` distinguishes an
+explicitly present option with an empty value.
+
 ## `table<T>`
 
 `table<T>` is a built-in type constructor in the language, not a package or a generic

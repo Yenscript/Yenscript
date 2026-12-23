@@ -3,6 +3,10 @@ version "0.1.0";
 
 // Internal bridge to the portable byte runtime.
 native function _fromBytes(value: table<int>): string @host "__yenscript" "from_bytes";
+native function _byteLength(value: string): int @host "__yenscript" "byte_length";
+native function _byteAt(value: string, index: int): int @host "__yenscript" "byte_at";
+native function _sliceBytes(value: string, start: int, length: int): string @host "__yenscript" "slice_bytes";
+native function _intToString(value: int): string @host "__yenscript" "int_to_string";
 
 // Host bridge. Byte-indexed accessors avoid host-side string allocation.
 native function _argsCount(): int @host "env" "os_args_count";
@@ -17,6 +21,25 @@ native function _nowSeconds(): int @host "env" "os_now_seconds";
 native function _monotonicMillis(): int @host "env" "os_monotonic_millis";
 native function _sleepMillis(milliseconds: int): void @host "env" "os_sleep_millis";
 native function _exit(code: int): void @host "env" "os_exit";
+
+record Date { year: int; month: int; day: int; }
+record Time { hour: int; minute: int; second: int; }
+record DateTime {
+    year: int;
+    month: int;
+    day: int;
+    hour: int;
+    minute: int;
+    second: int;
+}
+record DateTimeOffset { dateTime: DateTime; offsetSeconds: int; }
+record Duration { seconds: int; }
+record ArgOption { name: string; value: string; }
+record ParsedArgs {
+    flags: table<string>;
+    options: table<ArgOption>;
+    positionals: table<string>;
+}
 
 fn args(): table<string> {
     const count: int = _argsCount();
@@ -76,6 +99,333 @@ fn sleepMillis(milliseconds: int): void {
     } else {
         _sleepMillis(milliseconds);
     }
+}
+
+fn _fail(): void {
+    const zero: int = 0;
+    const invalid: int = 1 / zero;
+}
+
+fn isLeapYear(year: int): bool {
+    if (year % 400 == 0) {
+        return true;
+    }
+    if (year % 100 == 0) {
+        return false;
+    }
+    return year % 4 == 0;
+}
+
+fn daysInMonth(year: int, month: int): int {
+    if (month == 2) {
+        if (isLeapYear(year)) {
+            return 29;
+        }
+        return 28;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30;
+    }
+    if (month >= 1 && month <= 12) {
+        return 31;
+    }
+    _fail();
+    return 0;
+}
+
+fn _daysFromCivil(year: int, month: int, day: int): int {
+    var y: int = year;
+    if (month <= 2) {
+        y = y - 1;
+    }
+    var era: int = 0;
+    if (y >= 0) {
+        era = y / 400;
+    } else {
+        era = (y - 399) / 400;
+    }
+    const yearOfEra: int = y - era * 400;
+    var monthPrime: int = 0;
+    if (month > 2) {
+        monthPrime = month - 3;
+    } else {
+        monthPrime = month + 9;
+    }
+    const dayOfYear: int = (153 * monthPrime + 2) / 5 + day - 1;
+    const dayOfEra: int = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+    return era * 146097 + dayOfEra - 719468;
+}
+
+fn _civilFromDays(days: int): Date {
+    const shifted: int = days + 719468;
+    var era: int = 0;
+    if (shifted >= 0) {
+        era = shifted / 146097;
+    } else {
+        era = (shifted - 146096) / 146097;
+    }
+    const dayOfEra: int = shifted - era * 146097;
+    const yearOfEra: int = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+    var year: int = yearOfEra + era * 400;
+    const dayOfYear: int = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+    const monthPrime: int = (5 * dayOfYear + 2) / 153;
+    const day: int = dayOfYear - (153 * monthPrime + 2) / 5 + 1;
+    var month: int = 0;
+    if (monthPrime < 10) {
+        month = monthPrime + 3;
+    } else {
+        month = monthPrime - 9;
+    }
+    if (month <= 2) {
+        year = year + 1;
+    }
+    return Date { year: year, month: month, day: day };
+}
+
+fn dateTimeFromEpochSeconds(seconds: int): DateTime {
+    var days: int = seconds / 86400;
+    var daySeconds: int = seconds % 86400;
+    if (daySeconds < 0) {
+        days = days - 1;
+        daySeconds = daySeconds + 86400;
+    }
+    const date: Date = _civilFromDays(days);
+    const hour: int = daySeconds / 3600;
+    const minute: int = (daySeconds % 3600) / 60;
+    const second: int = daySeconds % 60;
+    return DateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: hour,
+        minute: minute,
+        second: second
+    };
+}
+
+fn epochSecondsFromDateTime(value: DateTime): int {
+    const days: int = _daysFromCivil(value.year, value.month, value.day);
+    return days * 86400 + value.hour * 3600 + value.minute * 60 + value.second;
+}
+
+fn nowUtc(): DateTime {
+    return dateTimeFromEpochSeconds(nowSeconds());
+}
+
+fn nowLocal(offsetSeconds: int): DateTime {
+    return dateTimeFromEpochSeconds(nowSeconds() + offsetSeconds);
+}
+
+fn addSeconds(value: DateTime, seconds: int): DateTime {
+    return dateTimeFromEpochSeconds(epochSecondsFromDateTime(value) + seconds);
+}
+
+fn addDays(value: DateTime, days: int): DateTime {
+    return addSeconds(value, days * 86400);
+}
+
+fn addDuration(value: DateTime, duration: Duration): DateTime {
+    return addSeconds(value, duration.seconds);
+}
+
+fn toDateTimeOffset(value: DateTime, offsetSeconds: int): DateTimeOffset {
+    return DateTimeOffset { dateTime: value, offsetSeconds: offsetSeconds };
+}
+
+fn toUtcDateTime(value: DateTimeOffset): DateTime {
+    return addSeconds(value.dateTime, -value.offsetSeconds);
+}
+
+fn durationFromSeconds(seconds: int): Duration {
+    return Duration { seconds: seconds };
+}
+
+fn durationSeconds(value: Duration): int {
+    return value.seconds;
+}
+
+fn durationAdd(left: Duration, right: Duration): Duration {
+    return Duration { seconds: left.seconds + right.seconds };
+}
+
+fn durationSub(left: Duration, right: Duration): Duration {
+    return Duration { seconds: left.seconds - right.seconds };
+}
+
+fn _pad2(value: int): string {
+    if (value < 10) {
+        return "0" + _intToString(value);
+    }
+    return _intToString(value);
+}
+
+fn _pad4(value: int): string {
+    if (value < 10) {
+        return "000" + _intToString(value);
+    }
+    if (value < 100) {
+        return "00" + _intToString(value);
+    }
+    if (value < 1000) {
+        return "0" + _intToString(value);
+    }
+    return _intToString(value);
+}
+
+fn formatDateIso(value: Date): string {
+    return _pad4(value.year) + "-" + _pad2(value.month) + "-" + _pad2(value.day);
+}
+
+fn formatTimeIso(value: Time): string {
+    return _pad2(value.hour) + ":" + _pad2(value.minute) + ":" + _pad2(value.second);
+}
+
+fn formatIso(value: DateTime): string {
+    return _pad4(value.year)
+        + "-"
+        + _pad2(value.month)
+        + "-"
+        + _pad2(value.day)
+        + "T"
+        + _pad2(value.hour)
+        + ":"
+        + _pad2(value.minute)
+        + ":"
+        + _pad2(value.second)
+        + "Z";
+}
+
+fn _digitAt(value: string, index: int): int {
+    const byte: int = _byteAt(value, index);
+    if (byte < 48 || byte > 57) {
+        _fail();
+    }
+    return byte - 48;
+}
+
+fn _twoDigits(value: string, index: int): int {
+    return _digitAt(value, index) * 10 + _digitAt(value, index + 1);
+}
+
+fn _fourDigits(value: string, index: int): int {
+    return _digitAt(value, index) * 1000
+        + _digitAt(value, index + 1) * 100
+        + _digitAt(value, index + 2) * 10
+        + _digitAt(value, index + 3);
+}
+
+fn parseIso(value: string): DateTime {
+    const length: int = _byteLength(value);
+    if (length == 20) {
+        if (_byteAt(value, 19) != 90) {
+            _fail();
+        }
+    } else if (length != 19) {
+        _fail();
+    }
+    if (_byteAt(value, 4) != 45
+        || _byteAt(value, 7) != 45
+        || _byteAt(value, 10) != 84
+        || _byteAt(value, 13) != 58
+        || _byteAt(value, 16) != 58) {
+        _fail();
+    }
+    const year: int = _fourDigits(value, 0);
+    const month: int = _twoDigits(value, 5);
+    const day: int = _twoDigits(value, 8);
+    const hour: int = _twoDigits(value, 11);
+    const minute: int = _twoDigits(value, 14);
+    const second: int = _twoDigits(value, 17);
+    if (month < 1 || month > 12) {
+        _fail();
+    }
+    if (day < 1 || day > daysInMonth(year, month)) {
+        _fail();
+    }
+    if (hour > 23 || minute > 59 || second > 59) {
+        _fail();
+    }
+    return DateTime {
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        minute: minute,
+        second: second
+    };
+}
+
+fn parseArgs(values: table<string>): ParsedArgs {
+    const flags: table<string> = {};
+    const options: table<ArgOption> = {};
+    const positionals: table<string> = {};
+    var endOfOptions: bool = false;
+    var i: int = 0;
+    while (i < values.Length) {
+        const argument: string = values:Get(i);
+        const length: int = _byteLength(argument);
+        if (!endOfOptions && argument == "--") {
+            endOfOptions = true;
+            i = i + 1;
+            continue;
+        }
+        if (!endOfOptions && length > 1 && _byteAt(argument, 0) == 45) {
+            var start: int = 1;
+            if (length > 2 && _byteAt(argument, 1) == 45) {
+                start = 2;
+            }
+            const body: string = _sliceBytes(argument, start, length - start);
+            const bodyLength: int = _byteLength(body);
+            var equals: int = -1;
+            for (var j: int = 0; j < bodyLength; j = j + 1) {
+                if (_byteAt(body, j) == 61) {
+                    equals = j;
+                    break;
+                }
+            }
+            if (equals >= 0) {
+                options:Append(ArgOption {
+                    name: _sliceBytes(body, 0, equals),
+                    value: _sliceBytes(body, equals + 1, bodyLength - equals - 1)
+                });
+            } else {
+                flags:Append(body);
+            }
+        } else {
+            positionals:Append(argument);
+        }
+        i = i + 1;
+    }
+    return ParsedArgs { flags: flags, options: options, positionals: positionals };
+}
+
+fn flag(value: ParsedArgs, name: string): bool {
+    for (var i: int = 0; i < value.flags.Length; i = i + 1) {
+        if (value.flags:Get(i) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn option(value: ParsedArgs, name: string): string {
+    for (var i: int = 0; i < value.options.Length; i = i + 1) {
+        const item: ArgOption = value.options:Get(i);
+        if (item.name == name) {
+            return item.value;
+        }
+    }
+    return "";
+}
+
+fn hasOption(value: ParsedArgs, name: string): bool {
+    for (var i: int = 0; i < value.options.Length; i = i + 1) {
+        const item: ArgOption = value.options:Get(i);
+        if (item.name == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 fn exit(code: int): void {

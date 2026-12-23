@@ -27,6 +27,9 @@ line. It is a breaking migration from the previous implementation line.
 - The embedded `math` package now includes `Vec4`, `Mat4`, and `Quat` geometry
   types with interpolation/angle utilities, vector extras, 4×4 matrix helpers,
   and quaternion rotation/slerp operations.
+- `operating_system` now includes date/time records, civil-calendar conversion,
+  ISO formatting/parsing, arithmetic, and a typed argument parser for flags,
+  options, and positionals.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

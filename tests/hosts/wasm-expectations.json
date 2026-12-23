@@ -359,6 +359,14 @@
       ],
       [
         "print",
+        "datetime-ok"
+      ],
+      [
+        "print",
+        "args-parse-ok"
+      ],
+      [
+        "print",
         "os-ok"
       ]
     ],
