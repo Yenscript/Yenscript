@@ -1,5 +1,10 @@
 # Yenscript benchmarks
 
+This directory is the end-to-end Yenscript-vs-C# suite. The broader
+[cross-language benchmark repository](https://github.com/Yenscript/benchmark)
+compares C#, F#, Lua, Python, Ruby, JavaScript, PHP, VBScript, and PowerShell as
+well, and includes the enum/switch/result, map/set, and record workloads.
+
 The benchmark suite compares Yenscript programs with matching C# programs.
 Every workload is compiled once and then executed as a separate process; the
 reported number is the median wall-clock time of the full process invocation.

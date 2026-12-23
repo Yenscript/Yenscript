@@ -249,6 +249,11 @@ The [benchmark suite](benchmarks/README.md) compares eight matching Yenscript
 and C# workloads, validates their checksums, and records end-to-end wall-clock
 results.
 
+The separate [cross-language benchmark repository](https://github.com/Yenscript/benchmark)
+also compares Yenscript with C#, F#, Lua, Python, Ruby, JavaScript, PHP,
+VBScript, and PowerShell across the base and newer enum/result/map/set/record
+workloads.
+
 ```sh
 python -I -m pip install wasmtime==38.0.0
 bash scripts/wasm-integration.sh
