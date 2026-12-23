@@ -1,18 +1,18 @@
 # Built-in packages
 
-Yenscript ships seven built-in packages, embedded in the compiler and available
+Yenscript ships eight built-in packages, embedded in the compiler and available
 without `.ysp` files:
 
 | Package | Contents |
 | --- | --- |
 | `system` | `console`, `strings`, `convert` |
-| `math` | integer and float arithmetic helpers |
+| `math` | integer/float math, Vec2/Vec3/Vec4/Mat4/Quat and utility helpers |
 | `json` | opaque `Json` handles, parsing, serialization, accessors, and builders |
 | `encoding` | hex, base64, UTF-8 conversion and byte buffers |
 | `text` | high-level byte/UTF-8 string operations |
 | `collections` | stacks for int/float/string and an int queue |
 | `config` | `.env`, INI, TOML, and YAML configuration values over filesystem helpers |
-| `operating_system` | host-backed args/env/cwd/time/sleep/exit; import it `as os` |
+| `operating_system` | host-backed args/env/cwd/filesystem/date-time/sleep/exit; import it `as os` |
 
 `table<T>` is a built-in language type, documented at the end of this page. It is not a
 package. See [Language](language.md) for the syntax used below and
@@ -742,8 +742,8 @@ host between `readText`'s length and byte callbacks.
 `table<T>` is a built-in type constructor in the language, not a package or a generic
 package declaration.
 
-- `var values: table<int> = {1, 2, 3};` creates a table; an uninitialized table variable
-  is `null`.
+- `const values: table<int> = {1, 2, 3};` creates a table. Variables, including
+  tables, must be initialized; the `null` literal no longer exists.
 - `values.Length` is the element count (`int`).
 - `values:Get(index)` returns an element; `values:Set(index, value)` replaces one.
 - `values:Append(value)` appends one element, growing capacity geometrically.
@@ -755,8 +755,9 @@ package declaration.
 - Tables are mutable and shared by reference. Strings and nested tables are stored as
   references/handles. There is no structural equality for tables.
 - `table<Record>` supports the same `Append`/`Resize` operations with flat inline
-  record slots. There is no delete, keyed-table API, or table iteration syntax yet.
-  Tables are not garbage-collected.
+  record slots. There is no delete or keyed-table API; iterate with
+  `for (const item: T in values) { ... }`. Tables are not garbage-collected;
+  automatic ownership releases acyclic managed values by reference counting.
 - Empty literal `{}` needs an expected `table<T>` type; a literal mixing incompatible
   element types is rejected (`E107`).
 
@@ -773,9 +774,10 @@ fn main() {
 
 ## Built-in package limits
 
-The built-in packages intentionally provide no filesystem, network, process, clock, or
-thread capability. Programs that need such APIs must declare native functions
-in an external `.ysp` and have the host link them. There is no garbage collector, no
-string indexing/iteration, and no host math capability. Randomness uses host
-entropy (`env.random_bits`) to seed a deterministic PRNG; `math:fixedRandomInt` is the
-fully deterministic variant.
+`operating_system` exposes the host filesystem, date/time, environment, and process
+exit capabilities. The built-in packages intentionally provide no network, thread,
+or general process-spawning API; programs that need those must declare native
+functions in an external `.ysp` and have the host link them. There is no garbage
+collector, no language-level string indexing/iteration, and no general host math
+capability. Randomness uses host entropy (`env.random_bits`) to seed a deterministic
+PRNG; `math:fixedRandomInt` is the fully deterministic variant.

@@ -148,7 +148,8 @@ native function create(): Counter @host "host" "counter_create";
   be used as `Point` or `alias.Point` and record literals use
   `Point { x: ..., y: ... }`.
   Opaque type declarations may have empty bodies. User-defined classes or generic
-  package types are not implemented. `table<T>` is a built-in type constructor.
+  package types are not implemented. Built-in generic types are `table<T>`,
+  `map<K, V>`, `set<T>`, `option<T>`, and `result<T, E>`.
 - `@managed` marks a native type whose values are managed by the compiler in
   `@AutomaticOwnershipManagment` mode. The package must also declare
   `retain`, `release`, `adopt`, and `publish` native functions; in manual mode
@@ -227,6 +228,8 @@ The built-in package APIs are documented in [Built-in packages](builtin-packages
 
 ## Extending the host
 
-The built-in packages intentionally provide no filesystem, network, process, clock,
-or random capability. Declare such APIs in an external `.ysp` and link them in
-an embedding application. A package file alone does not implement its functions.
+The built-in packages expose filesystem, date/time, environment, and process-exit
+helpers through `operating_system`, plus PRNG helpers through `math`. They do not
+provide network, thread, or general process-spawning capability. Declare such APIs
+in an external `.ysp` and link them in an embedding application. A package file
+alone does not implement its functions.

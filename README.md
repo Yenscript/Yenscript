@@ -233,6 +233,7 @@ The public API returns WAT text, not binary WASM disguised as a string.
 - [v0.1 checklist (legacy)](docs/v0.1-checklist.md)
 - [Changelog](CHANGELOG.md)
 - [Dependencies](DEPENDENCIES.md)
+- [Zed extension](https://github.com/Yenscript/zed-extension)
 
 ## Verification
 
@@ -258,9 +259,10 @@ bash scripts/publish.sh linux-x64 # Linux with clang and zlib1g-dev
 
 The compiler is published with Native AOT for Windows/Linux x64. WABT `wat2wasm` 1.0.42
 (Windows/Linux x64) is embedded in the CLI, so no external assembler is required. The
-WASM backend uses i32, f32, UTF-8, and linear memory; automatic garbage collection of
-unreachable strings/tables is not implemented. Detailed limitations are documented in
-the ABI reference. This backend is incompatible with earlier versions.
+WASM backend uses i32, f32, UTF-8, and linear memory. Automatic ownership releases
+acyclic managed values by deterministic reference counting; cyclic-reference
+collection is not implemented. Detailed limitations are documented in the ABI
+reference. This backend is incompatible with earlier versions.
 
 ## License
 

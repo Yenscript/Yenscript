@@ -100,6 +100,9 @@ compiler; see [roadmap.md](roadmap.md).
   in map hashing and equality, pointer-equality fast paths, and `memory.fill`
   for map slot clearing. Added an end-to-end Yenscript-vs-C# benchmark suite
   in `benchmarks/` with eight workloads and repeatable JSON/Markdown reports.
+- Refreshed README, language/package/embedding docs, roadmap, and checklists for
+  the current enum, option/result, map/set, strict-diagnostic, filesystem/time,
+  and benchmark features; added a link to the updated Zed extension.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

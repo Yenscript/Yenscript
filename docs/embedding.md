@@ -141,10 +141,11 @@ Do not free data-segment literals. Do not retain a pointer after free or free an
 object still referenced by source code. Opaque handles belong to host-side storage,
 not this allocator. Invalid native handles must be rejected by the host.
 
-There is **no garbage collector**: dynamic strings/tables remain live until freed
-by their owner or the instance is discarded. Repeated allocation in loops can
-exhaust memory; embeddings should limit memory, fuel, and instance lifetime.
-No allocator can make arbitrary host writes safe: a host can corrupt module memory.
+There is **no tracing garbage collector**: manual-mode dynamic strings/tables
+remain live until freed by their owner or the instance is discarded. Automatic
+mode adds deterministic reference counting for acyclic values, described below.
+Embeddings should still limit memory, fuel, and instance lifetime. No allocator
+can make arbitrary host writes safe: a host can corrupt module memory.
 
 In `@AutomaticOwnershipManagment` mode, dynamic strings and tables allocated by
 generated code carry a 16-byte managed header (marker, reference count, block
@@ -158,15 +159,21 @@ allocator/lifetime behavior.
 
 ## Instance lifetime and reclamation
 
-The host owns the instance lifetime, not the module. Inside a live instance the host
-cannot reclaim memory allocated by generated code: `free` requires the exact requested
-size, and the module exposes no root set, ownership map, or live-block list. Strings and
-tables created by source code therefore stay allocated until the instance is discarded.
-Plan for this instead of relying on a collector:
+The host owns the instance lifetime, not the module. In `@ManualOwnershipManagment`
+mode (`@ManualOwnershipManagement` is also accepted), generated code does not track
+roots, and the host cannot reclaim source-allocated strings/tables directly:
+`free` requires the exact requested size. Use bounded batches and a fresh instance
+when manual-mode allocation pressure matters. In `@AutomaticOwnershipManagment`
+mode, compiler-inserted reference counting releases acyclic managed locals,
+parameters, and container elements during execution; values returned to the host
+stay retained, and cycles are not collected.
 
-- **One instance = one execution.** Instantiate per request or job, invoke `_start`
-  once, then drop the instance. This is the only reclamation strategy the current
-  ABI guarantees.
+Plan around these lifetime rules:
+
+- **One instance = one execution.** For manual-mode workloads with unbounded
+  allocation, instantiate per request or job, invoke `_start` once, then drop
+  the instance. Automatic mode can reuse an instance while it stays within its
+  memory budget, but cycles and host-held returns still accumulate.
 - **Never rerun `_start`** in a partially executed instance; create a new one.
 - **Pooling needs a retire policy.** If instantiation cost matters, keep a pool but
   retire an instance when `memory.size` growth or fuel consumption crosses a budget,
@@ -180,9 +187,9 @@ Plan for this instead of relying on a collector:
   contained trap instead of unbounded process growth.
 
 There are no `heap_used`, allocation-counter, or reset exports. Adding them would be
-an ABI change and is not part of M1.0; reference counting is planned for M2. Until
-then, long-lived instances that allocate dynamic strings in loops are not a supported
-use case.
+an ABI change. Long-lived manual-mode instances that allocate dynamic strings in
+loops need an explicit retirement policy; automatic mode removes the acyclic
+source-level allocations but is not a collector for cycles.
 
 ## Trap containment
 

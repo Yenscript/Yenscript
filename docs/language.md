@@ -637,8 +637,9 @@ fn main() {
   local (`const p: Particle = table:GetView(i)`) or used through a field path
   (`table:GetView(i).pos.x = value`). Field access through the view mutates the
   table element. Do not keep a view across `Resize`/`Append` or after the table
-  is released; ordinary record assignment/copying still produces independent
-  values.
+  is released; the compiler rejects using a view after `Append` or `Resize` on
+  its source table with `E224`. Ordinary record assignment/copying still
+  produces independent values.
 - `record` declarations may also appear in `.ysp` package manifests; importing the
   package makes the record type available. Record construction still uses the record
   name, e.g. `Vec2 { x: 1.0, y: 2.0 }`, after a wildcard import.
@@ -882,10 +883,12 @@ Not implemented in the language or current built-in packages:
 - classes, user-defined generics, closures, and
   exceptions;
 - mutable module variables/globals (top-level compile-time `const` is supported);
-- named imports and `?:`;
+- `?:`;
 - string indexing/slicing/iteration;
-- filesystem, network, process, or clock APIs (randomness seeds a PRNG from host
-  entropy; `math:fixedRandomInt` is the deterministic variant);
+- network or general process APIs beyond the explicit `operating_system`
+  helpers; filesystem and date/time helpers live in `operating_system`
+  (randomness seeds a PRNG from host entropy; `math:fixedRandomInt` is the
+  deterministic variant);
 - WASI, direct pointer operations, threads, async functions;
 - garbage collection (automatic mode uses deterministic reference counting;
   manual mode leaves allocations to the host/instance lifetime);

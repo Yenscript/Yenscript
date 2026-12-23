@@ -11,7 +11,8 @@ Checkboxes describe development capabilities, not published release availability
 - [x] WAT generation from separate WASM IR and external WABT assembly.
 - [x] Typed int/bool/string/table/native values and enum declarations.
 - [x] Arithmetic, comparisons, unary operators, short-circuit boolean expressions.
-- [x] If/else, while, for, lexical scopes and shadowing.
+- [x] If/else, while, for, and lexical scopes; variable shadowing is rejected
+      with `E220`.
 - [x] Runtime functions, parameters, returns, recursion and return-path validation.
 - [x] UTF-8 literals/descriptors, table headers/elements and nested references.
 - [x] Exported memory, aligned allocation and reusable free-list blocks.
@@ -29,8 +30,15 @@ Checkboxes describe development capabilities, not published release availability
       packages (`using package math;` and `using package json;`).
 - [x] Optional automatic ownership directive for ordinary strings/tables and
       `@managed` native handles, with compiler-generated ownership and no GC.
-- [x] Ordinary `.ys` modules with `using module` / `from ... import *`, including
-      nested module and package dependencies.
+- [x] Ordinary `.ys` modules with `using module`, wildcard/selective imports,
+      user-defined enums, and nested module/package dependencies.
+- [x] Built-in `map<K,V>` and `set<K>`, `option<T>`/`result<T,E>`, `for-in`,
+      no `null` literal, mandatory initialization, and must-use results.
+- [x] User-defined enum declarations with static cases and exhaustive `switch`.
+- [x] Strict diagnostics for shadowing, unreachable code, `GetView` escape, and
+      must-use results; unused locals/imports are warnings.
+- [x] Embedded `config` and `operating_system` filesystem/date-time helpers,
+      plus an end-to-end Yenscript-vs-C# benchmark suite.
 
 ## M1 - ordered milestones
 
@@ -61,12 +69,15 @@ module ownership inheritance, module source maps, readable backtrace names,
 
 ## M2 - after all of M1
 
-Already implemented ahead of the v0.1 release: automatic ownership/reference
-counting, records/value semantics, and multi-source `.ys` modules.
+Already implemented ahead of v0.2: automatic ownership/reference counting,
+records/value semantics, multi-source `.ys` modules, named imports, built-in
+maps/sets, `option`/`result`, `for-in`, user-defined enums, strict diagnostics,
+the embedded `config` package, and `operating_system` filesystem/date-time
+helpers.
 
-Still planned for v0.2: u32 and bitwise operations; generics; module globals;
-string-keyed maps; result/option values; byte/codepoint string operations;
-core-opcode float math. Named imports are already implemented.
+Still planned for v0.2: `u32` and bitwise operations; user-defined generics;
+module globals; byte/codepoint string operations; core-opcode float math; and
+the remaining language/package work in the v0.2 checklist.
 Transcendental functions without core WASM opcodes require explicit host/software
 implementations, not fictional intrinsic opcodes. Cyclic-reference handling and
 weak references need separate design.
@@ -94,7 +105,8 @@ weak references need separate design.
 ## Optional future language work
 
 - [x] Floating-point values and explicit numeric conversions (M1.1).
-- [ ] Named imports, generic package signatures and richer string operations.
+- [x] Named imports and richer byte/UTF-8 string package helpers.
+- [ ] User-defined generic package signatures.
 - [ ] Optional for-header clauses for `for`, with tested scope semantics.
 - [x] Separate export declarations for directly callable user functions (`export fn`).
 - [ ] Additional standard capabilities supplied by explicit host packages.

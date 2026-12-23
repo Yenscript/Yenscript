@@ -87,7 +87,7 @@ line. It is a breaking migration from the previous implementation line.
 
 - Garbage collection and cyclic-reference handling.
 - WASI, threads, async/await, and event-oriented runtime support.
-- User-defined generics, closures, maps, and `result`/`option`.
+- User-defined generics and closures.
 - Filesystem/network/process APIs beyond explicit host packages.
 - Compiler archives for 32-bit x86 or other unlisted runtime identifiers.
 
