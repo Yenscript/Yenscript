@@ -48,4 +48,78 @@ fn main() {
     if (queueLength(queue) == 0) {
         console:print("queue-clear-ok");
     }
+
+    const intDeque: IntDeque = newIntDeque();
+    dequePushBackInt(intDeque, 2);
+    dequePushBackInt(intDeque, 3);
+    dequePushFrontInt(intDeque, 1);
+    if (dequeLengthInt(intDeque) == 3
+        && dequePeekFrontInt(intDeque) == 1
+        && dequePeekBackInt(intDeque) == 3
+        && dequePopFrontInt(intDeque) == 1
+        && dequePopBackInt(intDeque) == 3
+        && dequePopFrontInt(intDeque) == 2
+        && dequeLengthInt(intDeque) == 0) {
+        console:print("int-deque-ok");
+    }
+    for (var i: int = 0; i < 300; i += 1) {
+        dequePushBackInt(intDeque, i);
+    }
+    var dequeFailed: bool = false;
+    for (var i: int = 0; i < 300; i += 1) {
+        if (dequePopFrontInt(intDeque) != i) {
+            dequeFailed = true;
+        }
+    }
+    if (!dequeFailed && dequeLengthInt(intDeque) == 0) {
+        console:print("int-deque-churn-ok");
+    }
+
+    const floatDeque: FloatDeque = newFloatDeque();
+    dequePushBackFloat(floatDeque, 1.5);
+    dequePushBackFloat(floatDeque, 2.5);
+    dequePushFrontFloat(floatDeque, 0.5);
+    if (dequeLengthFloat(floatDeque) == 3
+        && dequePeekFrontFloat(floatDeque) == 0.5
+        && dequePeekBackFloat(floatDeque) == 2.5
+        && dequePopFrontFloat(floatDeque) == 0.5
+        && dequePopBackFloat(floatDeque) == 2.5
+        && dequePopFrontFloat(floatDeque) == 1.5
+        && dequeLengthFloat(floatDeque) == 0) {
+        console:print("float-deque-ok");
+    }
+
+    const stringDeque: StringDeque = newStringDeque();
+    dequePushBackString(stringDeque, "b");
+    dequePushBackString(stringDeque, "c");
+    dequePushFrontString(stringDeque, "a");
+    if (dequeLengthString(stringDeque) == 3
+        && dequePeekFrontString(stringDeque) == "a"
+        && dequePeekBackString(stringDeque) == "c"
+        && dequePopFrontString(stringDeque) == "a"
+        && dequePopBackString(stringDeque) == "c"
+        && dequePopFrontString(stringDeque) == "b"
+        && dequeLengthString(stringDeque) == 0) {
+        console:print("string-deque-ok");
+    }
+
+    const priorityQueue: IntPriorityQueue = newIntPriorityQueue();
+    priorityQueuePushInt(priorityQueue, 10, 1);
+    priorityQueuePushInt(priorityQueue, 20, 5);
+    priorityQueuePushInt(priorityQueue, 30, 3);
+    priorityQueuePushInt(priorityQueue, 40, 4);
+    if (priorityQueueLengthInt(priorityQueue) == 4
+        && priorityQueuePeekInt(priorityQueue) == 20
+        && priorityQueuePopInt(priorityQueue) == 20
+        && priorityQueuePopInt(priorityQueue) == 40
+        && priorityQueuePopInt(priorityQueue) == 30
+        && priorityQueuePopInt(priorityQueue) == 10
+        && priorityQueueLengthInt(priorityQueue) == 0) {
+        console:print("priority-queue-ok");
+    }
+    priorityQueuePushInt(priorityQueue, 7, 2);
+    priorityQueueClearInt(priorityQueue);
+    if (priorityQueueLengthInt(priorityQueue) == 0) {
+        console:print("priority-queue-clear-ok");
+    }
 }
