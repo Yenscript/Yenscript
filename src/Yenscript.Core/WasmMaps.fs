@@ -27,10 +27,7 @@ let functions =
     (local $ptr i32)
     (if (i32.eqz (local.get $kind))
       (then
-        (local.set $h (i32.xor (local.get $key) (i32.shr_u (local.get $key) (i32.const 16))))
-        (local.set $h (i32.mul (local.get $h) (i32.const 0x7feb352d)))
-        (local.set $h (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 15))))
-        (local.set $h (i32.mul (local.get $h) (i32.const 0x846ca68b)))
+        (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
         (local.set $h (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16))))
         (return (i32.and (local.get $h) (i32.sub (local.get $cap) (i32.const 1))))))
     (local.set $len (i32.load offset=4 (local.get $key)))
@@ -93,8 +90,13 @@ let functions =
           (then
             (local.set $storedKey
               (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
-            (if (call $map_key_equal (local.get $kind) (local.get $key) (local.get $storedKey))
-              (then (return (local.get $index))))))
+            (if (i32.eqz (local.get $kind))
+              (then
+                (if (i32.eq (local.get $key) (local.get $storedKey))
+                  (then (return (local.get $index)))))
+              (else
+                (if (call $map_string_equal (local.get $key) (local.get $storedKey))
+                  (then (return (local.get $index))))))))
         (local.set $index
           (i32.and (i32.add (local.get $index) (i32.const 1)) (i32.sub (local.get $cap) (i32.const 1))))
         (br_if $done (i32.eq (local.get $index) (local.get $start)))
