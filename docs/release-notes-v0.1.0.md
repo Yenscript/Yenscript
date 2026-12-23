@@ -43,6 +43,8 @@ line. It is a breaking migration from the previous implementation line.
 - `operating_system` now exposes filesystem helpers for UTF-8 text files,
   directories, rename, existence checks, and listing over explicit
   `env.os_fs_*` host callbacks.
+- `config` loads `.env`, `.ini`, `.toml`, and `.yaml`/`.yml` configuration
+  files over the filesystem helpers.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

@@ -2,7 +2,7 @@
 
 `.ysp` files are manifests, native host declarations, and optionally Yenscript
 function implementations compiled into the importing module. They are not executable
-plugins: `system`, `math`, `json`, `encoding`, `text`, `collections`, and `operating_system` are embedded, and other packages come from files
+plugins: `system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, and `operating_system` are embedded, and other packages come from files
 or host-supplied text. Built-in package APIs are documented in
 [Built-in packages](builtin-packages.md).
 
@@ -85,9 +85,9 @@ inspect `WasmPackage.Identity` for canonical-identity-aware tooling.
 
 ## Embedded packages
 
-`system`, `math`, `json`, `encoding`, `text`, `collections`, and `operating_system` are built in. Their `.ysp` texts are embedded resources
+`system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, and `operating_system` are built in. Their `.ysp` texts are embedded resources
 of the `Yenscript.Core` assembly (`Wasm/system.ysp`, `Wasm/math.ysp`,
-`Wasm/json.ysp`, `Wasm/encoding.ysp`, `Wasm/text.ysp`, `Wasm/collections.ysp`, `Wasm/operating_system.ysp`, with logical names `Yenscript.Core.Wasm.<name>.ysp`).
+`Wasm/json.ysp`, `Wasm/encoding.ysp`, `Wasm/text.ysp`, `Wasm/collections.ysp`, `Wasm/config.ysp`, `Wasm/operating_system.ysp`, with logical names `Yenscript.Core.Wasm.<name>.ysp`).
 `WasmPackages.loadBuiltin` reads one through `GetManifestResourceStream`,
 `WasmPackages.loadSystem` is the `system` shortcut, and `WasmPackages.loadBuiltins`
 returns all seven. The published compiler embeds `Yenscript.Core` (and therefore
@@ -95,7 +95,7 @@ these resources) inside `yenscriptc.exe` through Native AOT.
 
 The CLI resolver skips built-in references instead of looking for files, and the
 compiler core knows all embedded packages before validation. A
-host-supplied source map containing a `system`, `math`, `json`, `encoding`, `text`, `collections`, or `operating_system` key is rejected
+host-supplied source map containing a `system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, or `operating_system` key is rejected
 with `E212` ("The built-in ... package cannot be replaced"). User packages cannot
 declare one of those package names or use the reserved `__yenscript` host module.
 
@@ -154,7 +154,7 @@ native function create(): Counter @host "host" "counter_create";
   `retain`, `release`, `adopt`, and `publish` native functions; in manual mode
   the type remains an ordinary opaque handle. Ordinary strings and tables are
   managed automatically in that mode without package declarations.
-- `system`, `math`, `json`, `encoding`, `text`, `collections`, `operating_system`, and module namespace `__yenscript` are reserved.
+- `system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, `operating_system`, and module namespace `__yenscript` are reserved.
 
 At instantiation the embedder must provide the declared host imports, including
 imports of resolved dependencies even when not called by the entry function.
@@ -219,6 +219,7 @@ The built-in package APIs are documented in [Built-in packages](builtin-packages
 - `encoding` - hex, base64, UTF-8 conversion, and byte buffers.
 - `text` - high-level byte/UTF-8 string operations.
 - `collections` - typed stacks and an int queue.
+- `config` - `.env`, INI, TOML, and YAML configuration parsing over `operating_system` filesystem helpers.
 - `operating_system` - host-backed args/env/cwd/time/sleep/exit (use `as os`).
 
 `table<T>` is a built-in type constructor, not a package; it is also documented in

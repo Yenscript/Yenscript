@@ -407,6 +407,7 @@ module WasmPackages =
           "text"
           "collections"
           "operating_system"
+          "config"
           "aom"
           "aom-auto" ]
 

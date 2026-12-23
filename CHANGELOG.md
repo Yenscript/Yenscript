@@ -85,6 +85,10 @@ compiler; see [roadmap.md](roadmap.md).
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,
   Node/V8, and Rust test hosts implement the new `env.os_fs_*` callbacks.
+- Added the embedded `config` package on top of `operating_system` filesystem
+  helpers: `.env`, INI, TOML, and YAML/`.yml` parsing into flat `ConfigValue`
+  handles with typed scalar accessors and nested lookup. XML is intentionally
+  not included.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

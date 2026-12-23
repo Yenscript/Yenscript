@@ -13,6 +13,7 @@
     <EmbeddedResource Include="Wasm/text.ysp" LogicalName="Yenscript.Core.Wasm.text.ysp" />
     <EmbeddedResource Include="Wasm/collections.ysp" LogicalName="Yenscript.Core.Wasm.collections.ysp" />
     <EmbeddedResource Include="Wasm/operating_system.ysp" LogicalName="Yenscript.Core.Wasm.operating_system.ysp" />
+    <EmbeddedResource Include="Wasm/config.ysp" LogicalName="Yenscript.Core.Wasm.config.ysp" />
     <EmbeddedResource Include="Wasm/aom.ysp" LogicalName="Yenscript.Core.Wasm.aom.ysp" />
     <EmbeddedResource Include="Wasm/aom-auto.ysp" LogicalName="Yenscript.Core.Wasm.aom-auto.ysp" />
     <Compile Include="Diagnostic.fs" />

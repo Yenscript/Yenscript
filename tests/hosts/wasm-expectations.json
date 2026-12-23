@@ -311,6 +311,13 @@
         "priority-queue-clear-ok"
       ]
     ],
+    "config": [
+      ["print", "config-env-ok"],
+      ["print", "config-ini-ok"],
+      ["print", "config-toml-ok"],
+      ["print", "config-yaml-ok"],
+      ["print", "config-yml-ok"]
+    ],
     "maps": [
       ["print", "3"],
       ["print", "2"],

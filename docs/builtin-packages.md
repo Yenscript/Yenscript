@@ -11,6 +11,7 @@ without `.ysp` files:
 | `encoding` | hex, base64, UTF-8 conversion and byte buffers |
 | `text` | high-level byte/UTF-8 string operations |
 | `collections` | stacks for int/float/string and an int queue |
+| `config` | `.env`, INI, TOML, and YAML configuration values over filesystem helpers |
 | `operating_system` | host-backed args/env/cwd/time/sleep/exit; import it `as os` |
 
 `table<T>` is a built-in language type, documented at the end of this page. It is not a
@@ -576,6 +577,57 @@ common element types, deques are specialized for int/float/string, and the prior
 queue is int-valued/int-priority. Priority ties have no stable ordering guarantee.
 `map`/`set` are built-in language types rather than members of this package; see
 [Language](language.md#maps-and-sets).
+
+## `config`
+
+`config` is an embedded package for loading configuration files through the
+`operating_system` filesystem helpers. It supports `.env`, `.ini`, `.toml`, and
+`.yaml`/`.yml` (no XML):
+
+```yenscript
+using package config;
+from config import *;
+
+fn main() {
+    const document: ConfigValue = load("app.toml");
+    const host: option<ConfigValue> = lookup(document, "server.host");
+    if (host:IsSome()) {
+        console:print(asString(host:Unwrap()));
+    }
+    const debug: bool = getBool(document, "debug");
+}
+```
+
+`ConfigValue` is a non-null handle to flat entry storage, with `ConfigKind` values
+`Null`, `Bool`, `Int`, `Float`, `String`, `Array`, and `Object`. YAML `null`
+maps to `ConfigKind.Null`; this is a data value, not the removed language `null`.
+Object values are flat keyed collections and arrays are flat child lists.
+
+- `load(path)` detects the format from the extension: `.env`, `.ini`, `.toml`,
+  `.yaml`, or `.yml`. Missing/unreadable files and unknown extensions trap.
+- `parseEnv(text)`, `parseIni(text)`, `parseToml(text)`, `parseYaml(text)` parse
+  supplied text directly.
+- `get(value, key): option<ConfigValue>`, `at(value, index): ConfigValue`,
+  `length(value)`, `lookup(value, "a.b")`;
+- `isNull`/`isBool`/`isInt`/`isFloat`/`isString`/`isArray`/`isObject`;
+- `asBool`/`asInt`/`asFloat`/`asString`; `getString`/`getInt`/`getFloat`/`getBool`.
+
+Format coverage:
+
+- `.env`: `KEY=VALUE`, optional `export`, comments, quoted scalar values.
+- `.ini`: `[section]`/`[a.b]`, `key=value` or `key: value`, nested sections.
+- TOML: tables, dotted/quoted keys, scalar values, arrays, inline tables, basic
+  and literal strings with common escapes. Array-of-tables is currently parsed
+  as a table path, not as an array; multiline strings and date/time values are
+  not specialized (dates remain strings).
+- YAML: block mappings/sequences, nested indentation, flow arrays/maps,
+  quoted/plain scalars, booleans/null/numbers, comments, and `|`/`>` block
+  scalars. Anchors, aliases, tags, merge keys, complex keys, and multi-document
+  streams are not supported.
+
+INI and `.env` values are always strings. TOML keys and values follow the TOML
+scalar types above; YAML plain scalars are typed as booleans, null, int, float,
+or strings.
 
 ## `operating_system`
 

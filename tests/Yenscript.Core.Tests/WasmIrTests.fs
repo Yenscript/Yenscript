@@ -124,6 +124,7 @@ module WasmIrTests =
     [<InlineData("strings-eq")>]
     [<InlineData("floats")>]
     [<InlineData("tables")>]
+    [<InlineData("config")>]
     [<InlineData("maps")>]
     [<InlineData("stdlib")>]
     [<InlineData("trap")>]

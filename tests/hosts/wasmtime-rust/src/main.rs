@@ -510,7 +510,7 @@ fn run() -> Result<bool> {
         .build();
     let mut store = Store::new(&engine, HostState { limits });
     store.limiter(|state| &mut state.limits);
-    store.set_fuel(1_000_000)?;
+    store.set_fuel(2_000_000)?;
     let instance = linker.instantiate(&mut store, &module)?;
     let start = instance.get_typed_func::<(), ()>(&mut store, "_start")?;
     match start.call(&mut store, ()) {

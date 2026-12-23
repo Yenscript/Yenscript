@@ -17,7 +17,9 @@ def run(filename):
     config.consume_fuel = True
     engine = wasmtime.Engine(config)
     store = wasmtime.Store(engine)
-    store.set_fuel(1_000_000)
+    # The config fixture parses five configuration formats and needs a little
+    # more headroom than the small language fixtures.
+    store.set_fuel(2_000_000)
     linker = wasmtime.Linker(engine)
     messages = []
     def read(caller, pointer, length):

@@ -1,0 +1,78 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+using package operating_system as os;
+from os import writeText, removeFile;
+using package config;
+from config import *;
+
+fn main() {
+    writeText(".ys-config-fixture.env", "NAME=Yen\nPORT=8080\n");
+    const env: ConfigValue = load(".ys-config-fixture.env");
+    if (getString(env, "NAME") == "Yen" && convert:stringToInt(getString(env, "PORT")) == 8080) {
+        console:print("config-env-ok");
+    }
+    removeFile(".ys-config-fixture.env");
+
+    writeText(".ys-config-fixture.ini", "[server]\nhost = localhost\nport = 8080\n[db]\nname = app\n");
+    const ini: ConfigValue = load(".ys-config-fixture.ini");
+    const server: option<ConfigValue> = lookup(ini, "server");
+    const db: option<ConfigValue> = lookup(ini, "db.name");
+    if (server:IsSome()
+        && getString(server:Unwrap(), "host") == "localhost"
+        && db:IsSome()
+        && asString(db:Unwrap()) == "app") {
+        console:print("config-ini-ok");
+    }
+    removeFile(".ys-config-fixture.ini");
+
+    writeText(
+        ".ys-config-fixture.toml",
+        "title = \"Yen\"\ncount = 3\nenabled = true\nratio = 1.5\nnames = [\"a\", \"b\"]\ninline = { x = 1, y = \"ok\" }\n[server]\nhost = \"localhost\"\n[server.db]\nname = 'app'\n"
+    );
+    const toml: ConfigValue = load(".ys-config-fixture.toml");
+    const names: ConfigValue = get(toml, "names"):Unwrap();
+    const inline: ConfigValue = get(toml, "inline"):Unwrap();
+    const tomlDb: ConfigValue = lookup(toml, "server.db"):Unwrap();
+    if (getString(toml, "title") == "Yen"
+        && getInt(toml, "count") == 3
+        && getBool(toml, "enabled")
+        && getFloat(toml, "ratio") == 1.5
+        && length(names) == 2
+        && asString(at(names, 0)) == "a"
+        && getString(inline, "y") == "ok"
+        && asString(lookup(toml, "server.host"):Unwrap()) == "localhost"
+        && getString(tomlDb, "name") == "app") {
+        console:print("config-toml-ok");
+    }
+    removeFile(".ys-config-fixture.toml");
+
+    writeText(
+        ".ys-config-fixture.yaml",
+        "name: Yen\ncount: 3\nenabled: true\nratio: 2.5\nitems:\n  - one\n  - two\nserver:\n  host: localhost\n  ports:\n    - 80\n    - 443\nnested:\n  deep:\n    value: ok\nquoted: \"hello # world\"\nblock: |\n  line1\n  line2\n"
+    );
+    const yaml: ConfigValue = load(".ys-config-fixture.yaml");
+    const items: ConfigValue = get(yaml, "items"):Unwrap();
+    const ports: ConfigValue = lookup(yaml, "server.ports"):Unwrap();
+    const deep: ConfigValue = lookup(yaml, "nested.deep"):Unwrap();
+    if (getString(yaml, "name") == "Yen"
+        && getInt(yaml, "count") == 3
+        && getBool(yaml, "enabled")
+        && getFloat(yaml, "ratio") == 2.5
+        && length(items) == 2
+        && asString(at(items, 1)) == "two"
+        && asInt(at(ports, 1)) == 443
+        && getString(deep, "value") == "ok"
+        && getString(yaml, "quoted") == "hello # world"
+        && getString(yaml, "block") == "line1\nline2\n") {
+        console:print("config-yaml-ok");
+    }
+    removeFile(".ys-config-fixture.yaml");
+
+    writeText(".ys-config-fixture.yml", "answer: 42\n");
+    const yml: ConfigValue = load(".ys-config-fixture.yml");
+    if (getInt(yml, "answer") == 42) {
+        console:print("config-yml-ok");
+    }
+    removeFile(".ys-config-fixture.yml");
+}
