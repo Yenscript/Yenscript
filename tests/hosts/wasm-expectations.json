@@ -286,6 +286,30 @@
       [
         "print",
         "queue-clear-ok"
+      ],
+      [
+        "print",
+        "int-deque-ok"
+      ],
+      [
+        "print",
+        "int-deque-churn-ok"
+      ],
+      [
+        "print",
+        "float-deque-ok"
+      ],
+      [
+        "print",
+        "string-deque-ok"
+      ],
+      [
+        "print",
+        "priority-queue-ok"
+      ],
+      [
+        "print",
+        "priority-queue-clear-ok"
       ]
     ],
     "text-collections-auto": [

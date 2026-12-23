@@ -30,6 +30,8 @@ line. It is a breaking migration from the previous implementation line.
 - `operating_system` now includes date/time records, civil-calendar conversion,
   ISO formatting/parsing, arithmetic, and a typed argument parser for flags,
   options, and positionals.
+- `collections` now includes int/float/string deques and an int max-priority
+  queue in addition to stacks and the int queue.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

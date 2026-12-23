@@ -566,11 +566,20 @@ element is the top, so `Length`, `Get`, `Set`, `Append`, and `Resize` remain ava
 | `newIntQueue()` | `(): table<int>` | Create an int queue |
 | `queuePush(queue, value)`, `queuePop(queue)`, `queuePeek(queue)` | `table<int>` / `int` | FIFO operations |
 | `queueLength(queue)`, `queueClear(queue)` | `table<int>` | Length and reset |
+| `newIntDeque()`, `newFloatDeque()`, `newStringDeque()` | `(): IntDeque` / `FloatDeque` / `StringDeque` | Create a double-ended queue (two-stack representation) |
+| `dequePushFront{Int,Float,String}`, `dequePushBack{Int,Float,String}` | `(Deque, value): void` | Push at either end |
+| `dequePopFront{Int,Float,String}`, `dequePopBack{Int,Float,String}` | `(Deque): value` | Pop from either end; empty traps |
+| `dequePeekFront{Int,Float,String}`, `dequePeekBack{Int,Float,String}` | `(Deque): value` | Inspect either end; empty traps |
+| `dequeLength{Int,Float,String}`, `dequeClear{Int,Float,String}` | `(Deque): int/void` | Length and reset |
+| `newIntPriorityQueue()`, `priorityQueuePushInt(queue, value, priority)` | `(): IntPriorityQueue` / `(...): void` | Max-priority queue: higher priority is popped first |
+| `priorityQueuePopInt`, `priorityQueuePeekInt`, `priorityQueueLengthInt`, `priorityQueueClearInt` | `IntPriorityQueue` | Remove/inspect/length/reset; empty pop/peek traps |
 
 `pop*`/`peek*` and queue operations trap on empty collections. Queue operations require
 a table created by `newIntQueue` (slot 0 holds the head offset). Generic collections are
 planned after the language gains generics; for now stacks are specialized for the three
-common element types and the queue is int-specialized.
+common element types, deques are specialized for int/float/string, and the priority
+queue is int-valued/int-priority. Priority ties have no stable ordering guarantee.
+`map`/`set` are planned as built-in language types rather than members of this package.
 
 ## `operating_system`
 

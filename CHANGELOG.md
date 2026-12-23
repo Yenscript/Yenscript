@@ -65,6 +65,9 @@ compiler; see [roadmap.md](roadmap.md).
   `Duration`, epoch/civil conversion, leap-year and month rules, ISO 8601
   formatting/parsing, calendar arithmetic, and explicit-offset local conversion.
   Added a small `parseArgs`/`flag`/`option`/`hasOption` argument parser.
+- Expanded `collections` with int/float/string double-ended queues and an
+  int-valued max-priority queue, while keeping the existing stacks and int queue
+  APIs compatible.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

@@ -1,6 +1,11 @@
 package collections;
 version "0.1.0";
 
+record IntDeque { front: table<int>; back: table<int>; }
+record FloatDeque { front: table<float>; back: table<float>; }
+record StringDeque { front: table<string>; back: table<string>; }
+record IntPriorityQueue { priorities: table<int>; values: table<int>; }
+
 fn _fail(): void {
     const zero: int = 0;
     const invalid: int = 1 / zero;
@@ -142,4 +147,348 @@ fn queuePop(queue: table<int>): int {
 fn queueClear(queue: table<int>): void {
     queue:Resize(1);
     queue:Set(0, 0);
+}
+
+fn newIntDeque(): IntDeque {
+    const front: table<int> = {};
+    const back: table<int> = {};
+    return IntDeque { front: front, back: back };
+}
+
+fn dequeLengthInt(value: IntDeque): int {
+    return value.front.Length + value.back.Length;
+}
+
+fn dequePushFrontInt(value: IntDeque, item: int): void {
+    value.front:Append(item);
+}
+
+fn dequePushBackInt(value: IntDeque, item: int): void {
+    value.back:Append(item);
+}
+
+fn dequePeekFrontInt(value: IntDeque): int {
+    if (value.front.Length > 0) {
+        return value.front:Get(value.front.Length - 1);
+    }
+    if (value.back.Length > 0) {
+        return value.back:Get(0);
+    }
+    _fail();
+    return 0;
+}
+
+fn dequePeekBackInt(value: IntDeque): int {
+    if (value.back.Length > 0) {
+        return value.back:Get(value.back.Length - 1);
+    }
+    if (value.front.Length > 0) {
+        return value.front:Get(0);
+    }
+    _fail();
+    return 0;
+}
+
+fn dequePopFrontInt(value: IntDeque): int {
+    const front: table<int> = value.front;
+    const back: table<int> = value.back;
+    if (front.Length > 0) {
+        const item: int = front:Get(front.Length - 1);
+        front:Resize(front.Length - 1);
+        return item;
+    }
+    if (back.Length == 0) {
+        _fail();
+        return 0;
+    }
+    while (back.Length > 0) {
+        front:Append(back:Get(back.Length - 1));
+        back:Resize(back.Length - 1);
+    }
+    const item: int = front:Get(front.Length - 1);
+    front:Resize(front.Length - 1);
+    return item;
+}
+
+fn dequePopBackInt(value: IntDeque): int {
+    const front: table<int> = value.front;
+    const back: table<int> = value.back;
+    if (back.Length > 0) {
+        const item: int = back:Get(back.Length - 1);
+        back:Resize(back.Length - 1);
+        return item;
+    }
+    if (front.Length == 0) {
+        _fail();
+        return 0;
+    }
+    while (front.Length > 0) {
+        back:Append(front:Get(front.Length - 1));
+        front:Resize(front.Length - 1);
+    }
+    const item: int = back:Get(back.Length - 1);
+    back:Resize(back.Length - 1);
+    return item;
+}
+
+fn dequeClearInt(value: IntDeque): void {
+    value.front:Resize(0);
+    value.back:Resize(0);
+}
+
+fn newFloatDeque(): FloatDeque {
+    const front: table<float> = {};
+    const back: table<float> = {};
+    return FloatDeque { front: front, back: back };
+}
+
+fn dequeLengthFloat(value: FloatDeque): int {
+    return value.front.Length + value.back.Length;
+}
+
+fn dequePushFrontFloat(value: FloatDeque, item: float): void {
+    value.front:Append(item);
+}
+
+fn dequePushBackFloat(value: FloatDeque, item: float): void {
+    value.back:Append(item);
+}
+
+fn dequePeekFrontFloat(value: FloatDeque): float {
+    if (value.front.Length > 0) {
+        return value.front:Get(value.front.Length - 1);
+    }
+    if (value.back.Length > 0) {
+        return value.back:Get(0);
+    }
+    _fail();
+    return 0.0;
+}
+
+fn dequePeekBackFloat(value: FloatDeque): float {
+    if (value.back.Length > 0) {
+        return value.back:Get(value.back.Length - 1);
+    }
+    if (value.front.Length > 0) {
+        return value.front:Get(0);
+    }
+    _fail();
+    return 0.0;
+}
+
+fn dequePopFrontFloat(value: FloatDeque): float {
+    const front: table<float> = value.front;
+    const back: table<float> = value.back;
+    if (front.Length > 0) {
+        const item: float = front:Get(front.Length - 1);
+        front:Resize(front.Length - 1);
+        return item;
+    }
+    if (back.Length == 0) {
+        _fail();
+        return 0.0;
+    }
+    while (back.Length > 0) {
+        front:Append(back:Get(back.Length - 1));
+        back:Resize(back.Length - 1);
+    }
+    const item: float = front:Get(front.Length - 1);
+    front:Resize(front.Length - 1);
+    return item;
+}
+
+fn dequePopBackFloat(value: FloatDeque): float {
+    const front: table<float> = value.front;
+    const back: table<float> = value.back;
+    if (back.Length > 0) {
+        const item: float = back:Get(back.Length - 1);
+        back:Resize(back.Length - 1);
+        return item;
+    }
+    if (front.Length == 0) {
+        _fail();
+        return 0.0;
+    }
+    while (front.Length > 0) {
+        back:Append(front:Get(front.Length - 1));
+        front:Resize(front.Length - 1);
+    }
+    const item: float = back:Get(back.Length - 1);
+    back:Resize(back.Length - 1);
+    return item;
+}
+
+fn dequeClearFloat(value: FloatDeque): void {
+    value.front:Resize(0);
+    value.back:Resize(0);
+}
+
+fn newStringDeque(): StringDeque {
+    const front: table<string> = {};
+    const back: table<string> = {};
+    return StringDeque { front: front, back: back };
+}
+
+fn dequeLengthString(value: StringDeque): int {
+    return value.front.Length + value.back.Length;
+}
+
+fn dequePushFrontString(value: StringDeque, item: string): void {
+    value.front:Append(item);
+}
+
+fn dequePushBackString(value: StringDeque, item: string): void {
+    value.back:Append(item);
+}
+
+fn dequePeekFrontString(value: StringDeque): string {
+    if (value.front.Length > 0) {
+        return value.front:Get(value.front.Length - 1);
+    }
+    if (value.back.Length > 0) {
+        return value.back:Get(0);
+    }
+    _fail();
+    return "";
+}
+
+fn dequePeekBackString(value: StringDeque): string {
+    if (value.back.Length > 0) {
+        return value.back:Get(value.back.Length - 1);
+    }
+    if (value.front.Length > 0) {
+        return value.front:Get(0);
+    }
+    _fail();
+    return "";
+}
+
+fn dequePopFrontString(value: StringDeque): string {
+    const front: table<string> = value.front;
+    const back: table<string> = value.back;
+    if (front.Length > 0) {
+        const item: string = front:Get(front.Length - 1);
+        front:Resize(front.Length - 1);
+        return item;
+    }
+    if (back.Length == 0) {
+        _fail();
+        return "";
+    }
+    while (back.Length > 0) {
+        front:Append(back:Get(back.Length - 1));
+        back:Resize(back.Length - 1);
+    }
+    const item: string = front:Get(front.Length - 1);
+    front:Resize(front.Length - 1);
+    return item;
+}
+
+fn dequePopBackString(value: StringDeque): string {
+    const front: table<string> = value.front;
+    const back: table<string> = value.back;
+    if (back.Length > 0) {
+        const item: string = back:Get(back.Length - 1);
+        back:Resize(back.Length - 1);
+        return item;
+    }
+    if (front.Length == 0) {
+        _fail();
+        return "";
+    }
+    while (front.Length > 0) {
+        back:Append(front:Get(front.Length - 1));
+        front:Resize(front.Length - 1);
+    }
+    const item: string = back:Get(back.Length - 1);
+    back:Resize(back.Length - 1);
+    return item;
+}
+
+fn dequeClearString(value: StringDeque): void {
+    value.front:Resize(0);
+    value.back:Resize(0);
+}
+
+fn newIntPriorityQueue(): IntPriorityQueue {
+    const priorities: table<int> = {};
+    const values: table<int> = {};
+    return IntPriorityQueue { priorities: priorities, values: values };
+}
+
+fn priorityQueueLengthInt(value: IntPriorityQueue): int {
+    return value.values.Length;
+}
+
+fn priorityQueuePushInt(value: IntPriorityQueue, item: int, priority: int): void {
+    const priorities: table<int> = value.priorities;
+    const values: table<int> = value.values;
+    priorities:Append(priority);
+    values:Append(item);
+    var index: int = values.Length - 1;
+    while (index > 0) {
+        const parent: int = (index - 1) / 2;
+        if (priorities:Get(parent) >= priorities:Get(index)) {
+            break;
+        }
+        const parentPriority: int = priorities:Get(parent);
+        const parentValue: int = values:Get(parent);
+        priorities:Set(parent, priorities:Get(index));
+        values:Set(parent, values:Get(index));
+        priorities:Set(index, parentPriority);
+        values:Set(index, parentValue);
+        index = parent;
+    }
+}
+
+fn priorityQueuePeekInt(value: IntPriorityQueue): int {
+    if (value.values.Length == 0) {
+        _fail();
+        return 0;
+    }
+    return value.values:Get(0);
+}
+
+fn priorityQueuePopInt(value: IntPriorityQueue): int {
+    const priorities: table<int> = value.priorities;
+    const values: table<int> = value.values;
+    const length: int = values.Length;
+    if (length == 0) {
+        _fail();
+        return 0;
+    }
+    const result: int = values:Get(0);
+    const lastIndex: int = length - 1;
+    priorities:Set(0, priorities:Get(lastIndex));
+    values:Set(0, values:Get(lastIndex));
+    priorities:Resize(lastIndex);
+    values:Resize(lastIndex);
+    var index: int = 0;
+    while (true) {
+        const left: int = index * 2 + 1;
+        if (left >= lastIndex) {
+            break;
+        }
+        const right: int = left + 1;
+        var best: int = left;
+        if (right < lastIndex && priorities:Get(right) > priorities:Get(left)) {
+            best = right;
+        }
+        if (priorities:Get(index) >= priorities:Get(best)) {
+            break;
+        }
+        const currentPriority: int = priorities:Get(index);
+        const currentValue: int = values:Get(index);
+        priorities:Set(index, priorities:Get(best));
+        values:Set(index, values:Get(best));
+        priorities:Set(best, currentPriority);
+        values:Set(best, currentValue);
+        index = best;
+    }
+    return result;
+}
+
+fn priorityQueueClearInt(value: IntPriorityQueue): void {
+    value.priorities:Resize(0);
+    value.values:Resize(0);
 }
