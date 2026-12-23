@@ -287,6 +287,218 @@ fn run() -> Result<bool> {
     linker.func_wrap("env", "os_exit", move |code: i32| -> Result<()> {
         std::process::exit(code);
     })?;
+    let fs_read_cache = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, Vec<u8>>::new()));
+    let fs_list_cache = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, Vec<Vec<u8>>>::new()));
+    let fs_exists_cache = fs_read_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_exists",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            Ok(std::path::Path::new(&path).exists() as i32)
+        },
+    )?;
+    linker.func_wrap(
+        "env",
+        "os_fs_is_file",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            Ok(std::path::Path::new(&path).is_file() as i32)
+        },
+    )?;
+    linker.func_wrap(
+        "env",
+        "os_fs_is_dir",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            Ok(std::path::Path::new(&path).is_dir() as i32)
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_read_length",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let data = std::fs::read(&path)?;
+            let length = data.len() as i32;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.insert(path, data);
+            Ok(length)
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_read_byte",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32, position: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let data = {
+                let mut cache = cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?;
+                if !cache.contains_key(&path) {
+                    cache.insert(path.clone(), std::fs::read(&path)?);
+                }
+                cache.get(&path).cloned().unwrap_or_default()
+            };
+            if position < 0 || position as usize >= data.len() {
+                anyhow::bail!("Invalid os.fs.read byte index");
+            }
+            Ok(data[position as usize] as i32)
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_write",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32, cptr: i32, clen: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let contents = read_host_string(&mut caller, cptr, clen)?;
+            std::fs::write(path, contents.as_bytes())?;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_append",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32, cptr: i32, clen: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let contents = read_host_string(&mut caller, cptr, clen)?;
+            let mut file = std::fs::OpenOptions::new().append(true).create(true).open(path)?;
+            file.write_all(contents.as_bytes())?;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_mkdir",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            std::fs::create_dir(path)?;
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_mkdir_all",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            std::fs::create_dir_all(path)?;
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_remove_file",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            std::fs::remove_file(path)?;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_remove_dir",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<()> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            std::fs::remove_dir(path)?;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let cache = fs_exists_cache.clone();
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_rename",
+        move |mut caller: Caller<'_, HostState>, old_ptr: i32, old_len: i32, new_ptr: i32, new_len: i32| -> Result<()> {
+            let old_path = read_host_string(&mut caller, old_ptr, old_len)?;
+            let new_path = read_host_string(&mut caller, new_ptr, new_len)?;
+            std::fs::rename(old_path, new_path)?;
+            cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?.clear();
+            Ok(())
+        },
+    )?;
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_list_count",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let mut cache = list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?;
+            if !cache.contains_key(&path) {
+                let mut entries = std::fs::read_dir(&path)?
+                    .map(|entry| entry.map(|value| value.file_name().to_string_lossy().as_bytes().to_vec()))
+                    .collect::<std::io::Result<Vec<_>>>()?;
+                entries.sort();
+                cache.insert(path.clone(), entries);
+            }
+            Ok(cache.get(&path).map(|entries| entries.len() as i32).unwrap_or(0))
+        },
+    )?;
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_list_length",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32, index: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let mut cache = list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?;
+            if !cache.contains_key(&path) {
+                let mut entries = std::fs::read_dir(&path)?
+                    .map(|entry| entry.map(|value| value.file_name().to_string_lossy().as_bytes().to_vec()))
+                    .collect::<std::io::Result<Vec<_>>>()?;
+                entries.sort();
+                cache.insert(path.clone(), entries);
+            }
+            let entries = cache.get(&path).ok_or_else(|| anyhow!("Missing os.fs.list cache"))?;
+            if index < 0 || index as usize >= entries.len() {
+                anyhow::bail!("Invalid os.fs.list index");
+            }
+            Ok(entries[index as usize].len() as i32)
+        },
+    )?;
+    let list_cache = fs_list_cache.clone();
+    linker.func_wrap(
+        "env",
+        "os_fs_list_byte",
+        move |mut caller: Caller<'_, HostState>, ptr: i32, len: i32, index: i32, position: i32| -> Result<i32> {
+            let path = read_host_string(&mut caller, ptr, len)?;
+            let mut cache = list_cache.lock().map_err(|_| anyhow!("os.fs cache poisoned"))?;
+            if !cache.contains_key(&path) {
+                let mut entries = std::fs::read_dir(&path)?
+                    .map(|entry| entry.map(|value| value.file_name().to_string_lossy().as_bytes().to_vec()))
+                    .collect::<std::io::Result<Vec<_>>>()?;
+                entries.sort();
+                cache.insert(path.clone(), entries);
+            }
+            let entries = cache.get(&path).ok_or_else(|| anyhow!("Missing os.fs.list cache"))?;
+            if index < 0 || index as usize >= entries.len() {
+                anyhow::bail!("Invalid os.fs.list index");
+            }
+            let entry = &entries[index as usize];
+            if position < 0 || position as usize >= entry.len() {
+                anyhow::bail!("Invalid os.fs.list byte index");
+            }
+            Ok(entry[position as usize] as i32)
+        },
+    )?;
     linker.func_wrap("env", "random_bits", || -> i32 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

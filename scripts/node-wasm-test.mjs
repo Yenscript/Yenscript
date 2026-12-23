@@ -147,6 +147,136 @@ function runFixture(wasmPath) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
   };
   env.os_exit = (code) => process.exit(code);
+  const fsReadCache = new Map();
+  const fsListCache = new Map();
+  const fsFail = (operation, error) => {
+    fail(`${stem}: os.fs.${operation} failed: ${error.message}`);
+  };
+  const fsPath = (pointer, length) => readString(pointer, length);
+  const fsListEntries = (directory) => {
+    if (!fsListCache.has(directory)) {
+      try {
+        fsListCache.set(
+          directory,
+          fs.readdirSync(directory).sort().map((name) => Buffer.from(name, "utf8")),
+        );
+      } catch (error) {
+        fsFail("listDirectory", error);
+      }
+    }
+    return fsListCache.get(directory);
+  };
+  env.os_fs_exists = (pointer, length) => (fs.existsSync(fsPath(pointer, length)) ? 1 : 0);
+  env.os_fs_is_file = (pointer, length) => {
+    try {
+      return fs.statSync(fsPath(pointer, length)).isFile() ? 1 : 0;
+    } catch {
+      return 0;
+    }
+  };
+  env.os_fs_is_dir = (pointer, length) => {
+    try {
+      return fs.statSync(fsPath(pointer, length)).isDirectory() ? 1 : 0;
+    } catch {
+      return 0;
+    }
+  };
+  env.os_fs_read_length = (pointer, length) => {
+    const path = fsPath(pointer, length);
+    try {
+      const data = fs.readFileSync(path);
+      fsReadCache.set(path, data);
+      return data.length;
+    } catch (error) {
+      fsFail("read", error);
+    }
+  };
+  env.os_fs_read_byte = (pointer, length, position) => {
+    const path = fsPath(pointer, length);
+    if (!fsReadCache.has(path)) env.os_fs_read_length(pointer, length);
+    const data = fsReadCache.get(path);
+    if (position < 0 || position >= data.length) fail(`${stem}: invalid os.fs.read byte index`);
+    return data[position];
+  };
+  env.os_fs_write = (pointer, length, contentPointer, contentLength) => {
+    const path = fsPath(pointer, length);
+    const contents = Buffer.from(readString(contentPointer, contentLength), "utf8");
+    try {
+      fs.writeFileSync(path, contents);
+    } catch (error) {
+      fsFail("write", error);
+    }
+    fsReadCache.clear();
+    fsListCache.clear();
+  };
+  env.os_fs_append = (pointer, length, contentPointer, contentLength) => {
+    const path = fsPath(pointer, length);
+    const contents = Buffer.from(readString(contentPointer, contentLength), "utf8");
+    try {
+      fs.appendFileSync(path, contents);
+    } catch (error) {
+      fsFail("append", error);
+    }
+    fsReadCache.clear();
+    fsListCache.clear();
+  };
+  env.os_fs_mkdir = (pointer, length) => {
+    try {
+      fs.mkdirSync(fsPath(pointer, length));
+    } catch (error) {
+      fsFail("makeDirectory", error);
+    }
+    fsListCache.clear();
+  };
+  env.os_fs_mkdir_all = (pointer, length) => {
+    try {
+      fs.mkdirSync(fsPath(pointer, length), { recursive: true });
+    } catch (error) {
+      fsFail("makeDirectoryAll", error);
+    }
+    fsListCache.clear();
+  };
+  env.os_fs_remove_file = (pointer, length) => {
+    try {
+      fs.unlinkSync(fsPath(pointer, length));
+    } catch (error) {
+      fsFail("removeFile", error);
+    }
+    fsReadCache.clear();
+    fsListCache.clear();
+  };
+  env.os_fs_remove_dir = (pointer, length) => {
+    try {
+      fs.rmdirSync(fsPath(pointer, length));
+    } catch (error) {
+      fsFail("removeDirectory", error);
+    }
+    fsReadCache.clear();
+    fsListCache.clear();
+  };
+  env.os_fs_rename = (oldPointer, oldLength, newPointer, newLength) => {
+    try {
+      fs.renameSync(fsPath(oldPointer, oldLength), fsPath(newPointer, newLength));
+    } catch (error) {
+      fsFail("rename", error);
+    }
+    fsReadCache.clear();
+    fsListCache.clear();
+  };
+  env.os_fs_list_count = (pointer, length) =>
+    fsListEntries(fsPath(pointer, length)).length;
+  env.os_fs_list_length = (pointer, length, index) => {
+    const entries = fsListEntries(fsPath(pointer, length));
+    if (index < 0 || index >= entries.length) fail(`${stem}: invalid os.fs.list index`);
+    return entries[index].length;
+  };
+  env.os_fs_list_byte = (pointer, length, index, position) => {
+    const entries = fsListEntries(fsPath(pointer, length));
+    if (index < 0 || index >= entries.length) fail(`${stem}: invalid os.fs.list index`);
+    const entry = entries[index];
+    if (position < 0 || position >= entry.length) fail(`${stem}: invalid os.fs.list byte index`);
+    return entry[position];
+  };
 
   const host = {};
   if (stem === "external") {

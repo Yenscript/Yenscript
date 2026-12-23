@@ -600,11 +600,22 @@ arguments/environment/cwd callbacks avoid host-side string allocation.
 | `wait(seconds)` | `(int): void` | Sleeps for whole seconds; negative or too-large duration traps |
 | `sleepMillis(milliseconds)` | `(int): void` | Sleeps for milliseconds; negative duration traps; uses the existing `env.os_sleep_millis` host import |
 | `exit(code)` | `(int): void` | Terminates the host with the given process exit code |
+| `exists(path)`, `isFile(path)`, `isDirectory(path)` | `(string): bool` | Filesystem existence/type checks; do not trap on a missing path |
+| `readText(path)`, `writeText(path, text)`, `appendText(path, text)` | `(string, ...): string/void` | Read, overwrite, or append UTF-8 text; host I/O errors trap |
+| `makeDirectory(path)`, `makeDirectoryAll(path)` | `(string): void` | Create a directory, recursively for the latter |
+| `removeFile(path)`, `removeDirectory(path)` | `(string): void` | Delete a file or an empty directory; failures trap |
+| `rename(oldPath, newPath)` | `(string, string): void` | Rename/move a file or directory |
+| `listDirectory(path)` | `(string): table<string>` | Sorted entry names (files and directories) |
 
 Host imports used by the package (module `env`): `os_args_count`, `os_arg_length`,
 `os_arg_byte`, `os_env_length`, `os_env_byte`, `os_cwd_length`, `os_cwd_byte`,
-`os_chdir`, `os_now_seconds`, `os_monotonic_millis`, `os_sleep_millis`, and
-`os_exit`. `wait` converts seconds to milliseconds for `os_sleep_millis`.
+`os_chdir`, `os_now_seconds`, `os_monotonic_millis`, `os_sleep_millis`,
+`os_exit`, and the filesystem callbacks `os_fs_exists`, `os_fs_is_file`,
+`os_fs_is_dir`, `os_fs_read_length`, `os_fs_read_byte`, `os_fs_write`,
+`os_fs_append`, `os_fs_mkdir`, `os_fs_mkdir_all`, `os_fs_remove_file`,
+`os_fs_remove_dir`, `os_fs_rename`, `os_fs_list_count`, `os_fs_list_length`,
+and `os_fs_list_byte`. `wait` converts seconds to milliseconds for
+`os_sleep_millis`.
 `exit` is host-dependent; Yenrun terminates the process with the
 requested code, while embedding hosts may choose to isolate it.
 
@@ -650,6 +661,29 @@ const present: bool = hasOption(parsed, "output");
 
 `option` returns `""` when the option is absent; `hasOption` distinguishes an
 explicitly present option with an empty value.
+
+### Filesystem
+
+```yenscript
+makeDirectoryAll("data");
+writeText("data/hello.txt", "hello");
+appendText("data/hello.txt", " world");
+if (exists("data/hello.txt") && isFile("data/hello.txt")) {
+    console:print(readText("data/hello.txt"));
+}
+for (const entry: string in listDirectory("data")) {
+    console:print(entry);
+}
+rename("data/hello.txt", "data/renamed.txt");
+removeFile("data/renamed.txt");
+removeDirectory("data");
+```
+
+The package exposes host filesystem access directly; it is not sandboxed by
+itself. An embedding host controls permissions and may reject operations. Text
+functions read/write UTF-8 bytes and trap on I/O failures; `listDirectory`
+returns names sorted by the host implementations. Reads cache file bytes on the
+host between `readText`'s length and byte callbacks.
 
 ## `table<T>`
 

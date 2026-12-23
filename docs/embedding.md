@@ -41,8 +41,17 @@ functions beyond `env.random_bits`, but the embedded `operating_system` package
 adds host callbacks: `os_args_count`, `os_arg_length(i32)`, `os_arg_byte(i32,i32)`,
 `os_env_length(ptr,len)`, `os_env_byte(ptr,len,position)`, `os_cwd_length`,
 `os_cwd_byte(i32)`, `os_chdir(ptr,len)`, `os_now_seconds`, `os_monotonic_millis`,
-`os_sleep_millis(i32)`, and `os_exit(i32)`. Byte callbacks return UTF-8 bytes in
-`0..255`; hosts may terminate the process on `os_exit`.
+`os_sleep_millis(i32)`, and `os_exit(i32)`. Filesystem callbacks are
+`os_fs_exists(ptr,len)`, `os_fs_is_file(ptr,len)`, `os_fs_is_dir(ptr,len)`,
+`os_fs_read_length(ptr,len) -> i32`, `os_fs_read_byte(ptr,len,position) -> i32`,
+`os_fs_write(pathPtr,pathLen,dataPtr,dataLen)`, `os_fs_append(...)`,
+`os_fs_mkdir(ptr,len)`, `os_fs_mkdir_all(ptr,len)`,
+`os_fs_remove_file(ptr,len)`, `os_fs_remove_dir(ptr,len)`,
+`os_fs_rename(oldPtr,oldLen,newPtr,newLen)`, `os_fs_list_count(ptr,len) -> i32`,
+`os_fs_list_length(ptr,len,index) -> i32`, and
+`os_fs_list_byte(ptr,len,index,position) -> i32`. Byte callbacks return UTF-8
+bytes in `0..255`; hosts may terminate the process on `os_exit` and choose their
+own filesystem permission policy.
 
 ## Value layout
 

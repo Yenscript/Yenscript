@@ -17,6 +17,21 @@ native function _nowSeconds(): int @host "env" "os_now_seconds";
 native function _monotonicMillis(): int @host "env" "os_monotonic_millis";
 native function _sleepMillis(milliseconds: int): void @host "env" "os_sleep_millis";
 native function _exit(code: int): void @host "env" "os_exit";
+native function _fsExists(path: string): int @host "env" "os_fs_exists";
+native function _fsIsFile(path: string): int @host "env" "os_fs_is_file";
+native function _fsIsDirectory(path: string): int @host "env" "os_fs_is_dir";
+native function _fsReadLength(path: string): int @host "env" "os_fs_read_length";
+native function _fsReadByte(path: string, position: int): int @host "env" "os_fs_read_byte";
+native function _fsWrite(path: string, contents: string): void @host "env" "os_fs_write";
+native function _fsAppend(path: string, contents: string): void @host "env" "os_fs_append";
+native function _fsMkdir(path: string): void @host "env" "os_fs_mkdir";
+native function _fsMkdirAll(path: string): void @host "env" "os_fs_mkdir_all";
+native function _fsRemoveFile(path: string): void @host "env" "os_fs_remove_file";
+native function _fsRemoveDirectory(path: string): void @host "env" "os_fs_remove_dir";
+native function _fsRename(oldPath: string, newPath: string): void @host "env" "os_fs_rename";
+native function _fsListCount(path: string): int @host "env" "os_fs_list_count";
+native function _fsListLength(path: string, index: int): int @host "env" "os_fs_list_length";
+native function _fsListByte(path: string, index: int, position: int): int @host "env" "os_fs_list_byte";
 
 record Date { year: int; month: int; day: int; }
 record Time { hour: int; minute: int; second: int; }
@@ -426,4 +441,67 @@ fn hasOption(value: ParsedArgs, name: string): bool {
 
 fn exit(code: int): void {
     _exit(code);
+}
+
+fn exists(path: string): bool {
+    return _fsExists(path) != 0;
+}
+
+fn isFile(path: string): bool {
+    return _fsIsFile(path) != 0;
+}
+
+fn isDirectory(path: string): bool {
+    return _fsIsDirectory(path) != 0;
+}
+
+fn readText(path: string): string {
+    const length: int = _fsReadLength(path);
+    const bytes: table<int> = {};
+    for (var i: int = 0; i < length; i += 1) {
+        bytes:Append(_fsReadByte(path, i));
+    }
+    return strings:fromBytes(bytes);
+}
+
+fn writeText(path: string, contents: string): void {
+    _fsWrite(path, contents);
+}
+
+fn appendText(path: string, contents: string): void {
+    _fsAppend(path, contents);
+}
+
+fn makeDirectory(path: string): void {
+    _fsMkdir(path);
+}
+
+fn makeDirectoryAll(path: string): void {
+    _fsMkdirAll(path);
+}
+
+fn removeFile(path: string): void {
+    _fsRemoveFile(path);
+}
+
+fn removeDirectory(path: string): void {
+    _fsRemoveDirectory(path);
+}
+
+fn rename(oldPath: string, newPath: string): void {
+    _fsRename(oldPath, newPath);
+}
+
+fn listDirectory(path: string): table<string> {
+    const count: int = _fsListCount(path);
+    const entries: table<string> = {};
+    for (var i: int = 0; i < count; i += 1) {
+        const length: int = _fsListLength(path, i);
+        const bytes: table<int> = {};
+        for (var j: int = 0; j < length; j += 1) {
+            bytes:Append(_fsListByte(path, i, j));
+        }
+        entries:Append(strings:fromBytes(bytes));
+    }
+    return entries;
 }

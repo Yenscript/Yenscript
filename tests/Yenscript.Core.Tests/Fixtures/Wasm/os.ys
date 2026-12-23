@@ -75,5 +75,47 @@ fn main() {
         && parsedArguments.positionals:Get(1) == "--literal") {
         console:print("args-parse-ok");
     }
+
+    const fsDirectory: string = ".ys-os-fs-fixture";
+    makeDirectoryAll(fsDirectory);
+    if (exists(fsDirectory) && isDirectory(fsDirectory)) {
+        console:print("fs-dir-ok");
+    }
+    const fsFile: string = fsDirectory + "/hello.txt";
+    writeText(fsFile, "hello");
+    appendText(fsFile, " world");
+    if (isFile(fsFile) && readText(fsFile) == "hello world") {
+        console:print("fs-text-ok");
+    }
+    writeText(fsFile, "replaced");
+    if (readText(fsFile) == "replaced") {
+        console:print("fs-overwrite-ok");
+    }
+    const fsNested: string = fsDirectory + "/nested/deep";
+    makeDirectoryAll(fsNested);
+    writeText(fsNested + "/a.txt", "A");
+    const fsEntries: table<string> = listDirectory(fsDirectory);
+    var hasHello: bool = false;
+    var hasNested: bool = false;
+    for (const entry: string in fsEntries) {
+        if (entry == "hello.txt") { hasHello = true; }
+        if (entry == "nested") { hasNested = true; }
+    }
+    if (fsEntries.Length == 2 && hasHello && hasNested) {
+        console:print("fs-list-ok");
+    }
+    const fsRenamed: string = fsDirectory + "/renamed.txt";
+    rename(fsFile, fsRenamed);
+    if (exists(fsRenamed) && !exists(fsFile)) {
+        console:print("fs-rename-ok");
+    }
+    removeFile(fsRenamed);
+    removeFile(fsNested + "/a.txt");
+    removeDirectory(fsNested);
+    removeDirectory(fsDirectory + "/nested");
+    removeDirectory(fsDirectory);
+    if (!exists(fsDirectory)) {
+        console:print("fs-cleanup-ok");
+    }
     console:print("os-ok");
 }

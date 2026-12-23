@@ -177,6 +177,155 @@ def run(filename):
     def os_monotonic_millis():
         return min(2147483647, (time.monotonic_ns() - os_started) // 1_000_000)
     i32_type = wasmtime.ValType.i32()
+    fs_read_string = read
+    fs_read_cache = {}
+    fs_list_cache = {}
+
+    def fs_fail(operation, error):
+        raise wasmtime.Trap("os.fs." + operation + " failed: " + str(error))
+
+    def fs_path(caller, ptr, length):
+        return fs_read_string(caller, ptr, length)
+
+    def os_fs_exists(caller, ptr, length):
+        return int(os.path.exists(fs_path(caller, ptr, length)))
+
+    def os_fs_is_file(caller, ptr, length):
+        return int(os.path.isfile(fs_path(caller, ptr, length)))
+
+    def os_fs_is_dir(caller, ptr, length):
+        return int(os.path.isdir(fs_path(caller, ptr, length)))
+
+    def os_fs_read_length(caller, ptr, length):
+        path = fs_path(caller, ptr, length)
+        try:
+            with open(path, "rb") as file:
+                data = file.read()
+        except OSError as error:
+            fs_fail("read", error)
+        fs_read_cache[path] = data
+        return len(data)
+
+    def os_fs_read_byte(caller, ptr, length, position):
+        path = fs_path(caller, ptr, length)
+        data = fs_read_cache.get(path)
+        if data is None:
+            os_fs_read_length(caller, ptr, length)
+            data = fs_read_cache.get(path, b"")
+        if position < 0 or position >= len(data):
+            raise wasmtime.Trap("Invalid os.fs.read byte index")
+        return data[position]
+
+    def os_fs_write(caller, ptr, length, content_ptr, content_length):
+        path = fs_path(caller, ptr, length)
+        contents = fs_read_string(caller, content_ptr, content_length).encode("utf-8")
+        try:
+            with open(path, "wb") as file:
+                file.write(contents)
+        except OSError as error:
+            fs_fail("write", error)
+        fs_read_cache.clear()
+        fs_list_cache.clear()
+
+    def os_fs_append(caller, ptr, length, content_ptr, content_length):
+        path = fs_path(caller, ptr, length)
+        contents = fs_read_string(caller, content_ptr, content_length).encode("utf-8")
+        try:
+            with open(path, "ab") as file:
+                file.write(contents)
+        except OSError as error:
+            fs_fail("append", error)
+        fs_read_cache.clear()
+        fs_list_cache.clear()
+
+    def os_fs_mkdir(caller, ptr, length):
+        path = fs_path(caller, ptr, length)
+        try:
+            os.mkdir(path)
+        except OSError as error:
+            fs_fail("makeDirectory", error)
+        fs_list_cache.clear()
+
+    def os_fs_mkdir_all(caller, ptr, length):
+        path = fs_path(caller, ptr, length)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError as error:
+            fs_fail("makeDirectoryAll", error)
+        fs_list_cache.clear()
+
+    def os_fs_remove_file(caller, ptr, length):
+        path = fs_path(caller, ptr, length)
+        try:
+            os.remove(path)
+        except OSError as error:
+            fs_fail("removeFile", error)
+        fs_read_cache.clear()
+        fs_list_cache.clear()
+
+    def os_fs_remove_dir(caller, ptr, length):
+        path = fs_path(caller, ptr, length)
+        try:
+            os.rmdir(path)
+        except OSError as error:
+            fs_fail("removeDirectory", error)
+        fs_read_cache.clear()
+        fs_list_cache.clear()
+
+    def os_fs_rename(caller, old_ptr, old_length, new_ptr, new_length):
+        old_path = fs_read_string(caller, old_ptr, old_length)
+        new_path = fs_read_string(caller, new_ptr, new_length)
+        try:
+            os.rename(old_path, new_path)
+        except OSError as error:
+            fs_fail("rename", error)
+        fs_read_cache.clear()
+        fs_list_cache.clear()
+
+    def fs_list_entries(path):
+        entries = fs_list_cache.get(path)
+        if entries is None:
+            try:
+                names = sorted(os.listdir(path))
+                entries = [name.encode("utf-8") for name in names]
+            except OSError as error:
+                fs_fail("listDirectory", error)
+            fs_list_cache[path] = entries
+        return entries
+
+    def os_fs_list_count(caller, ptr, length):
+        return len(fs_list_entries(fs_read_string(caller, ptr, length)))
+
+    def os_fs_list_length(caller, ptr, length, index):
+        entries = fs_list_entries(fs_read_string(caller, ptr, length))
+        if index < 0 or index >= len(entries):
+            raise wasmtime.Trap("Invalid os.fs.list index")
+        return len(entries[index])
+
+    def os_fs_list_byte(caller, ptr, length, index, position):
+        entries = fs_list_entries(fs_read_string(caller, ptr, length))
+        if index < 0 or index >= len(entries):
+            raise wasmtime.Trap("Invalid os.fs.list index")
+        entry = entries[index]
+        if position < 0 or position >= len(entry):
+            raise wasmtime.Trap("Invalid os.fs.list byte index")
+        return entry[position]
+
+    linker.define_func("env", "os_fs_exists", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_fs_exists, access_caller=True)
+    linker.define_func("env", "os_fs_is_file", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_fs_is_file, access_caller=True)
+    linker.define_func("env", "os_fs_is_dir", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_fs_is_dir, access_caller=True)
+    linker.define_func("env", "os_fs_read_length", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_fs_read_length, access_caller=True)
+    linker.define_func("env", "os_fs_read_byte", wasmtime.FuncType([i32_type, i32_type, i32_type], [i32_type]), os_fs_read_byte, access_caller=True)
+    linker.define_func("env", "os_fs_write", wasmtime.FuncType([i32_type, i32_type, i32_type, i32_type], []), os_fs_write, access_caller=True)
+    linker.define_func("env", "os_fs_append", wasmtime.FuncType([i32_type, i32_type, i32_type, i32_type], []), os_fs_append, access_caller=True)
+    linker.define_func("env", "os_fs_mkdir", wasmtime.FuncType([i32_type, i32_type], []), os_fs_mkdir, access_caller=True)
+    linker.define_func("env", "os_fs_mkdir_all", wasmtime.FuncType([i32_type, i32_type], []), os_fs_mkdir_all, access_caller=True)
+    linker.define_func("env", "os_fs_remove_file", wasmtime.FuncType([i32_type, i32_type], []), os_fs_remove_file, access_caller=True)
+    linker.define_func("env", "os_fs_remove_dir", wasmtime.FuncType([i32_type, i32_type], []), os_fs_remove_dir, access_caller=True)
+    linker.define_func("env", "os_fs_rename", wasmtime.FuncType([i32_type, i32_type, i32_type, i32_type], []), os_fs_rename, access_caller=True)
+    linker.define_func("env", "os_fs_list_count", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_fs_list_count, access_caller=True)
+    linker.define_func("env", "os_fs_list_length", wasmtime.FuncType([i32_type, i32_type, i32_type], [i32_type]), os_fs_list_length, access_caller=True)
+    linker.define_func("env", "os_fs_list_byte", wasmtime.FuncType([i32_type, i32_type, i32_type, i32_type], [i32_type]), os_fs_list_byte, access_caller=True)
     linker.define_func("env", "os_args_count", wasmtime.FuncType([], [i32_type]), lambda: len(os_args))
     linker.define_func("env", "os_arg_length", wasmtime.FuncType([i32_type], [i32_type]), os_arg_length)
     linker.define_func("env", "os_arg_byte", wasmtime.FuncType([i32_type, i32_type], [i32_type]), os_arg_byte)

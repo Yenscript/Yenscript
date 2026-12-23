@@ -40,6 +40,9 @@ line. It is a breaking migration from the previous implementation line.
   and `for-in` iteration. The `null` literal was removed; `option<T>` and
   `result<T,E>` provide explicit absence/error values, and variables require
   initializers.
+- `operating_system` now exposes filesystem helpers for UTF-8 text files,
+  directories, rename, existence checks, and listing over explicit
+  `env.os_fs_*` host callbacks.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

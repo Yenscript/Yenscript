@@ -425,6 +425,30 @@
       ],
       [
         "print",
+        "fs-dir-ok"
+      ],
+      [
+        "print",
+        "fs-text-ok"
+      ],
+      [
+        "print",
+        "fs-overwrite-ok"
+      ],
+      [
+        "print",
+        "fs-list-ok"
+      ],
+      [
+        "print",
+        "fs-rename-ok"
+      ],
+      [
+        "print",
+        "fs-cleanup-ok"
+      ],
+      [
+        "print",
         "os-ok"
       ]
     ],

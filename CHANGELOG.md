@@ -81,6 +81,10 @@ compiler; see [roadmap.md](roadmap.md).
   `result<T,E>` values with `some`/`none`/`ok`/`err` constructors and
   `IsSome`/`IsNone`/`Unwrap`/`IsOk`/`IsErr`/`UnwrapErr` methods. Every local
   variable declaration now requires an initializer (`E219`).
+- Embedded filesystem functions in `operating_system`: text read/write/append,
+  existence/type checks, directory creation and removal, file/directory rename,
+  recursive directory creation, and sorted directory listing. Yenrun, Python,
+  Node/V8, and Rust test hosts implement the new `env.os_fs_*` callbacks.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding
