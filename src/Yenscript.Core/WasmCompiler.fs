@@ -187,7 +187,7 @@ module WasmCompiler =
             | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imports
             | None -> aliases, imports
 
-    let rec private resolveType (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) owner pos typeRef : Ty =
+    let rec private resolveType (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) (owner: string option) pos typeRef : Ty =
         let aliases, imports = typeBindings packages syntax
 
         let tryNative reference name : Ty option =
@@ -224,7 +224,8 @@ module WasmCompiler =
             | Ty.Int
             | Ty.String
             | Ty.Bool
-            | Ty.Enum _ -> ()
+            | Ty.Enum _
+            | Ty.UserEnum _ -> ()
             | _ -> abort "E105" "map key type must be int, string, bool, or enum" pos
 
             if value = Ty.Void then
@@ -238,7 +239,8 @@ module WasmCompiler =
             | Ty.Int
             | Ty.String
             | Ty.Bool
-            | Ty.Enum _ -> ()
+            | Ty.Enum _
+            | Ty.UserEnum _ -> ()
             | _ -> abort "E105" "set element type must be int, string, bool, or enum" pos
 
             Ty.Set t
@@ -264,6 +266,14 @@ module WasmCompiler =
             | "float" -> Ty.Float
             | "string" -> Ty.String
             | _ -> Ty.Void
+        | NamedType [ name ] when
+            owner.IsNone
+            && (syntax.Members
+                |> List.exists (function
+                    | Enum e -> e.Name = name
+                    | _ -> false))
+            ->
+            Ty.UserEnum name
         | NamedType [ name ] when
             syntax.Members
             |> List.exists (function
@@ -410,6 +420,7 @@ module WasmCompiler =
                                     span.Start
                         | Function _ -> Ok(aliases, imported)
                         | Record _ -> Ok(aliases, imported)
+                        | Enum _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
@@ -526,6 +537,7 @@ module WasmCompiler =
             |> List.choose (function
                 | Function f -> Some f.Name
                 | Record r -> Some r.Name
+                | Enum e -> Some e.Name
                 | _ -> None)
             |> Set.ofList
 
@@ -647,6 +659,46 @@ module WasmCompiler =
                   for fieldName, group in r.Fields |> List.groupBy fst do
                       if group.Length > 1 then
                           yield diagnostic "E112" ("Duplicate record field: " + fieldName) r.Span.Start ]
+
+        if errors.IsEmpty then Ok() else Error errors
+
+    let private validateEnums (syntax: CompilationUnit) : Result<unit, Diagnostic list> =
+        let enums =
+            syntax.Members
+            |> List.choose (function
+                | Enum e -> Some e
+                | _ -> None)
+
+        let errors =
+            [ for name, group in enums |> List.groupBy (fun e -> e.Name) do
+                  if group.Length > 1 then
+                      yield diagnostic "E112" ("Duplicate enum: " + name) group.[1].Span.Start
+              for e in enums do
+                  if containsCyrillic e.Name then
+                      yield
+                          diagnostic
+                              "E213"
+                              ("Cyrillic characters are not allowed in enum names: " + e.Name)
+                              e.Span.Start
+
+                  if e.Cases.IsEmpty then
+                      yield diagnostic "E105" ("Enum must have at least one case: " + e.Name) e.Span.Start
+
+                  for caseName, group in e.Cases |> List.groupBy id do
+                      if group.Length > 1 then
+                          yield
+                              diagnostic
+                                  "E112"
+                                  ("Duplicate enum case: " + caseName + " in " + e.Name)
+                                  e.Span.Start
+
+                  for caseName in e.Cases do
+                      if containsCyrillic caseName then
+                          yield
+                              diagnostic
+                                  "E213"
+                                  ("Cyrillic characters are not allowed in enum case names: " + caseName)
+                                  e.Span.Start ]
 
         if errors.IsEmpty then Ok() else Error errors
 
@@ -1491,6 +1543,22 @@ module WasmCompiler =
                     | _ -> abort "E103" "Ambiguous static type" receiver.Span.Start
                 | _ -> None
 
+            let tryUserEnumCase locals (receiver: Expr) caseName =
+                if owner.IsSome then
+                    None
+                else
+                    match receiver.Kind with
+                    | Name enumName when not (Map.containsKey enumName locals) ->
+                        syntax.Members
+                        |> List.tryPick (function
+                            | Enum e when e.Name = enumName -> Some e
+                            | _ -> None)
+                        |> Option.bind (fun e ->
+                            e.Cases
+                            |> List.tryFindIndex ((=) caseName)
+                            |> Option.map (fun index -> Ty.UserEnum enumName, [ i32 index ]))
+                    | _ -> None
+
             let rec canBorrowTableChain locals (expr: Expr) =
                 match expr.Kind with
                 | Name n -> Map.containsKey n locals
@@ -1887,7 +1955,8 @@ module WasmCompiler =
                                         | Ty.Int
                                         | Ty.Bool
                                         | Ty.Float
-                                        | Ty.Enum _ -> Some(f.Ty, [ f ])
+                                        | Ty.Enum _
+                                        | Ty.UserEnum _ -> Some(f.Ty, [ f ])
                                         | _ -> None
                                     | fieldName :: rest ->
                                         let f = recordField current fieldName memberExpr.Span.Start
@@ -2258,6 +2327,8 @@ module WasmCompiler =
                             Ty.Table elementType, [ NewTable(temp, storageType elementType, valueCodes) ]
                 | Member(receiver, name) when (tryConsoleColorMember locals receiver name |> Option.isSome) ->
                     tryConsoleColorMember locals receiver name |> Option.get
+                | Member(receiver, name) when (tryUserEnumCase locals receiver name |> Option.isSome) ->
+                    tryUserEnumCase locals receiver name |> Option.get
                 | Member(receiver, name) when staticType locals receiver |> Option.isSome ->
                     let reference, typ = staticType locals receiver |> Option.get
 
@@ -3867,7 +3938,8 @@ module WasmCompiler =
                 | Ty.Int
                 | Ty.Bool
                 | Ty.String
-                | Ty.Enum _ -> ()
+                | Ty.Enum _
+                | Ty.UserEnum _ -> ()
                 | _ ->
                     abort "E105" ("Unsupported switch discriminant type: " + format discType) discriminant.Span.Start
 
@@ -3921,6 +3993,7 @@ module WasmCompiler =
 
                                     match discType, k with
                                     | Ty.Enum _, (:? int as index) -> covered <- index :: covered
+                                    | Ty.UserEnum _, (:? int as index) -> covered <- index :: covered
                                     | _ -> ()
                                 | None -> ()
 
@@ -3951,6 +4024,13 @@ module WasmCompiler =
                             | Some enumCases -> enumCases.Length = (List.distinct covered).Length
                             | None -> false
                         | None -> false
+                    | Ty.UserEnum enumName ->
+                        syntax.Members
+                        |> List.tryPick (function
+                            | Enum e when e.Name = enumName -> Some e
+                            | _ -> None)
+                        |> Option.map (fun e -> e.Cases.Length = (List.distinct covered).Length)
+                        |> Option.defaultValue false
                     | _ -> false
 
                 if not hasDefault && not exhaustive then
@@ -4020,7 +4100,8 @@ module WasmCompiler =
                                             | Ty.Int
                                             | Ty.Bool
                                             | Ty.Float
-                                            | Ty.Enum _ -> Some(f.Ty, [ f ])
+                                            | Ty.Enum _
+                                            | Ty.UserEnum _ -> Some(f.Ty, [ f ])
                                             | _ -> None)
                                     | fieldName :: rest ->
                                         recordFields current target.Span.Start
@@ -5216,6 +5297,7 @@ module WasmCompiler =
                 || typeRef f.ReturnType
                 || List.exists checkStatement f.Body
             | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
+            | Enum _ -> false
             | Statement s -> checkStatement s
             | UsingPackage(reference, _, _)
             | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
@@ -5388,6 +5470,7 @@ module WasmCompiler =
             report "resolve"
 
             validateRecords syntax
+            |> Result.bind (fun () -> validateEnums syntax)
             |> Result.bind (fun () -> findEntry syntax)
             |> Result.bind (fun (functions, main) ->
                 match resolveBindings packages effectiveSyntax, resolveGlobalConstants packages effectiveSyntax with

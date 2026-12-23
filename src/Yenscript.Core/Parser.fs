@@ -34,6 +34,7 @@ module Parser =
               "break"
               "continue"
               "switch"
+              "enum"
               "class"
               "interface" ]
 
@@ -615,6 +616,21 @@ module Parser =
                       Fields = fields
                       Span = span start finish })
 
+    let internal enumDeclaration =
+        pipe3
+            getPosition
+            (keyword "enum"
+             >>. pipe2
+                 name
+                 (between (symbol "{") (symbol "}") (sepEndBy1 name ((symbol ";") <|> (symbol ","))))
+                 (fun n cases -> n, cases))
+            getPosition
+            (fun start (n, cases) finish ->
+                Enum
+                    { Name = n
+                      Cases = cases
+                      Span = span start finish })
+
     let private compilationUnit =
         whitespace >>. opt ownershipDirective
         .>>. many (
@@ -623,6 +639,7 @@ module Parser =
             <|> importAll
             <|> importNames
             <|> recordDeclaration
+            <|> enumDeclaration
             <|> functionDeclaration
             <|> (statement |>> Statement)
         )

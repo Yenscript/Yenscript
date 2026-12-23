@@ -89,6 +89,9 @@ compiler; see [roadmap.md](roadmap.md).
   helpers: `.env`, INI, TOML, and YAML/`.yml` parsing into flat `ConfigValue`
   handles with typed scalar accessors and nested lookup. XML is intentionally
   not included.
+- Added user-defined enum declarations (`enum Mode { Idle; Running; Paused; }`)
+  for main sources and modules, with nominal i32 values, static case access,
+  equality, map/set key support, and exhaustive `switch` handling.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

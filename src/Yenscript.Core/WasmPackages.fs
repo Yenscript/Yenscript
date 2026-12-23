@@ -329,6 +329,12 @@ module WasmPackages =
                 | TopLevel.Record r -> Some r
                 | _ -> None)
 
+        let enums =
+            syntax.Members
+            |> List.choose (function
+                | TopLevel.Enum e -> Some e
+                | _ -> None)
+
         let diagnostics = ResizeArray<Diagnostic>()
 
         let addDiagnostic code message position =
@@ -349,6 +355,10 @@ module WasmPackages =
             if group.Length > 1 then
                 addDiagnostic "E112" ("Duplicate module record: " + name) group.[1].Span.Start
 
+        for name, group in enums |> List.groupBy (fun e -> e.Name) do
+            if group.Length > 1 then
+                addDiagnostic "E112" ("Duplicate module enum: " + name) group.[1].Span.Start
+
         for memberSyntax in syntax.Members do
             match memberSyntax with
             | TopLevel.OwnershipDirective _
@@ -357,7 +367,8 @@ module WasmPackages =
             | TopLevel.ImportAll _
             | TopLevel.ImportNames _
             | TopLevel.Function _
-            | TopLevel.Record _ -> ()
+            | TopLevel.Record _
+            | TopLevel.Enum _ -> ()
             | TopLevel.Statement { Kind = StatementKind.Constant _ } -> ()
             | TopLevel.Statement s ->
                 addDiagnostic "E200" "Module files may only contain declarations and constants" s.Span.Start
@@ -389,7 +400,7 @@ module WasmPackages =
                   UserFunctions = functions
                   Objects = Map.empty
                   Types = Map.empty
-                  Enums = Map.empty
+                  Enums = enums |> List.map (fun e -> e.Name, e.Cases) |> Map.ofList
                   Records = records |> List.map (fun r -> r.Name, r) |> Map.ofList
                   Module =
                     Some

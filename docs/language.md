@@ -145,7 +145,7 @@ documentation.
   digits, or `_`. Cyrillic characters are not allowed in variable or parameter names (`E213`).
 - Reserved words cannot be used as names: `using`, `package`, `as`, `from`, `import`,
   `var`, `fn`, `export`, `return`, `true`, `false`, `null`, `if`, `else`, `while`, `for`,
-  `break`, `continue`, `class`, and `interface`.
+  `break`, `continue`, `enum`, `class`, and `interface`.
   `null` is reserved but is no longer a literal; absence and failure use `option`/`result`.
 - `//` starts a line comment. `/* ... */` is a block comment.
 - Statements end with `;`. Blocks and function bodies use `{ ... }` and need no trailing
@@ -178,6 +178,7 @@ negation.
 | `table<T>` | mutable reference to a table descriptor | created by a table literal/expression |
 | native package type | opaque i32 handle | returned by the package; no null state |
 | package enum | distinct nominal i32 type; ordinals follow declaration order | first case as a zero default in aggregate storage |
+| user enum | distinct nominal i32 type; declaration case order defines ordinals | first case as a zero default in aggregate storage |
 | `map<K,V>` | mutable keyed container reference | `map:new()` or a copy |
 | `set<K>` | mutable keyed container reference | `set:new()` or a copy |
 | `option<T>` | tagged built-in option value | `some(value)` or `none()` |
@@ -388,8 +389,9 @@ var label: string = switch (x) {
 };
 ```
 
-- The discriminant is a parenthesized expression of type `int`, `bool`, `string`, or a
-  package enum; other types are rejected (E105). It is evaluated exactly once.
+- The discriminant is a parenthesized expression of type `int`, `bool`, `string`, or an
+  enum (package or user-defined); other types are rejected (E105). It is evaluated
+  exactly once.
 - Case values are constants: int literals (including negatives), `true`/`false`, string
   literals, and enum cases (`Color.Red`). Several values per arm are comma-separated.
   Non-constant cases are rejected (E216); case types must match the discriminant (E105);
@@ -514,7 +516,7 @@ seen:Add("player");
 const present: bool = seen:Contains("player");
 ```
 
-- Keys must be `int`, `string`, `bool`, or a package enum. Other key types are
+- Keys must be `int`, `string`, `bool`, or an enum (package or user-defined). Other key types are
   rejected (`E105`); `float` and user records are not hashable keys yet.
 - Map values may be any non-void type, including `float`, strings, records, tables,
   native handles, and nested maps/sets. There is no null value; use `option<V>` when
@@ -577,6 +579,32 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.
+
+## Enums
+
+User source files can declare enums with either semicolons or commas between cases:
+
+```yenscript
+enum Mode { Idle; Running; Paused; }
+
+fn describe(mode: Mode): string {
+    return switch (mode) {
+        Mode.Idle => "idle",
+        Mode.Running => "running",
+        Mode.Paused => "paused"
+    };
+}
+```
+
+Enum values are distinct nominal i32 values; the declaration order defines their
+ordinals. Cases are accessed as `Mode.Running` (and through a module alias when the
+enum comes from an imported module). Enums can be compared with `==`/`!=`, stored in
+tables/maps (as values), used as map/set keys, passed to functions, and returned.
+`switch` checks user enums exactly like package enums: all cases may be listed to
+make an exhaustive switch without `else`, duplicate cases are rejected, and case
+types must match. Arithmetic and ordering comparisons are not supported on enum
+values. Enums can also be declared in `.ys` modules; importing the module makes its
+named enum types available through the module alias.
 
 ## Records
 
@@ -756,7 +784,7 @@ The expression forms are:
 - `receiver:method(args)` on a native handle or table;
 - `receiver.Property` for a string/table length or a native handle property;
 - `Type.Static`, `alias.Type.Static`, `Enum.Case`, and `alias.Enum.Case` for package
-  types and enums.
+  types/enums and user enums.
 
 Native declarations describe host imports; they are not dynamically loaded code. The
 host must link the declared imports and validate opaque handles. See

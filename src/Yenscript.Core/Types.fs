@@ -16,6 +16,7 @@ type Ty =
     | Result of ok: Ty * error: Ty
     | Native of package: string * name: string
     | Enum of package: string * name: string
+    | UserEnum of name: string
     /// User-declared record (struct); a reference to a flat field payload.
     | Record of name: string
     /// Element type of an empty table literal. Never valid in a declaration.
@@ -39,6 +40,7 @@ module Ty =
         | Ty.Result(ok, error) -> "result<" + format ok + ", " + format error + ">"
         | Ty.Native(package, name) -> "native:" + package + "." + name
         | Ty.Enum(package, name) -> "enum:" + package + "." + name
+        | Ty.UserEnum name -> "enum:" + name
         | Ty.Record name -> "record:" + name
         | Ty.Unknown -> "?"
         | Ty.Null -> "null"

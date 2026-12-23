@@ -94,10 +94,16 @@ type TopLevel =
     | Function of FunctionDeclaration
     | Statement of Statement
     | Record of RecordDeclaration
+    | Enum of EnumDeclaration
 
 and RecordDeclaration =
     { Name: string
       Fields: (string * TypeRef) list
+      Span: SourceSpan }
+
+and EnumDeclaration =
+    { Name: string
+      Cases: string list
       Span: SourceSpan }
 
 type CompilationUnit = { Members: TopLevel list }

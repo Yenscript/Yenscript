@@ -799,6 +799,30 @@
       [
         "print",
         "100"
+      ],
+      [
+        "print",
+        "running"
+      ],
+      [
+        "print",
+        "enum-eq-ok"
+      ],
+      [
+        "print",
+        "enum-running"
+      ],
+      [
+        "print",
+        "idle"
+      ],
+      [
+        "print",
+        "running"
+      ],
+      [
+        "print",
+        "paused"
       ]
     ],
     "const-fold": [

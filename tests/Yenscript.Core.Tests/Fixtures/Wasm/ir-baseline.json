@@ -28,7 +28,7 @@
     { "name": "fix-random-trap", "watSha256": "dbc5b488e5a320aead7bf32c65afbe88aac7a620cea23787f20a44269844c806", "wasmSha256": "9b594a63679e036a94cd20eb2ffde8863e71377836207e8d1250989eefa7d224", "sourceMarkers": 1 },
     { "name": "interpolation", "watSha256": "a9b0ba19434139b8f4cfc96e174c5a61e0286764d30b97f84f3a653fee87c028", "wasmSha256": "d4d2df43404a20c9907d02342b2abeccea5ecdc1437fdde9196ee41c16a27f77", "sourceMarkers": 10 },
     { "name": "if-expression", "watSha256": "fff152f2e494dc88d7a11bf0788514af44c566a0ece66796e0fa67b0f1bc31bd", "wasmSha256": "75ee0a2522fa0de8e6725a721242422f10dd5bef482a6f91a3269b6ce0da3aa8", "sourceMarkers": 12 },
-    { "name": "switch", "watSha256": "2307a543010b77d7165d4ce40dd5fc86f47cfd0cf63e18da49060a264e9eb628", "wasmSha256": "0c5e92834851d3461435226df4fca4973f410f094a8f711fd6063b3262453d09", "sourceMarkers": 22 },
+    { "name": "switch", "watSha256": "11a070bd48103cc798b9cf34b7b660dd0a56b24f85417104674279ab5bda47e9", "wasmSha256": "fb5f75c56b4b7fe33af1bd1624085c8d78f4d99012187edea7fea38fbeeb731d", "sourceMarkers": 39 },
     { "name": "const-fold", "watSha256": "0bfa2dd513db07e4caf1e34931b6cf8805d996e58b36c14dae2cf913e676242c", "wasmSha256": "225b917546cf78f5a2f7125c000e1411793975538e0a27d2f93426e028c90312", "sourceMarkers": 31 },
     { "name": "const-trap", "watSha256": "e02cd442df341207c3330c54a47f08f501e6002eb1a7aa0e7e19dcf9f5f68bc7", "wasmSha256": "bc3021cd9d29e03cb9e446f0e513b27323cfb80f66fbd1a30c3998f922d0f45c", "sourceMarkers": 3 },
     { "name": "records", "watSha256": "ce8d24fff6f74fc25976206bade196730d4ae450d7eac101fc08bc03a3186907", "wasmSha256": "2fed0660ed26ad2394c0d81510f512673f052f750f1fbcb670d2f28861d040a8", "sourceMarkers": 41 },

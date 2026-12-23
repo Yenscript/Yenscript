@@ -1,6 +1,16 @@
 using package system;
 from system import *;
 
+enum Mode { Idle; Running; Paused; }
+
+fn describeMode(mode: Mode): string {
+    return switch (mode) {
+        Mode.Idle => "idle",
+        Mode.Running => "running",
+        Mode.Paused => "paused"
+    };
+}
+
 fn classify(n: int): string {
     return switch (n) {
         1 => "one",
@@ -39,4 +49,14 @@ fn main() {
         else => 0
     };
     console:print(convert:intToString(nested));
+    const mode: Mode = Mode.Running;
+    console:print(describeMode(mode));
+    if (mode == Mode.Running) { console:print("enum-eq-ok"); }
+    switch (mode) {
+        Mode.Idle => { console:print("enum-idle"); }
+        Mode.Running => { console:print("enum-running"); }
+        Mode.Paused => { console:print("enum-paused"); }
+    }
+    const modes: table<Mode> = {Mode.Idle, Mode.Running, Mode.Paused};
+    for (const item: Mode in modes) { console:print(describeMode(item)); }
 }
