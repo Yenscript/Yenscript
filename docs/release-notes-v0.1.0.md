@@ -24,6 +24,9 @@ line. It is a breaking migration from the previous implementation line.
   unqualified or through the alias.
 - Function-body diagnostics recover at statement granularity and report multiple
   errors from the same function body.
+- The embedded `math` package now includes `Vec4`, `Mat4`, and `Quat` geometry
+  types with interpolation/angle utilities, vector extras, 4×4 matrix helpers,
+  and quaternion rotation/slerp operations.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

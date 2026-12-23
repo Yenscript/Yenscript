@@ -55,6 +55,12 @@ compiler; see [roadmap.md](roadmap.md).
   collected diagnostics together instead of stopping at the first body error.
 - CI has both Linux and Windows default-host jobs pinned to the same Yenrun
   revision and host/ABI expectations are documented.
+- Expanded the embedded `math` package with `Vec4`, `Mat4`, and `Quat` records;
+  scalar utilities (`lerp`, `inverseLerp`, `remap`, `smoothstep`, angle
+  conversions, `moveTowards`, `approxEqual`); Vec2/Vec3 reflection, projection,
+  component-wise and length-clamp helpers; Vec4 arithmetic; 4×4 matrix
+  construction, transforms, projection/orthographic helpers; and quaternion
+  construction, composition, rotation, slerp, and matrix conversion.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

@@ -259,10 +259,13 @@ instead of trapping; see [Language](language.md) for NaN comparison rules.
 
 ### Geometry
 
-`math` also declares the records `Vec2 { x: float; y: float; }` and
-`Vec3 { x: float; y: float; z: float; }`. Import them with
-`from math import Vec2, Vec3;` (or `*`) to use them directly or as
-`math.Vec2`/`math.Vec3`.
+`math` also declares `Vec2 { x: float; y: float; }`,
+`Vec3 { x: float; y: float; z: float; }`,
+`Vec4 { x: float; y: float; z: float; w: float; }`,
+`Mat4 { r0: Vec4; r1: Vec4; r2: Vec4; r3: Vec4; }`, and
+`Quat { x: float; y: float; z: float; w: float; }`. Import the names you need
+with `from math import ...;` (or `from math import *;`) to use them directly or
+as `math.Vec3`, `math.Mat4`, etc.
 
 | Function | Signature | Behavior |
 | --- | --- | --- |
@@ -280,6 +283,46 @@ instead of trapping; see [Language](language.md) for NaN comparison rules.
 | `vec3Normalize(a)` | `(Vec3): Vec3` | Unit vector; a zero vector stays zero |
 | `vec3Distance(a, b)` | `(Vec3, Vec3): float` | Euclidean distance |
 | `vec3Lerp(a, b, t)` | `(Vec3, Vec3, float): Vec3` | Linear interpolation |
+| `vec2Perp(a)` | `(Vec2): Vec2` | Perpendicular `(-a.y, a.x)` |
+| `vec2Reflect(incident, normal)` | `(Vec2, Vec2): Vec2` | Reflection about a normal (unit normal expected) |
+| `vec2ClampLength(v, maxLength)` | `(Vec2, float): Vec2` | Limit length; non-positive limit returns zero |
+| `vec3Reflect(incident, normal)` | `(Vec3, Vec3): Vec3` | Reflection about a normal (unit normal expected) |
+| `vec3Project(a, onto)` | `(Vec3, Vec3): Vec3` | Projection onto an axis; near-zero denominator returns zero |
+| `vec3Min(a, b)`, `vec3Max(a, b)` | `(Vec3, Vec3): Vec3` | Component-wise minimum/maximum |
+| `vec3ClampLength(v, maxLength)` | `(Vec3, float): Vec3` | Limit length; non-positive limit returns zero |
+
+Scalar utilities in the same package are:
+
+- `lerp(a, b, t)`, `inverseLerp(a, b, value)`, `remap(inMin, inMax, outMin, outMax, value)`;
+- `smoothstep(edge0, edge1, x)`, `degToRad(degrees)`, `radToDeg(radians)`;
+- `moveTowards(current, target, maxDelta)`, `approxEqual(a, b, epsilon)`.
+
+`inverseLerp`/`remap` return a safe boundary value for a near-zero input span;
+`smoothstep` returns zero for a near-zero edge span. `moveTowards` with a
+non-positive `maxDelta` returns `current`; `approxEqual` compares
+`fabs(a - b) <= epsilon`.
+
+### Vec4, Mat4 and Quat
+
+`Vec4` provides `vec4(x, y, z, w)`, `vec4FromVec3(v, w)`, `vec4ToVec3(v)`,
+`vec4PerspectiveDivide(v)` (returns zero for `fabs(w) < 0.0000001`), `vec4Add`,
+`vec4Sub`, `vec4Scale`, `vec4Dot`, `vec4LengthSquared`, `vec4Length`,
+`vec4Normalize`, and `vec4Lerp`.
+
+`Mat4` is a row-major 4×4 matrix with rows `r0..r3` and column-vector
+multiplication (`m * v`). It provides `mat4Identity`, `mat4Zero`, `mat4Transpose`,
+`mat4Mul`, `mat4TransformVec4`, `mat4TransformPoint` (w = 1, no perspective
+divide), `mat4TransformDir` (w = 0), `mat4Translate`, `mat4Scale`,
+`mat4ScaleUniform`, `mat4RotateX/Y/Z`, `mat4LookAt`, `mat4Perspective`, and
+`mat4Ortho`. Look-at and projection matrices follow the right-handed OpenGL-style
+conventions; `mat4TransformPoint` preserves the transformed xyz without dividing
+by w.
+
+`Quat` provides `quatIdentity` (0, 0, 0, 1), `quatFromAxisAngle(axis, angle)`
+(normalizes the axis; zero axis returns identity), `quatMul` (Hamilton product),
+`quatNormalize`, `quatRotateVec3`, `quatSlerp` (shortest-arc spherical
+interpolation, with normalized inputs), and `mat4FromQuat`. `quatRotateVec3` and
+`mat4FromQuat` normalize their quaternion input.
 
 ### Random functions
 

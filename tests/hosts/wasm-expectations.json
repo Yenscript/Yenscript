@@ -310,6 +310,30 @@
       [
         "print",
         "qualified-ok"
+      ],
+      [
+        "print",
+        "scalar-extra-ok"
+      ],
+      [
+        "print",
+        "vec2-extra-ok"
+      ],
+      [
+        "print",
+        "vec3-extra-ok"
+      ],
+      [
+        "print",
+        "vec4-ok"
+      ],
+      [
+        "print",
+        "mat4-ok"
+      ],
+      [
+        "print",
+        "quat-ok"
       ]
     ],
     "os": [

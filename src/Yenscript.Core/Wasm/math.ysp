@@ -3,6 +3,9 @@ version "0.1.0";
 
 record Vec2 { x: float; y: float; }
 record Vec3 { x: float; y: float; z: float; }
+record Vec4 { x: float; y: float; z: float; w: float; }
+record Mat4 { r0: Vec4; r1: Vec4; r2: Vec4; r3: Vec4; }
+record Quat { x: float; y: float; z: float; w: float; }
 
 // __yenscript bindings are implemented by the compiler's portable WASM runtime.
 native function abs(value: int): int @host "__yenscript" "abs";
@@ -531,5 +534,429 @@ fn vec3Lerp(a: Vec3, b: Vec3, t: float): Vec3 {
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
         z: a.z + (b.z - a.z) * t
+    };
+}
+
+fn lerp(a: float, b: float, t: float): float {
+    return a + (b - a) * t;
+}
+
+fn inverseLerp(a: float, b: float, value: float): float {
+    const span: float = b - a;
+    if (fabs(span) < 0.0000001) {
+        return 0.0;
+    }
+    return (value - a) / span;
+}
+
+fn remap(inMin: float, inMax: float, outMin: float, outMax: float, value: float): float {
+    const span: float = inMax - inMin;
+    if (fabs(span) < 0.0000001) {
+        return outMin;
+    }
+    return outMin + (value - inMin) * (outMax - outMin) / span;
+}
+
+fn smoothstep(edge0: float, edge1: float, x: float): float {
+    const span: float = edge1 - edge0;
+    if (fabs(span) < 0.0000001) {
+        return 0.0;
+    }
+    const t: float = fclamp((x - edge0) / span, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn degToRad(degrees: float): float {
+    return degrees * 0.017453292519943295;
+}
+
+fn radToDeg(radians: float): float {
+    return radians * 57.29577951308232;
+}
+
+fn moveTowards(current: float, target: float, maxDelta: float): float {
+    if (maxDelta <= 0.0) {
+        return current;
+    }
+    const delta: float = target - current;
+    if (fabs(delta) <= maxDelta) {
+        return target;
+    }
+    if (delta > 0.0) {
+        return current + maxDelta;
+    }
+    return current - maxDelta;
+}
+
+fn approxEqual(a: float, b: float, epsilon: float): bool {
+    return fabs(a - b) <= epsilon;
+}
+
+fn vec2Perp(a: Vec2): Vec2 {
+    return Vec2 { x: -a.y, y: a.x };
+}
+
+fn vec2Reflect(incident: Vec2, normal: Vec2): Vec2 {
+    const scale: float = 2.0 * vec2Dot(incident, normal);
+    return Vec2 { x: incident.x - scale * normal.x, y: incident.y - scale * normal.y };
+}
+
+fn vec2ClampLength(v: Vec2, maxLength: float): Vec2 {
+    const lengthSquared: float = vec2LengthSquared(v);
+    if (maxLength <= 0.0) {
+        return Vec2 { x: 0.0, y: 0.0 };
+    }
+    if (lengthSquared <= maxLength * maxLength) {
+        return v;
+    }
+    const factor: float = maxLength / sqrt(lengthSquared);
+    return Vec2 { x: v.x * factor, y: v.y * factor };
+}
+
+fn vec3Reflect(incident: Vec3, normal: Vec3): Vec3 {
+    const scale: float = 2.0 * vec3Dot(incident, normal);
+    return Vec3 {
+        x: incident.x - scale * normal.x,
+        y: incident.y - scale * normal.y,
+        z: incident.z - scale * normal.z
+    };
+}
+
+fn vec3Project(a: Vec3, onto: Vec3): Vec3 {
+    const denominator: float = vec3Dot(onto, onto);
+    if (fabs(denominator) < 0.0000001) {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    }
+    return vec3Scale(onto, vec3Dot(a, onto) / denominator);
+}
+
+fn vec3Min(a: Vec3, b: Vec3): Vec3 {
+    return Vec3 { x: fmin(a.x, b.x), y: fmin(a.y, b.y), z: fmin(a.z, b.z) };
+}
+
+fn vec3Max(a: Vec3, b: Vec3): Vec3 {
+    return Vec3 { x: fmax(a.x, b.x), y: fmax(a.y, b.y), z: fmax(a.z, b.z) };
+}
+
+fn vec3ClampLength(v: Vec3, maxLength: float): Vec3 {
+    const lengthSquared: float = vec3LengthSquared(v);
+    if (maxLength <= 0.0) {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    }
+    if (lengthSquared <= maxLength * maxLength) {
+        return v;
+    }
+    const factor: float = maxLength / sqrt(lengthSquared);
+    return vec3Scale(v, factor);
+}
+
+fn vec4(x: float, y: float, z: float, w: float): Vec4 {
+    return Vec4 { x: x, y: y, z: z, w: w };
+}
+
+fn vec4FromVec3(v: Vec3, w: float): Vec4 {
+    return Vec4 { x: v.x, y: v.y, z: v.z, w: w };
+}
+
+fn vec4ToVec3(v: Vec4): Vec3 {
+    return Vec3 { x: v.x, y: v.y, z: v.z };
+}
+
+fn vec4PerspectiveDivide(v: Vec4): Vec3 {
+    if (fabs(v.w) < 0.0000001) {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    }
+    return Vec3 { x: v.x / v.w, y: v.y / v.w, z: v.z / v.w };
+}
+
+fn vec4Add(a: Vec4, b: Vec4): Vec4 {
+    return Vec4 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, w: a.w + b.w };
+}
+
+fn vec4Sub(a: Vec4, b: Vec4): Vec4 {
+    return Vec4 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z, w: a.w - b.w };
+}
+
+fn vec4Scale(a: Vec4, factor: float): Vec4 {
+    return Vec4 { x: a.x * factor, y: a.y * factor, z: a.z * factor, w: a.w * factor };
+}
+
+fn vec4Dot(a: Vec4, b: Vec4): float {
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+}
+
+fn vec4LengthSquared(a: Vec4): float {
+    return a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w;
+}
+
+fn vec4Length(a: Vec4): float {
+    return sqrt(vec4LengthSquared(a));
+}
+
+fn vec4Normalize(a: Vec4): Vec4 {
+    const length: float = vec4Length(a);
+    if (length == 0.0) {
+        return Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+    }
+    return Vec4 { x: a.x / length, y: a.y / length, z: a.z / length, w: a.w / length };
+}
+
+fn vec4Lerp(a: Vec4, b: Vec4, t: float): Vec4 {
+    return Vec4 {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+        w: a.w + (b.w - a.w) * t
+    };
+}
+
+fn mat4Identity(): Mat4 {
+    return Mat4 {
+        r0: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+        r1: Vec4 { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
+        r2: Vec4 { x: 0.0, y: 0.0, z: 1.0, w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4Zero(): Mat4 {
+    const zero: Vec4 = Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+    return Mat4 { r0: zero, r1: zero, r2: zero, r3: zero };
+}
+
+fn mat4Transpose(m: Mat4): Mat4 {
+    return Mat4 {
+        r0: Vec4 { x: m.r0.x, y: m.r1.x, z: m.r2.x, w: m.r3.x },
+        r1: Vec4 { x: m.r0.y, y: m.r1.y, z: m.r2.y, w: m.r3.y },
+        r2: Vec4 { x: m.r0.z, y: m.r1.z, z: m.r2.z, w: m.r3.z },
+        r3: Vec4 { x: m.r0.w, y: m.r1.w, z: m.r2.w, w: m.r3.w }
+    };
+}
+
+fn mat4Mul(a: Mat4, b: Mat4): Mat4 {
+    return Mat4 {
+        r0: Vec4 {
+            x: a.r0.x * b.r0.x + a.r0.y * b.r1.x + a.r0.z * b.r2.x + a.r0.w * b.r3.x,
+            y: a.r0.x * b.r0.y + a.r0.y * b.r1.y + a.r0.z * b.r2.y + a.r0.w * b.r3.y,
+            z: a.r0.x * b.r0.z + a.r0.y * b.r1.z + a.r0.z * b.r2.z + a.r0.w * b.r3.z,
+            w: a.r0.x * b.r0.w + a.r0.y * b.r1.w + a.r0.z * b.r2.w + a.r0.w * b.r3.w
+        },
+        r1: Vec4 {
+            x: a.r1.x * b.r0.x + a.r1.y * b.r1.x + a.r1.z * b.r2.x + a.r1.w * b.r3.x,
+            y: a.r1.x * b.r0.y + a.r1.y * b.r1.y + a.r1.z * b.r2.y + a.r1.w * b.r3.y,
+            z: a.r1.x * b.r0.z + a.r1.y * b.r1.z + a.r1.z * b.r2.z + a.r1.w * b.r3.z,
+            w: a.r1.x * b.r0.w + a.r1.y * b.r1.w + a.r1.z * b.r2.w + a.r1.w * b.r3.w
+        },
+        r2: Vec4 {
+            x: a.r2.x * b.r0.x + a.r2.y * b.r1.x + a.r2.z * b.r2.x + a.r2.w * b.r3.x,
+            y: a.r2.x * b.r0.y + a.r2.y * b.r1.y + a.r2.z * b.r2.y + a.r2.w * b.r3.y,
+            z: a.r2.x * b.r0.z + a.r2.y * b.r1.z + a.r2.z * b.r2.z + a.r2.w * b.r3.z,
+            w: a.r2.x * b.r0.w + a.r2.y * b.r1.w + a.r2.z * b.r2.w + a.r2.w * b.r3.w
+        },
+        r3: Vec4 {
+            x: a.r3.x * b.r0.x + a.r3.y * b.r1.x + a.r3.z * b.r2.x + a.r3.w * b.r3.x,
+            y: a.r3.x * b.r0.y + a.r3.y * b.r1.y + a.r3.z * b.r2.y + a.r3.w * b.r3.y,
+            z: a.r3.x * b.r0.z + a.r3.y * b.r1.z + a.r3.z * b.r2.z + a.r3.w * b.r3.z,
+            w: a.r3.x * b.r0.w + a.r3.y * b.r1.w + a.r3.z * b.r2.w + a.r3.w * b.r3.w
+        }
+    };
+}
+
+fn mat4TransformVec4(m: Mat4, v: Vec4): Vec4 {
+    return Vec4 {
+        x: m.r0.x * v.x + m.r0.y * v.y + m.r0.z * v.z + m.r0.w * v.w,
+        y: m.r1.x * v.x + m.r1.y * v.y + m.r1.z * v.z + m.r1.w * v.w,
+        z: m.r2.x * v.x + m.r2.y * v.y + m.r2.z * v.z + m.r2.w * v.w,
+        w: m.r3.x * v.x + m.r3.y * v.y + m.r3.z * v.z + m.r3.w * v.w
+    };
+}
+
+fn mat4TransformPoint(m: Mat4, p: Vec3): Vec3 {
+    const result: Vec4 = mat4TransformVec4(m, Vec4 { x: p.x, y: p.y, z: p.z, w: 1.0 });
+    return Vec3 { x: result.x, y: result.y, z: result.z };
+}
+
+fn mat4TransformDir(m: Mat4, d: Vec3): Vec3 {
+    const result: Vec4 = mat4TransformVec4(m, Vec4 { x: d.x, y: d.y, z: d.z, w: 0.0 });
+    return Vec3 { x: result.x, y: result.y, z: result.z };
+}
+
+fn mat4Translate(offset: Vec3): Mat4 {
+    return Mat4 {
+        r0: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: offset.x },
+        r1: Vec4 { x: 0.0, y: 1.0, z: 0.0, w: offset.y },
+        r2: Vec4 { x: 0.0, y: 0.0, z: 1.0, w: offset.z },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4Scale(scale: Vec3): Mat4 {
+    return Mat4 {
+        r0: Vec4 { x: scale.x, y: 0.0, z: 0.0, w: 0.0 },
+        r1: Vec4 { x: 0.0, y: scale.y, z: 0.0, w: 0.0 },
+        r2: Vec4 { x: 0.0, y: 0.0, z: scale.z, w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4ScaleUniform(s: float): Mat4 {
+    return mat4Scale(Vec3 { x: s, y: s, z: s });
+}
+
+fn mat4RotateX(angle: float): Mat4 {
+    const c: float = cos(angle);
+    const s: float = sin(angle);
+    return Mat4 {
+        r0: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+        r1: Vec4 { x: 0.0, y: c, z: -s, w: 0.0 },
+        r2: Vec4 { x: 0.0, y: s, z: c, w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4RotateY(angle: float): Mat4 {
+    const c: float = cos(angle);
+    const s: float = sin(angle);
+    return Mat4 {
+        r0: Vec4 { x: c, y: 0.0, z: s, w: 0.0 },
+        r1: Vec4 { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
+        r2: Vec4 { x: -s, y: 0.0, z: c, w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4RotateZ(angle: float): Mat4 {
+    const c: float = cos(angle);
+    const s: float = sin(angle);
+    return Mat4 {
+        r0: Vec4 { x: c, y: -s, z: 0.0, w: 0.0 },
+        r1: Vec4 { x: s, y: c, z: 0.0, w: 0.0 },
+        r2: Vec4 { x: 0.0, y: 0.0, z: 1.0, w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4LookAt(eye: Vec3, target: Vec3, up: Vec3): Mat4 {
+    const f: Vec3 = vec3Normalize(vec3Sub(target, eye));
+    const s: Vec3 = vec3Normalize(vec3Cross(f, up));
+    const u: Vec3 = vec3Cross(s, f);
+    return Mat4 {
+        r0: Vec4 { x: s.x, y: s.y, z: s.z, w: -vec3Dot(s, eye) },
+        r1: Vec4 { x: u.x, y: u.y, z: u.z, w: -vec3Dot(u, eye) },
+        r2: Vec4 { x: -f.x, y: -f.y, z: -f.z, w: vec3Dot(f, eye) },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn mat4Perspective(fovY: float, aspect: float, near: float, far: float): Mat4 {
+    const t: float = 1.0 / tan(fovY * 0.5);
+    return Mat4 {
+        r0: Vec4 { x: t / aspect, y: 0.0, z: 0.0, w: 0.0 },
+        r1: Vec4 { x: 0.0, y: t, z: 0.0, w: 0.0 },
+        r2: Vec4 { x: 0.0, y: 0.0, z: (far + near) / (near - far), w: (2.0 * far * near) / (near - far) },
+        r3: Vec4 { x: 0.0, y: 0.0, z: -1.0, w: 0.0 }
+    };
+}
+
+fn mat4Ortho(left: float, right: float, bottom: float, top: float, near: float, far: float): Mat4 {
+    return Mat4 {
+        r0: Vec4 { x: 2.0 / (right - left), y: 0.0, z: 0.0, w: -(right + left) / (right - left) },
+        r1: Vec4 { x: 0.0, y: 2.0 / (top - bottom), z: 0.0, w: -(top + bottom) / (top - bottom) },
+        r2: Vec4 { x: 0.0, y: 0.0, z: -2.0 / (far - near), w: -(far + near) / (far - near) },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+    };
+}
+
+fn quatIdentity(): Quat {
+    return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+}
+
+fn quatFromAxisAngle(axis: Vec3, angle: float): Quat {
+    if (vec3LengthSquared(axis) < 0.0000001) {
+        return quatIdentity();
+    }
+    const normalized: Vec3 = vec3Normalize(axis);
+    const half: float = angle * 0.5;
+    const s: float = sin(half);
+    return Quat { x: normalized.x * s, y: normalized.y * s, z: normalized.z * s, w: cos(half) };
+}
+
+fn quatMul(a: Quat, b: Quat): Quat {
+    return Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    };
+}
+
+fn quatNormalize(q: Quat): Quat {
+    const lengthSquared: float = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (lengthSquared < 0.0000001) {
+        return quatIdentity();
+    }
+    const length: float = sqrt(lengthSquared);
+    return Quat { x: q.x / length, y: q.y / length, z: q.z / length, w: q.w / length };
+}
+
+fn quatRotateVec3(q: Quat, v: Vec3): Vec3 {
+    const normalized: Quat = quatNormalize(q);
+    const axis: Vec3 = Vec3 { x: normalized.x, y: normalized.y, z: normalized.z };
+    const t: Vec3 = vec3Scale(
+        vec3Add(vec3Cross(axis, v), vec3Scale(v, normalized.w)),
+        2.0
+    );
+    return vec3Add(v, vec3Cross(axis, t));
+}
+
+fn quatSlerp(a: Quat, b: Quat, t: float): Quat {
+    const first: Quat = quatNormalize(a);
+    var second: Quat = quatNormalize(b);
+    var dot: float = first.x * second.x + first.y * second.y + first.z * second.z + first.w * second.w;
+    if (dot < 0.0) {
+        second = Quat { x: -second.x, y: -second.y, z: -second.z, w: -second.w };
+        dot = -dot;
+    }
+    if (dot > 0.9995) {
+        return quatNormalize(Quat {
+            x: first.x + (second.x - first.x) * t,
+            y: first.y + (second.y - first.y) * t,
+            z: first.z + (second.z - first.z) * t,
+            w: first.w + (second.w - first.w) * t
+        });
+    }
+    const theta0: float = acos(dot);
+    const sinTheta0: float = sin(theta0);
+    const theta: float = theta0 * t;
+    const s0: float = sin(theta0 - theta) / sinTheta0;
+    const s1: float = sin(theta) / sinTheta0;
+    return Quat {
+        x: first.x * s0 + second.x * s1,
+        y: first.y * s0 + second.y * s1,
+        z: first.z * s0 + second.z * s1,
+        w: first.w * s0 + second.w * s1
+    };
+}
+
+fn mat4FromQuat(q: Quat): Mat4 {
+    const normalized: Quat = quatNormalize(q);
+    const x: float = normalized.x;
+    const y: float = normalized.y;
+    const z: float = normalized.z;
+    const w: float = normalized.w;
+    const xx: float = x * x;
+    const yy: float = y * y;
+    const zz: float = z * z;
+    const xy: float = x * y;
+    const xz: float = x * z;
+    const yz: float = y * z;
+    const wx: float = w * x;
+    const wy: float = w * y;
+    const wz: float = w * z;
+    return Mat4 {
+        r0: Vec4 { x: 1.0 - 2.0 * (yy + zz), y: 2.0 * (xy - wz), z: 2.0 * (xz + wy), w: 0.0 },
+        r1: Vec4 { x: 2.0 * (xy + wz), y: 1.0 - 2.0 * (xx + zz), z: 2.0 * (yz - wx), w: 0.0 },
+        r2: Vec4 { x: 2.0 * (xz - wy), y: 2.0 * (yz + wx), z: 1.0 - 2.0 * (xx + yy), w: 0.0 },
+        r3: Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
     };
 }
