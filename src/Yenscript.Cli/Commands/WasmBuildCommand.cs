@@ -31,9 +31,14 @@ public static class WasmBuildCommand
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
             var compiled =
-                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgress(
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarnings(
                     sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
-            if (!compiled.IsError) return ExitCodes.Success;
+            if (!compiled.IsError)
+            {
+                foreach (var diagnostic in compiled.ResultValue.Item2)
+                    DiagnosticRenderer.Render(stderr, source, text, diagnostic);
+                return ExitCodes.Success;
+            }
             foreach (var diagnostic in compiled.ErrorValue)
                 DiagnosticRenderer.Render(stderr, source, text, diagnostic);
         }
@@ -68,7 +73,7 @@ public static class WasmBuildCommand
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
             var compiled =
-                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgress(
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarnings(
                     sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (compiled.IsError)
             {
@@ -76,11 +81,13 @@ public static class WasmBuildCommand
                     DiagnosticRenderer.Render(stderr, source, text, diagnostic);
                 return ExitCodes.Failure;
             }
+            foreach (var diagnostic in compiled.ResultValue.Item2)
+                DiagnosticRenderer.Render(stderr, source, text, diagnostic);
             stages.Start("assemble WebAssembly");
             var destination = Path.GetFullPath(output);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             temporary = Path.Combine(Path.GetDirectoryName(destination)!, ".yenscript-" + Guid.NewGuid().ToString("N"));
-            await File.WriteAllTextAsync(temporary + ".wat", compiled.ResultValue, cancellationToken);
+            await File.WriteAllTextAsync(temporary + ".wat", compiled.ResultValue.Item1, cancellationToken);
             var executable = assembler;
             if (string.IsNullOrWhiteSpace(executable))
                 executable = Io.EmbeddedTools.ExtractWat2Wasm(out embeddedTools);
@@ -114,7 +121,7 @@ public static class WasmBuildCommand
             var bytes = await File.ReadAllBytesAsync(temporary + ".wasm", cancellationToken);
             stages.Start("write artifacts");
             var moduleIdentities = sources.ModuleIdentities.ToDictionary(pair => pair.Key, pair => pair.Value);
-            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue, source, text, moduleIdentities);
+            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue.Item1, source, text, moduleIdentities);
             await File.WriteAllTextAsync(temporary + ".meta.json", metadata, cancellationToken);
             // Assemble and validate metadata before touching any previous output.
             File.Move(temporary + ".wasm", destination, overwrite: true);

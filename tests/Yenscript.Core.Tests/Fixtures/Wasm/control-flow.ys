@@ -9,7 +9,6 @@ fn earlyExit(value: int): int {
 fn touchAfterReturn() {
     console:print("unreachable");
     return;
-    console:print("still-unreachable");
 }
 
 fn main() {

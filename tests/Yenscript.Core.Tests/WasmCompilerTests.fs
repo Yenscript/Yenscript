@@ -189,7 +189,7 @@ module WasmCompilerTests =
         | Error errors -> failwithf "%A" errors
 
     [<Theory>]
-    [<InlineData("fn main() { var x: int = 1; if (true) { var x: bool = false; } x = 2; }")>]
+    [<InlineData("fn main() { var x: int = 1; if (true) { var y: bool = false; y = true; } x = 2; }")>]
     [<InlineData("fn main() { for (var i: int = 0; i < 3; i = i + 1) { const j: int = i; } }")>]
     [<InlineData("fn main() { const b: bool = false && (1 / 0 == 0); const c: bool = true || (1 / 0 == 0); }")>]
     [<InlineData("fn main() { const x: int = 3; const y: int = -x * 2; const z: int = -(x + 2); }")>]
@@ -589,7 +589,7 @@ module WasmCompilerTests =
     [<Theory>]
     [<InlineData("fn main() { const speed: int = 100; console:print(convert:intToString(speed)); }")>]
     [<InlineData("fn main() { const s: string = \"x\"; const t: table<int> = {1}; }")>]
-    [<InlineData("fn main() { const x: int = 1; if (true) { const x: int = 2; } }")>]
+    [<InlineData("fn main() { const x: int = 1; if (true) { const y: int = 2; } }")>]
     [<InlineData("fn f(): int { const base: int = 10; return base * 2; } fn main() {}")>]
     let ``const declarations compile`` source =
         match WasmCompiler.compile ("using package system; from system import *; " + source) with
@@ -620,10 +620,9 @@ module WasmCompilerTests =
             "using package system; from system import *; fn main() { const x: int = 9; var i: int = 0; while (i < 3) { const x: int = i * 2; if (x == 4) { console:print(\"hit\"); } i++; } if (x == 9) { console:print(\"outer\"); } }"
 
         match WasmCompiler.compile source with
-        | Ok wat ->
-            Assert.Contains("i32.const 4", wat)
-            Assert.Contains("i32.eq", wat)
-        | Error errors -> failwithf "%A" errors
+        | Ok _ -> failwith "expected E220 for shadowing"
+        | Error errors ->
+            Assert.Contains(errors, fun error -> error.Code = "E220")
 
     [<Theory>]
     [<InlineData("record V { x: float; y: float; } fn main() { const a: V = V { x: 1.0, y: 2.0 }; }")>]
@@ -738,3 +737,67 @@ module WasmCompilerTests =
         match WasmCompiler.compile source with
         | Error [ d ] -> Assert.Equal("E105", d.Code)
         | other -> failwithf "%A" other
+
+    [<Theory>]
+    [<InlineData("fn main() { const x: int = 1; if (true) { const x: int = 2; } }")>]
+    [<InlineData("fn f(x: int) { const x: int = 1; } fn main() { f(2); }")>]
+    let ``variable shadowing is rejected with E220`` source =
+        match WasmCompiler.compile source with
+        | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E220")
+        | Ok _ -> failwith "expected E220 for shadowing"
+
+    [<Fact>]
+    let ``unused locals parameters and imports are warnings`` () =
+        let source =
+            "using package system; from system import *; using package math; from math import sin; fn f(x: int) { const local: int = 1; } fn main() { f(2); }"
+
+        match WasmCompiler.lower source with
+        | Ok ir ->
+            let warningCodes = ir.Warnings |> List.map (fun warning -> warning.Code)
+            Assert.Contains("E221", warningCodes)
+            Assert.Contains("E222", warningCodes)
+
+            Assert.Contains(
+                ir.Warnings,
+                fun warning -> warning.Message.Contains("Unused parameter 'x'")
+            )
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``underscore names suppress unused warnings`` () =
+        match WasmCompiler.lower "fn main() { const _x: int = 1; }" with
+        | Ok ir -> Assert.Empty(ir.Warnings)
+        | Error errors -> failwithf "%A" errors
+
+    [<Theory>]
+    [<InlineData("fn main() { return; const x: int = 1; }")>]
+    [<InlineData("fn f(flag: bool): int { if (flag) { return 1; } else { return 2; } const x: int = 3; return x; } fn main() { f(true); }")>]
+    let ``code after a terminating statement is unreachable`` source =
+        match WasmCompiler.compile source with
+        | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E223")
+        | Ok _ -> failwith "expected E223 for unreachable code"
+
+    [<Fact>]
+    let ``using a GetView after table growth is rejected`` () =
+        let source =
+            "@AutomaticOwnershipManagment; record R { x: int; } fn main() { const t: table<R> = { R { x: 1 } }; const v: R = t:GetView(0); t:Append(R { x: 2 }); const z: int = v.x; }"
+
+        match WasmCompiler.compile source with
+        | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E224")
+        | Ok _ -> failwith "expected E224 for an escaped view"
+
+    [<Theory>]
+    [<InlineData("fn f(): result<int, string> { return ok(1); } fn main() { f(); }")>]
+    let ``result expression statements must be handled`` source =
+        match WasmCompiler.compile source with
+        | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E225")
+        | Ok _ -> failwith "expected E225 for an unused result"
+
+    [<Fact>]
+    let ``result can be explicitly assigned to underscore`` () =
+        let source =
+            "fn f(): result<int, string> { return ok(1); } fn main() { const _: result<int, string> = f(); }"
+
+        match WasmCompiler.compile source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors

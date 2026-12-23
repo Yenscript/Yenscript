@@ -1,0 +1,423 @@
+namespace Yenscript.Core
+
+open System
+open System.Collections.Generic
+
+/// AST-level strictness checks that need lexical-scope/read information:
+/// shadowing, unused declarations/imports, unreachable code, GetView escape
+/// analysis, and must-use result values.
+module StrictAnalysis =
+    type private DeclInfo =
+        { Name: string
+          Span: SourceSpan
+          IsParameter: bool
+          ReadCount: int ref }
+
+    let private diagnosticWith severity code message (span: SourceSpan) : Diagnostic =
+        { Severity = severity
+          Code = code
+          Message = message
+          Position = span.Start
+          EndPosition = Some span.End
+          File = None }
+
+    let private diagnostic code message (span: SourceSpan) : Diagnostic =
+        diagnosticWith Severity.Error code message span
+
+    let private warning code message (span: SourceSpan) : Diagnostic =
+        diagnosticWith Severity.Warning code message span
+
+    let private ignoreCaseEquals (left: string) (right: string) =
+        String.Equals(left, right, StringComparison.OrdinalIgnoreCase)
+
+    let private getViewTable (expr: Expr) =
+        match expr.Kind with
+        | ColonCall({ Kind = Name tableName }, methodName, [ _ ]) when ignoreCaseEquals methodName "GetView" ->
+            Some tableName
+        | _ -> None
+
+    let private validateFunction (functionDecl: FunctionDeclaration) (diagnostics: ResizeArray<Diagnostic>) =
+        let declarations = ResizeArray<DeclInfo>()
+        let scopes = ResizeArray<ResizeArray<int * string>>()
+        let views = Dictionary<int, string>()
+        let invalidated = Dictionary<int, bool ref>()
+        let reportedInvalid = HashSet<int>()
+
+        let add code message (span: SourceSpan) =
+            diagnostics.Add(diagnostic code message span)
+
+        let pushScope () = scopes.Add(ResizeArray())
+        let popScope () = scopes.RemoveAt(scopes.Count - 1)
+
+        let findInScopes name =
+            let mutable found = None
+
+            for index in scopes.Count - 1 .. -1 .. 0 do
+                if found.IsNone then
+                    for (id, declaredName) in scopes.[index] do
+                        if found.IsNone && declaredName = name then
+                            found <- Some id
+
+            found
+
+        let hasOuterName name =
+            let mutable found = false
+
+            for index in 0 .. scopes.Count - 2 do
+                for (_, declaredName) in scopes.[index] do
+                    if declaredName = name then
+                        found <- true
+
+            found
+
+        let declare name (span: SourceSpan) isParameter viewTable =
+            if hasOuterName name then
+                add "E220" ("Variable '" + name + "' shadows an outer declaration") span
+
+            let id = declarations.Count
+
+            declarations.Add(
+                { Name = name
+                  Span = span
+                  IsParameter = isParameter
+                  ReadCount = ref 0 }
+            )
+
+            scopes.[scopes.Count - 1].Add(id, name)
+
+            match viewTable with
+            | Some tableName ->
+                views.[id] <- tableName
+                invalidated.[id] <- ref false
+            | None -> ()
+
+            id
+
+        let invalidateViews tableName =
+            for scope in scopes do
+                for (id, _) in scope do
+                    match views.TryGetValue(id) with
+                    | true, boundTable when boundTable = tableName ->
+                        invalidated.[id].Value <- true
+                    | _ -> ()
+
+        let readName name (span: SourceSpan) =
+            match findInScopes name with
+            | Some id ->
+                declarations.[id].ReadCount.Value <- declarations.[id].ReadCount.Value + 1
+
+                match invalidated.TryGetValue(id) with
+                | true, flag when flag.Value && reportedInvalid.Add(id) ->
+                    add
+                        "E224"
+                        ("View '" + name + "' is used after its table was resized or appended")
+                        span
+                | _ -> ()
+            | None -> ()
+
+        let rec blockTerminates (statements: Statement list) =
+            statements |> List.exists statementTerminates
+
+        and statementTerminates (statement: Statement) =
+            match statement.Kind with
+            | Return _
+            | Break
+            | Continue -> true
+            | If(_, yes, no) -> blockTerminates yes && blockTerminates no
+            | Switch(_, cases, Some defaultBody) ->
+                not cases.IsEmpty
+                && (cases |> List.forall (fun case -> blockTerminates case.Arm))
+                && blockTerminates defaultBody
+            | _ -> false
+
+        and walkBlock (statements: Statement list) =
+            let mutable terminated = false
+            let mutable reported = false
+
+            for statement in statements do
+                if terminated && not reported then
+                    add "E223" "Unreachable code" statement.Span
+                    reported <- true
+
+                walkStatement statement
+
+                if statementTerminates statement then
+                    terminated <- true
+
+        and walkTarget (target: Expr) =
+            match target.Kind with
+            | Name _ -> ()
+            | _ -> walkExpr target
+
+        and walkStatement (statement: Statement) =
+            match statement.Kind with
+            | Variable(name, _, initial) ->
+                initial |> Option.iter walkExpr
+                let viewTable = initial |> Option.bind getViewTable
+                declare name statement.Span false viewTable |> ignore
+            | StatementKind.Constant(name, _, initial) ->
+                walkExpr initial
+                let viewTable = getViewTable initial
+                declare name statement.Span false viewTable |> ignore
+            | Assignment(target, value) ->
+                walkTarget target
+                walkExpr value
+            | CompoundAssignment(target, _, value) ->
+                walkExpr target
+                walkExpr value
+            | ExpressionStatement expr -> walkExpr expr
+            | Return value -> value |> Option.iter walkExpr
+            | If(condition, yes, no) ->
+                walkExpr condition
+                pushScope ()
+                walkBlock yes
+                popScope ()
+                pushScope ()
+                walkBlock no
+                popScope ()
+            | While(condition, body) ->
+                walkExpr condition
+                pushScope ()
+                walkBlock body
+                popScope ()
+            | For(initial, condition, increment, body) ->
+                pushScope ()
+                walkStatement initial
+                walkExpr condition
+                walkStatement increment
+                pushScope ()
+                walkBlock body
+                popScope ()
+                popScope ()
+            | Switch(discriminant, cases, defaultBody) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    pushScope ()
+                    walkBlock case.Arm
+                    popScope ()
+
+                defaultBody
+                |> Option.iter (fun body ->
+                    pushScope ()
+                    walkBlock body
+                    popScope ())
+            | Break
+            | Continue -> ()
+
+        and walkExpr (expr: Expr) =
+            match expr.Kind with
+            | Integer _
+            | Float _
+            | Text _
+            | Boolean _
+            | Null -> ()
+            | Name name -> readName name expr.Span
+            | Member(receiver, _) -> walkExpr receiver
+            | Call(callee, arguments) ->
+                walkExpr callee
+                arguments |> List.iter walkExpr
+            | ColonCall(receiver, methodName, arguments) ->
+                walkExpr receiver
+                arguments |> List.iter walkExpr
+
+                match receiver.Kind with
+                | Name tableName when
+                    ignoreCaseEquals methodName "Append"
+                    || ignoreCaseEquals methodName "Resize"
+                    ->
+                    invalidateViews tableName
+                | _ -> ()
+            | Table elements -> elements |> List.iter walkExpr
+            | Binary(_, left, right) ->
+                walkExpr left
+                walkExpr right
+            | Unary(_, operand) -> walkExpr operand
+            | Interpolated parts ->
+                for part in parts do
+                    match part with
+                    | LiteralPart _ -> ()
+                    | HolePart hole -> walkExpr hole
+            | IfExpression(condition, thenValue, elseValue) ->
+                walkExpr condition
+                walkExpr thenValue
+                walkExpr elseValue
+            | SwitchExpression(discriminant, cases, defaultArm) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    walkExpr case.Arm
+
+                defaultArm |> Option.iter walkExpr
+            | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
+
+        pushScope ()
+
+        for parameter in functionDecl.Parameters do
+            declare parameter.Name parameter.Span true None |> ignore
+
+        pushScope ()
+        walkBlock functionDecl.Body
+        popScope ()
+        popScope ()
+
+        for declaration in declarations do
+            if declaration.ReadCount.Value = 0 && not (declaration.Name.StartsWith("_")) then
+                if declaration.IsParameter then
+                    diagnostics.Add(
+                        warning
+                            "E221"
+                            ("Unused parameter '" + declaration.Name + "'; prefix it with '_' to ignore")
+                            declaration.Span
+                    )
+                else
+                    diagnostics.Add(
+                        warning "E221" ("Unused variable '" + declaration.Name + "'") declaration.Span
+                    )
+
+    let private collectIdentifiers (syntax: CompilationUnit) =
+        let identifiers = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+
+        let rec addTypeRef (typeRef: TypeRef) =
+            match typeRef with
+            | NamedType path -> path |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | TableType element -> addTypeRef element
+            | MapType(key, value) ->
+                addTypeRef key
+                addTypeRef value
+            | SetType element -> addTypeRef element
+            | OptionType element -> addTypeRef element
+            | ResultType(ok, error) ->
+                addTypeRef ok
+                addTypeRef error
+
+        let rec addExpr (expr: Expr) =
+            match expr.Kind with
+            | Integer _
+            | Float _
+            | Text _
+            | Boolean _
+            | Null -> ()
+            | Name name -> identifiers.Add(name) |> ignore
+            | Member(receiver, name) ->
+                addExpr receiver
+                identifiers.Add(name) |> ignore
+            | Call(callee, arguments) ->
+                addExpr callee
+                arguments |> List.iter addExpr
+            | ColonCall(receiver, name, arguments) ->
+                addExpr receiver
+                arguments |> List.iter addExpr
+            | Table elements -> elements |> List.iter addExpr
+            | Binary(_, left, right) ->
+                addExpr left
+                addExpr right
+            | Unary(_, operand) -> addExpr operand
+            | Interpolated parts ->
+                for part in parts do
+                    match part with
+                    | LiteralPart _ -> ()
+                    | HolePart hole -> addExpr hole
+            | IfExpression(condition, thenValue, elseValue) ->
+                addExpr condition
+                addExpr thenValue
+                addExpr elseValue
+            | SwitchExpression(discriminant, cases, defaultArm) ->
+                addExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter addExpr
+                    addExpr case.Arm
+
+                defaultArm |> Option.iter addExpr
+            | RecordLiteral(name, fields) ->
+                identifiers.Add(name) |> ignore
+                fields |> List.iter (fun (_, value) -> addExpr value)
+
+        let rec addStatement (statement: Statement) =
+            match statement.Kind with
+            | Variable(_, typeRef, initial) ->
+                addTypeRef typeRef
+                initial |> Option.iter addExpr
+            | StatementKind.Constant(_, typeRef, initial) ->
+                addTypeRef typeRef
+                addExpr initial
+            | Assignment(target, value) ->
+                addExpr target
+                addExpr value
+            | CompoundAssignment(target, _, value) ->
+                addExpr target
+                addExpr value
+            | ExpressionStatement expr -> addExpr expr
+            | Return value -> value |> Option.iter addExpr
+            | If(condition, yes, no) ->
+                addExpr condition
+                yes |> List.iter addStatement
+                no |> List.iter addStatement
+            | While(condition, body) ->
+                addExpr condition
+                body |> List.iter addStatement
+            | For(initial, condition, increment, body) ->
+                addStatement initial
+                addExpr condition
+                addStatement increment
+                body |> List.iter addStatement
+            | Switch(discriminant, cases, defaultBody) ->
+                addExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter addExpr
+                    case.Arm |> List.iter addStatement
+
+                defaultBody |> Option.iter (List.iter addStatement)
+            | Break
+            | Continue -> ()
+
+        for memberSyntax in syntax.Members do
+            match memberSyntax with
+            | Function functionDecl ->
+                for parameter in functionDecl.Parameters do
+                    addTypeRef parameter.Type
+
+                addTypeRef functionDecl.ReturnType
+                functionDecl.Body |> List.iter addStatement
+            | Record record ->
+                identifiers.Add(record.Name) |> ignore
+                record.Fields |> List.iter (fun (_, typeRef) -> addTypeRef typeRef)
+            | Enum enumDecl ->
+                identifiers.Add(enumDecl.Name) |> ignore
+                enumDecl.Cases |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | Statement { Kind = StatementKind.Constant(_, typeRef, initial) } ->
+                addTypeRef typeRef
+                addExpr initial
+            | Statement statement -> addStatement statement
+            | OwnershipDirective _
+            | UsingPackage _
+            | UsingModule _
+            | ImportAll _
+            | ImportNames _ -> ()
+
+        identifiers
+
+    let validate (syntax: CompilationUnit) : Diagnostic list =
+        let diagnostics = ResizeArray<Diagnostic>()
+
+        syntax.Members
+        |> List.choose (function
+            | Function functionDecl -> Some functionDecl
+            | _ -> None)
+        |> List.iter (fun functionDecl -> validateFunction functionDecl diagnostics)
+
+        let identifiers = collectIdentifiers syntax
+
+        for memberSyntax in syntax.Members do
+            match memberSyntax with
+            | ImportNames(_, names, _) ->
+                for (name, span) in names do
+                    if not (name.StartsWith("_")) && not (identifiers.Contains(name)) then
+                        diagnostics.Add(warning "E222" ("Unused import '" + name + "'") span)
+            | _ -> ()
+
+        List.ofSeq diagnostics

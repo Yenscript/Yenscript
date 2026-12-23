@@ -11,7 +11,7 @@ public sealed class WasmBuildCommandTests
     public void CheckRequiresMainAndDoesNotWrite()
     {
         using var dir = new TestDirectory();
-        var source = dir.Write("main.ys", "fn main() { const x: int = 2 * 3; }");
+        var source = dir.Write("main.ys", "fn main() { const _x: int = 2 * 3; }");
         Assert.Equal(0, WasmBuildCommand.Check(source, TextWriter.Null));
         Assert.Empty(Directory.GetFiles(dir.Source, "*.wasm"));
         File.WriteAllText(source, "var x: int = 1;");
@@ -24,7 +24,7 @@ public sealed class WasmBuildCommandTests
     public void CheckReportsCompilationStages()
     {
         using var dir = new TestDirectory();
-        var source = dir.Write("main.ys", "fn main() { const x: int = 2 * 3; }");
+        var source = dir.Write("main.ys", "fn main() { const _x: int = 2 * 3; }");
         var progress = new StringWriter();
 
         Assert.Equal(0, WasmBuildCommand.Check(source, TextWriter.Null, progress));
@@ -57,7 +57,7 @@ public sealed class WasmBuildCommandTests
     public async Task BuildReportsCompilationStages()
     {
         using var dir = new TestDirectory();
-        var source = dir.Write("main.ys", "fn main() { const x: int = 2 * 3; }");
+        var source = dir.Write("main.ys", "fn main() { const _x: int = 2 * 3; }");
         var output = Path.Combine(dir.Root, "main.wasm");
         var progress = new StringWriter();
         var errors = new StringWriter();
@@ -77,7 +77,7 @@ public sealed class WasmBuildCommandTests
     public async Task BuildUsesEmbeddedWat2WasmByDefault()
     {
         using var dir = new TestDirectory();
-        var source = dir.Write("main.ys", "fn main() { const x: int = 2 * 3; }");
+        var source = dir.Write("main.ys", "fn main() { const _x: int = 2 * 3; }");
         var output = Path.Combine(dir.Root, "main.wasm");
         var errors = new StringWriter();
         Assert.Equal(0, await WasmBuildCommand.RunAsync(source, output, null, errors, CancellationToken.None));
@@ -95,7 +95,7 @@ public sealed class WasmBuildCommandTests
         dir.Write("geometry.ys", "fn add(left: int, right: int): int { return left + right; }");
         var source = dir.Write(
             "main.ys",
-            "using module \"geometry.ys\" as g; from g import add; fn main() { const x: int = add(1, 2); }");
+            "using module \"geometry.ys\" as g; from g import add; fn main() { const _x: int = add(1, 2); }");
         var output = Path.Combine(dir.Root, "main.wasm");
         var errors = new StringWriter();
 

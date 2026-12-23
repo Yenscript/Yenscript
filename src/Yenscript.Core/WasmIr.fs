@@ -132,4 +132,5 @@ type WasmModule =
       Exports: WasmExport list
       Data: WasmData list
       MemoryPages: int
-      AutomaticOwnership: bool }
+      AutomaticOwnership: bool
+      Warnings: Diagnostic list }

@@ -4212,6 +4212,9 @@ module WasmCompiler =
                         else
                             expression locals expr
 
+                    if (match actual with Ty.Result _ -> true | _ -> false) then
+                        abort "E225" "Unused result value; inspect it or explicitly assign it to '_'" expr.Span.Start
+
                     if automatic && isManaged actual then
                         let temp = allocateLocal (storageType actual)
 
@@ -4393,6 +4396,9 @@ module WasmCompiler =
                     if t = Ty.Void then
                         abort "E104" "A variable cannot have type void" statement.Span.Start
 
+                    if Map.containsKey n locals then
+                        abort "E220" ("Variable '" + n + "' shadows an outer declaration") statement.Span.Start
+
                     let actual, rawValue =
                         match initial with
                         | Some e when
@@ -4431,6 +4437,9 @@ module WasmCompiler =
 
                     if t = Ty.Void then
                         abort "E104" "A constant cannot have type void" statement.Span.Start
+
+                    if Map.containsKey n locals then
+                        abort "E220" ("Variable '" + n + "' shadows an outer declaration") statement.Span.Start
 
                     match tryConstEval initial with
                     | Some cv ->
@@ -4971,6 +4980,9 @@ module WasmCompiler =
                         else
                             expression locals expr
 
+                    if (match actual with Ty.Result _ -> true | _ -> false) then
+                        abort "E225" "Unused result value; inspect it or explicitly assign it to '_'" expr.Span.Start
+
                     if automatic && isManaged actual then
                         let temp = allocateLocal (storageType actual)
 
@@ -5060,9 +5072,9 @@ module WasmCompiler =
                 for s in main.Body do
                     match s.Kind with
                     | Variable(n, _, _) when Map.containsKey n parameters ->
-                        abort "E112" "Variable duplicates a parameter" s.Span.Start
+                        abort "E220" ("Variable '" + n + "' shadows an outer declaration") s.Span.Start
                     | StatementKind.Constant(n, _, _) when Map.containsKey n parameters ->
-                        abort "E112" "Constant duplicates a parameter" s.Span.Start
+                        abort "E220" ("Variable '" + n + "' shadows an outer declaration") s.Span.Start
                     | _ -> ()
 
                 let prologue = ResizeArray<WasmInstruction>()
@@ -5642,9 +5654,25 @@ module WasmCompiler =
                                                   AutomaticOwnership =
                                                     allModes
                                                     |> List.exists (fun unitMode ->
-                                                        unitMode = AutomaticOwnership) }
+                                                        unitMode = AutomaticOwnership)
+                                                  Warnings = [] }
 
-                                            Ok(pruneUnreachable moduleFile))))))))
+                                            let pruned = pruneUnreachable moduleFile
+
+                                            let strictDiagnostics = StrictAnalysis.validate syntax
+
+                                            let strictErrors =
+                                                strictDiagnostics
+                                                |> List.filter (fun diagnostic -> diagnostic.Severity = Severity.Error)
+
+                                            let strictWarnings =
+                                                strictDiagnostics
+                                                |> List.filter (fun diagnostic -> diagnostic.Severity = Severity.Warning)
+
+                                            if strictErrors.IsEmpty then
+                                                Ok { pruned with Warnings = strictWarnings }
+                                            else
+                                                Error strictErrors)))))))
 
     /// Package sources are keyed by the exact source import reference.
     /// The host resolves paths and dependencies; the compiler validates their manifests.
@@ -5971,5 +5999,18 @@ module WasmCompiler =
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
+
+    /// Compiles WAT and also returns non-fatal diagnostics (unused locals/imports).
+    let compileWithPackageIdentitiesAndModulesProgressWithWarnings
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        (identities: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
+        lowerWithPackagesCore sources modules identities source report
+        |> Result.map (fun ir ->
+            report "emit"
+            WasmEmitter.emit ir, ir.Warnings)
 
     let compile source = compileWithPackages Map.empty source

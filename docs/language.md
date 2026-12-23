@@ -790,6 +790,29 @@ Native declarations describe host imports; they are not dynamically loaded code.
 host must link the declared imports and validate opaque handles. See
 [Packages](packages.md) and [Embedding](embedding.md).
 
+## Strict diagnostics
+
+The compiler performs AST-level scope and lifetime checks before emitting Wasm:
+
+- local `var`/`const` declarations cannot shadow a parameter or a declaration in an
+  enclosing block (`E220`);
+- statements after an unconditional `return`, `break`, `continue`, or an `if/else`
+  whose branches both terminate are unreachable (`E223`);
+- a `switch` whose arms and `else` all terminate also makes following statements
+  unreachable;
+- a variable holding `table:GetView(...)` cannot be used after an `Append` or
+  `Resize` on its source table (`E224`); views may be used before the growth, or the
+  table may grow before the view is created;
+- a `result<T, E>` returned by a call cannot be discarded as an expression statement
+  (`E225`); inspect it or explicitly bind it to `_`, for example
+  `const _: result<int, string> = f();`;
+- unused local variables/parameters (`E221`) and unused selective imports (`E222`)
+  are warnings. Names starting with `_` suppress unused warnings; parameters should be
+  renamed to `_name` when intentionally unused.
+
+Unused diagnostics are non-fatal warnings, printed by the CLI on successful builds;
+the remaining strictness diagnostics are errors and stop code generation.
+
 ## Diagnostics
 
 Compiler diagnostics are errors with a stable code and a one-based source position.
@@ -833,6 +856,12 @@ function body, and code generation does not start while any diagnostic is presen
 | `E216` | Switch case is not a constant |
 | `E217` | A var is never reassigned; declare it const |
 | `E218` | Assignment to a const binding |
+| `E220` | A local declaration shadows an outer declaration or parameter |
+| `E221` | Warning: unused local variable, parameter, or loop binding (use `_` prefix to ignore) |
+| `E222` | Warning: unused selective import (use `_` prefix to ignore) |
+| `E223` | Unreachable statements after a terminating control-flow statement |
+| `E224` | A `GetView` reference is used after `Append`/`Resize` on its table |
+| `E225` | An unused `result<T, E>` value is discarded as an expression statement |
 
 Source positions are one-based. Metadata maps runtime instructions to statement starts,
 not individual expressions; native/runtime helper traps may have no direct mapping, in

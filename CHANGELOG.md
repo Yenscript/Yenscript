@@ -92,6 +92,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Added user-defined enum declarations (`enum Mode { Idle; Running; Paused; }`)
   for main sources and modules, with nominal i32 values, static case access,
   equality, map/set key support, and exhaustive `switch` handling.
+- Added strict compiler diagnostics: variable-shadowing errors (E220), unused
+  local/parameter/import warnings (E221/E222) with `_` opt-out, unreachable-code
+  errors (E223), `GetView` escape/invalidation errors (E224), and must-use
+  `result<T, E>` expression-statement errors (E225). CLI builds surface warnings.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

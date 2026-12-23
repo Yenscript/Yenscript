@@ -47,6 +47,10 @@ line. It is a breaking migration from the previous implementation line.
   files over the filesystem helpers.
 - Source files and modules can declare user-defined enums and use them in
   exhaustive `switch` statements/expressions.
+- Strict scope/lifetime diagnostics: no variable shadowing or unreachable code,
+  no using a `GetView` after table growth, and no discarded `result` values.
+  Unused locals, parameters, and imports are reported as warnings; prefix names
+  with `_` to acknowledge intentional disuse.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

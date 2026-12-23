@@ -222,7 +222,8 @@ module WasmIrTests =
               Exports = []
               Data = []
               MemoryPages = 1
-              AutomaticOwnership = false }
+              AutomaticOwnership = false
+              Warnings = [] }
 
     [<Theory>]
     [<InlineData("add", "i32.add", "f32.add")>]
@@ -351,7 +352,8 @@ module WasmIrTests =
                   Exports = []
                   Data = []
                   MemoryPages = 1
-                  AutomaticOwnership = false }
+                  AutomaticOwnership = false
+                  Warnings = [] }
 
         Assert.Contains("(func $host0 (param f32) (result f32))", wat)
         Assert.Contains("(func $h0 (param f32) (result f32)", wat)
