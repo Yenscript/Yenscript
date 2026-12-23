@@ -250,10 +250,10 @@ module WasmPackageTests =
     [<Fact>]
     let ``package functions can use package objects types and enums`` () =
         let package =
-            "package helpers; version \"1.0.0\"; native object acc { method add(value: int): int @host \"host\" \"acc_add\"; } native enum Mode { First; Second; } native type Box { property Value: int @get \"host\" \"box_get\" @set \"host\" \"box_set\"; } fn bump(b: Box, m: Mode): int { b.Value += 1; if (m == Mode.Second) { return b.Value + acc:add(2); } else { return b.Value; } }"
+            "package helpers; version \"1.0.0\"; native object acc { method add(value: int): int @host \"host\" \"acc_add\"; } native enum Mode { First; Second; } native type Box { property Value: int @get \"host\" \"box_get\" @set \"host\" \"box_set\"; } fn bump(b: Box, m: Mode): int { b.Value += 1; if (m == Mode.Second) { return b.Value + acc:add(2); } else { return b.Value; } } fn modeValue(m: Mode): int { if (m == Mode.Second) { return acc:add(2); } else { return 0; } }"
 
         let source =
-            "using package helpers as h; from h import *; fn main() { const b: Box = null; const m: Mode = Mode.Second; const n: int = h:bump(b, m); }"
+            "using package helpers as h; from h import *; fn main() { const m: Mode = Mode.Second; const n: int = h:modeValue(m); }"
 
         match WasmCompiler.compileWithPackages (Map.ofList [ "helpers", package ]) source with
         | Ok _ -> ()

@@ -1,4 +1,0 @@
-fn main() {
-    var values: table<int>; values = null;
-    const invalid: int = values.Length;
-}

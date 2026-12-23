@@ -58,7 +58,14 @@ module Parser =
                           (symbol ">")
                           (pipe2 typeRef (symbol "," >>. typeRef) (fun keyType valueType -> keyType, valueType))
                       |>> MapType)
-                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)))
+                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)
+                 <|> (keyword "option" >>. between (symbol "<") (symbol ">") typeRef |>> OptionType)
+                 <|> (keyword "result"
+                      >>. between
+                          (symbol "<")
+                          (symbol ">")
+                          (pipe2 typeRef (symbol "," >>. typeRef) (fun okType errorType -> okType, errorType))
+                      |>> ResultType)))
             <|> (sepBy1 name (symbol ".") |>> NamedType)
 
     let private expression, private expressionImpl =
@@ -206,7 +213,6 @@ module Parser =
               locatedExpr (stringLiteral |>> ExprKind.Text)
               locatedExpr (keyword "true" >>% Boolean true)
               locatedExpr (keyword "false" >>% Boolean false)
-              locatedExpr (keyword "null" >>% Null)
               locatedExpr (floatLiteral |>> ExprKind.Float)
               locatedExpr (lexeme pint32 |>> Integer)
               locatedExpr (
@@ -432,10 +438,48 @@ module Parser =
 
                 Switch(discriminant, toSwitchCases items, defaultBody))
 
+    let private forIn =
+        pipe3 getPosition
+            (attempt
+                (keyword "for"
+                 >>. symbol "("
+                 >>. keyword "const"
+                 >>. pipe4
+                         (name .>> symbol ":")
+                         typeRef
+                         (keyword "in" >>. expression .>> symbol ")")
+                         body
+                         (fun itemName itemType collection loopBody -> itemName, itemType, collection, loopBody)))
+            getPosition
+            (fun start (itemName, itemType, collection, loopBody) finish ->
+                let sp = span start finish
+                let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
+                let statement (kind: StatementKind): Statement = { Kind = kind; Span = sp }
+                let tableName = sprintf "__ys_forin_table_%d_%d" start.Line start.Column
+                let indexName = sprintf "__ys_forin_index_%d_%d" start.Line start.Column
+                let tableRef = expr (Name tableName)
+
+                let tableDeclaration =
+                    statement (Constant(tableName, TableType itemType, collection))
+
+                let loop =
+                    statement (
+                        For(
+                            statement (Variable(indexName, NamedType [ "int" ], Some(expr (Integer 0)))),
+                            expr (Binary("<", expr (Name indexName), expr (Member(tableRef, "Length")))),
+                            statement (CompoundAssignment(expr (Name indexName), "+", expr (Integer 1))),
+                            statement (Constant(itemName, itemType, expr (ColonCall(tableRef, "Get", [ expr (Name indexName) ]))))
+                            :: loopBody
+                        )
+                    )
+
+                If(expr (Boolean true), [ tableDeclaration; loop ], []))
+
     let private control =
         (ifStatement |>> (fun statement -> statement.Kind))
         <|> switchStatement
         <|> (keyword "while" >>. pipe2 condition body (fun c b -> While(c, b)))
+        <|> (forIn |>> id)
         <|> (keyword "for"
              >>. symbol "("
              >>. pipe4

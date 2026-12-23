@@ -70,7 +70,7 @@ fn main() {
     var sum: int = pow(2, 5);
     var root: float = math:sqrt(9.0);
     var doc: Json = json:parse("{\"answer\":42,\"ok\":true}");
-    if (doc != null && doc:Get("ok"):AsBool()) {
+    if (doc:Get("ok"):AsBool()) {
         var answer: int = doc:Get("answer"):AsInt();
 console:print(
     "answer=" + convert:intToString(answer + sum + convert:floatToInt(root)));
@@ -376,11 +376,6 @@ from json import *;
 
 fn main() {
     var doc: Json = json:parse("{\"name\":\"Yen\",\"values\":[1,2.5,true,null]}");
-    if (doc == null) {
-        console:print("invalid json");
-        return;
-    }
-
     console:print(doc:Get("name"):AsString());
     var values: Json = doc:Get("values");
     console:print(convert:intToString(values.Length));

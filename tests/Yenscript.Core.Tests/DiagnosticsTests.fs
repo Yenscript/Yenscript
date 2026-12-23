@@ -29,7 +29,7 @@ native function create(): Counter @host "host" "counter_create";
 
     [<Theory>]
     [<InlineData("fn main() { const x: int = true; }", "E105", "Expected int, got bool")>]
-    [<InlineData("fn main() { const s: string = null; }", "E105", "Expected string, got null")>]
+    [<InlineData("fn main() { const s: string = 1; }", "E105", "Expected string, got int")>]
     [<InlineData("fn main() { const x: int = -(true); }", "E105", "Expected int or float, got bool")>]
     [<InlineData("fn f(x: int) {} fn main() { f(true); }", "E105", "Expected int, got bool")>]
     [<InlineData("fn main() { const a: table<int> = {1,true}; }", "E107", "Table elements must have compatible types")>]

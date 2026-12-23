@@ -1,7 +1,6 @@
 {
   "traps": [
     "bounds",
-    "null",
     "trap",
     "float-trap",
     "convert-trap",
@@ -337,7 +336,15 @@
       ["print", "true"],
       ["print", "true"],
       ["print", "false"],
-      ["print", "0"]
+      ["print", "0"],
+      ["print", "10"],
+      ["print", "none-ok"],
+      ["print", "7"],
+      ["print", "bad"],
+      ["print", "2"],
+      ["print", "3"],
+      ["print", "30"],
+      ["print", "9"]
     ],
     "text-collections-auto": [
       [
@@ -882,10 +889,6 @@
       ],
       [
         "print",
-        "null-ok"
-      ],
-      [
-        "print",
         "return-copy-ok"
       ]
     ],
@@ -1167,10 +1170,6 @@
       [
         "print",
         "{\"text\":\"a\\\"b\",\"list\":[7,1.25,true,null]}"
-      ],
-      [
-        "print",
-        "invalid"
       ],
       [
         "print",

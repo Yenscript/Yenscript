@@ -12,6 +12,8 @@ type Ty =
     | Table of element: Ty
     | Map of key: Ty * value: Ty
     | Set of element: Ty
+    | Option of element: Ty
+    | Result of ok: Ty * error: Ty
     | Native of package: string * name: string
     | Enum of package: string * name: string
     /// User-declared record (struct); a reference to a flat field payload.
@@ -33,6 +35,8 @@ module Ty =
         | Ty.Table element -> "table<" + format element + ">"
         | Ty.Map(key, value) -> "map<" + format key + ", " + format value + ">"
         | Ty.Set element -> "set<" + format element + ">"
+        | Ty.Option element -> "option<" + format element + ">"
+        | Ty.Result(ok, error) -> "result<" + format ok + ", " + format error + ">"
         | Ty.Native(package, name) -> "native:" + package + "." + name
         | Ty.Enum(package, name) -> "enum:" + package + "." + name
         | Ty.Record name -> "record:" + name
@@ -54,4 +58,10 @@ module Ty =
         || (match expected, actual with
             | Ty.Table(Ty.Record _), Ty.Table Ty.Null -> false
             | Ty.Table expectedElement, Ty.Table actualElement -> compatible expectedElement actualElement
+            | Ty.Map(expectedKey, expectedValue), Ty.Map(actualKey, actualValue) ->
+                compatible expectedKey actualKey && compatible expectedValue actualValue
+            | Ty.Set expectedElement, Ty.Set actualElement -> compatible expectedElement actualElement
+            | Ty.Option expectedElement, Ty.Option actualElement -> compatible expectedElement actualElement
+            | Ty.Result(expectedOk, expectedError), Ty.Result(actualOk, actualError) ->
+                compatible expectedOk actualOk && compatible expectedError actualError
             | _ -> false)

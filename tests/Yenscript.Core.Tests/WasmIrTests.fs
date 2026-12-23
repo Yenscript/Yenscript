@@ -124,11 +124,11 @@ module WasmIrTests =
     [<InlineData("strings-eq")>]
     [<InlineData("floats")>]
     [<InlineData("tables")>]
+    [<InlineData("maps")>]
     [<InlineData("stdlib")>]
     [<InlineData("trap")>]
     [<InlineData("bounds")>]
     [<InlineData("float-trap")>]
-    [<InlineData("null")>]
     [<InlineData("external")>]
     [<InlineData("objects")>]
     [<InlineData("math-float")>]
@@ -282,7 +282,7 @@ module WasmIrTests =
         Assert.Contains("f32.const 1.5", wat)
         Assert.Contains("f32.neg", wat)
 
-        match WasmCompiler.compile "fn main() { var x: float; x = 2.0; }" with
+        match WasmCompiler.compile "fn main() { var x: float = 1.0; x = 2.0; }" with
         | Ok wat -> Assert.Contains("(local f32)", wat)
         | Error diagnostics -> failwithf "%A" diagnostics
 

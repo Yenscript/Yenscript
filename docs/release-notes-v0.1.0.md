@@ -36,7 +36,10 @@ line. It is a breaking migration from the previous implementation line.
   `using package`/`from ... import ...`; `operating_system` reuses
   `system.convert` and `system.strings` instead of duplicating helpers.
 - Built-in `map<K,V>` and `set<K>` types are available in the language with
-  hashing, automatic ownership, and no-null containers.
+  hashing, automatic ownership, constructors, `TryGet`, key/value extraction,
+  and `for-in` iteration. The `null` literal was removed; `option<T>` and
+  `result<T,E>` provide explicit absence/error values, and variables require
+  initializers.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

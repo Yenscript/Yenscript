@@ -128,7 +128,7 @@ The compiler-generated behavior is:
 - copies/reads retain, reassignment releases the previous value;
 - managed results of calls are adopted into the caller's ownership;
 - returned managed values are published for the caller or host to receive;
-- `null`/handle `0` is a no-op for ownership operations.
+- Handle `0` is a no-op for internal ownership operations.
 
 Tables may contain strings, nested tables, and `@managed` native handles in
 automatic mode. Managed native elements are retained and released through the
@@ -146,6 +146,7 @@ documentation.
 - Reserved words cannot be used as names: `using`, `package`, `as`, `from`, `import`,
   `var`, `fn`, `export`, `return`, `true`, `false`, `null`, `if`, `else`, `while`, `for`,
   `break`, `continue`, `class`, and `interface`.
+  `null` is reserved but is no longer a literal; absence and failure use `option`/`result`.
 - `//` starts a line comment. `/* ... */` is a block comment.
 - Statements end with `;`. Blocks and function bodies use `{ ... }` and need no trailing
   semicolon after the closing brace.
@@ -160,7 +161,6 @@ documentation.
 | float | `1.5`, `2e-3`, `-2.5`, `1E3` | IEEE-754 f32. A decimal point and/or exponent is required to make it a float; `1` is an int. |
 | string | `"text"` | UTF-8. Escapes: `\"`, `\\`, `\n`, `\r`, `\t`. Raw newlines and carriage returns are rejected. |
 | bool | `true`, `false` | |
-| null | `null` | Valid for tables, record references, and opaque native package types; not maps/sets. |
 
 Float literals are rounded to f32. `-` immediately before digits is parsed as part of a
 numeric literal; prefix `-` in front of a variable or parenthesized expression is unary
@@ -168,23 +168,25 @@ negation.
 
 ## Types and values
 
-| Type | Representation | Default when uninitialized |
+| Type | Representation | Initialization |
 | --- | --- | --- |
-| `int` | signed i32 | `0` |
-| `float` | IEEE-754 f32 | `0.0` |
-| `bool` | i32, canonical `0`/`1` | `false` |
-| `string` | immutable UTF-8 descriptor reference | empty string |
+| `int` | signed i32 | explicit initializer required |
+| `float` | IEEE-754 f32 | explicit initializer required |
+| `bool` | i32, canonical `0`/`1` | explicit initializer required |
+| `string` | immutable UTF-8 descriptor reference | explicit initializer required |
 | `void` | no value | not valid for variables, parameters, or table elements |
-| `table<T>` | mutable reference to a table descriptor | `null` |
-| native package type | opaque i32 handle | `null` (handle `0`) |
-| package enum | distinct nominal i32 type; ordinals follow declaration order | first case |
-| `map<K,V>` | mutable keyed container reference | empty map |
-| `set<K>` | mutable keyed container reference | empty set |
+| `table<T>` | mutable reference to a table descriptor | created by a table literal/expression |
+| native package type | opaque i32 handle | returned by the package; no null state |
+| package enum | distinct nominal i32 type; ordinals follow declaration order | first case as a zero default in aggregate storage |
+| `map<K,V>` | mutable keyed container reference | `map:new()` or a copy |
+| `set<K>` | mutable keyed container reference | `set:new()` or a copy |
+| `option<T>` | tagged built-in option value | `some(value)` or `none()` |
+| `result<T,E>` | tagged built-in result value | `ok(value)` or `err(error)` |
 
 ```yenscript
 fn main() {
     var n: int = 2;
-    var message: string;
+    const message: string = "hello";
     var values: table<int> = {1, 2, 3};
     var nested: table<table<int>> = {{1}, {2, 3}};
 }
@@ -194,10 +196,10 @@ Type annotations are mandatory: `var n = 2;` is invalid. Types are nominal for p
 types and enums: two native types or two enums from different packages are not
 interchangeable, even when both are represented as i32.
 
-There are no implicit conversions between `int`, `float`, `bool`, and `string`. `null`
-is accepted only for tables, records, and opaque native types, not for `int`, `float`,
-`bool`, `string`, enums, maps, or sets. An empty table literal gets its element type
-from its expected type.
+There are no implicit conversions between `int`, `float`, `bool`, and `string`.
+There is no `null` literal: references and handles are non-null values, and absence or
+failure is represented explicitly with `option<T>` or `result<T, E>`. An empty table
+literal gets its element type from its expected type.
 
 A native package type may be marked `@managed` by its package. In automatic
 ownership mode the compiler manages values of that type; in manual mode it is
@@ -220,8 +222,9 @@ fn main() {
 }
 ```
 
-- Declarations use `var name: Type;` or `var name: Type = expression;`. The initializer
-  must be compatible with the declared type.
+- Every local variable declaration requires an initializer:
+  `var name: Type = expression;`. Uninitialized declarations are rejected (`E219`).
+  The initializer must be compatible with the declared type.
 - `const name: Type = expression;` declares an immutable binding with a required
   initializer. Assigning, compound-assigning, or `++`/`--` on a const is rejected
   (`E218`). Const binds the name, not the value's contents: table elements and object
@@ -293,9 +296,8 @@ the right operand is not evaluated when the result is already known (`false && .
   They do not accept strings, enums, native handles, or tables.
 - Equality (`==`, `!=`) accepts matching numeric types, two bools, two strings, two
   values of the same enum type, or two values of the same native type. Strings compare
-  UTF-8 bytes (same semantics as `strings:equals`). Tables have no equality operator.
-  A table or native handle may be compared with `null`; `null` is not comparable with
-  non-nullable types.
+  UTF-8 bytes (same semantics as `strings:equals`). Tables, maps, and sets have no
+  equality operator.
 - Enum and native equality compares i32 values after static type checking. Host-produced
   bool values must be canonical `0` or `1`.
 - There are no bitwise operators, no string ordering operators, no casts, and no `?:`
@@ -362,8 +364,7 @@ return if (ready) "ok" else "fail";
 - Both branches are expressions (calls, interpolation, nested if expressions, etc.),
   not statement blocks; `else` is required. Chains read as `else if (...) ... else ...`.
 - The condition must be `bool` (E105 otherwise). Branch types must be compatible
-  (E107 otherwise); `void` branches are rejected (E105). `null` unifies with
-  reference types as usual.
+  (E107 otherwise); `void` branches are rejected (E105).
 - The statement form `if (cond) { ... }` is unchanged; a bare if expression is not a
   statement — use it in an initializer, assignment, argument, or `return`.
 - In automatic ownership mode the produced value is owned: branch values from local
@@ -473,19 +474,19 @@ fn main() {
   and keyed entries are not supported. Empty literals need an expected element type.
 - A literal's elements must all be compatible with its element type; empty literals are
   compatible with any expected `table<T>` (`E107` covers incompatible mixed elements).
-- The declared type of a table variable is required, and an uninitialized table defaults
-  to `null`. `null` is the only value outside a table for a table-typed variable.
+- The declared type of a table variable is required, and it must be initialized with a
+  table value. There is no null table state.
 - `values.Length` is the element count. `values:Get(index)` and
   `values:Set(index, value)` use zero-based indices. Negative or out-of-range indices
-  trap; reading `Length`/`Get`/`Set` on a null table traps.
+  trap.
 - `values:Append(value)` adds one element at the end, growing the backing storage
   geometrically when needed. `values:Resize(newLength)` changes the element count:
   it keeps the existing prefix, grows capacity when needed, and initializes new
   elements with their type's default value. Negative lengths trap.
 - Growing initializes new slots as zero values (`0`, `0.0`, `false`, enum ordinal
-  `0`, null table/native/record references) and empty strings. Shrinking preserves
-  the prefix. In automatic ownership mode, shrinking releases removed managed
-  elements; newly grown strings are empty immutable strings.
+  `0`), empty strings, and fresh empty maps/sets; record fields receive the same
+  defaults, including fresh empty map/set fields. Shrinking preserves the prefix.
+  In automatic ownership mode, shrinking releases removed managed elements.
 - Tables are mutable and shared by reference: assigning a table or passing it to a
   function copies the reference, not the elements. Strings inside tables are immutable.
 - `table<Record>` uses the same `Append`/`Resize` operations with flat, inline record
@@ -500,14 +501,15 @@ fn main() {
 same method-call syntax as `table<T>`:
 
 ```yenscript
-var index: map<string, int>;
+const index: map<string, int> = map:new();
 index:Set("player", 0);
-if (index:ContainsKey("player")) {
-    const id: int = index:Get("player");
+const found: option<int> = index:TryGet("player");
+if (found:IsSome()) {
+    const id: int = found:Unwrap();
 }
 index:Remove("player");
 
-var seen: set<string>;
+const seen: set<string> = set:new();
 seen:Add("player");
 const present: bool = seen:Contains("player");
 ```
@@ -515,28 +517,66 @@ const present: bool = seen:Contains("player");
 - Keys must be `int`, `string`, `bool`, or a package enum. Other key types are
   rejected (`E105`); `float` and user records are not hashable keys yet.
 - Map values may be any non-void type, including `float`, strings, records, tables,
-  native handles, and nested maps/sets. Nullable value types may be set to `null`;
-  `null` is not a value for `int`, `float`, `bool`, strings, enums, maps, or sets.
+  native handles, and nested maps/sets. There is no null value; use `option<V>` when
+  a missing or absent value is meaningful.
 - `map` methods: `Length`, `Set(key, value)` (returns `void`), `Get(key)`,
-  `ContainsKey(key)` (alias `Contains`), `Remove(key)` (returns `bool`), and
-  `Clear()`. A missing `Get` traps; check `ContainsKey` or use `Remove` when the
-  key may be absent.
+  `TryGet(key)` (returns `option<V>`), `ContainsKey(key)` (alias `Contains`),
+  `Remove(key)` (returns `bool`), `Clear()`, `Keys()` (`table<K>`), and `Values()`
+  (`table<V>`). `Get` traps when the key is absent; use `TryGet` or `ContainsKey`
+  when absence is possible.
 - `set` methods: `Length`, `Add(value)` (returns `true` if inserted), `Contains(value)`,
-  `Remove(value)` (returns `bool`), and `Clear()`.
-- Maps and sets are reference values. An uninitialized `var` of a map/set type is
-  automatically an empty container; `var` is required because there is no literal
-  or constructor expression yet. `const` needs an initializer, for example a copy
-  of another initialized map/set.
-- `null` is not assignable to or comparable with a map/set. Map/set keys cannot be
-  null. A `map`/`set` stored in an explicitly initialized record/table slot keeps
-  the normal reference rules; there is no automatic empty constructor for slots
-  initialised by `table:Resize` or record defaulting yet.
+  `Remove(value)` (returns `bool`), `Clear()`, and `Items()` / `Values()` (`table<K>`).
+- Maps and sets are non-null reference values. Create empty containers with
+  `map:new()` and `set:new()`; the expected declaration/field type supplies `K` and
+  `V`. There is no map/set literal syntax, and every local variable must be
+  initialized.
+- `table:Resize` creates fresh empty maps/sets for new map/set elements and for
+  map/set fields of record-table elements. Record literals must provide their
+  fields explicitly (using `map:new()`/`set:new()` when needed).
 - Under automatic ownership, containers retain managed keys/values and release
   their storage and entries when the last reference is released. Manual ownership
   leaves allocation lifetime to the caller/instance, as with tables and records.
 
-There is no map/set iteration API, literal syntax, or `TryGet`/`option` result yet;
-those are planned with the remaining language work.
+Iteration over the returned tables uses `for-in`:
+
+```yenscript
+for (const key: string in index:Keys()) {
+    console:print(key);
+}
+for (const value: int in index:Values()) {
+    console:print(convert:intToString(value));
+}
+```
+
+`for (const item: T in tableExpression) { ... }` iterates a `table<T>` in index
+order. `break` and `continue` work as in ordinary loops. To iterate a map direct by
+keys or values, use `Keys()`/`Values()`; to iterate a set, use `Items()`.
+
+## Options and results
+
+`option<T>` and `result<T, E>` are built-in tagged value types. They replace `null`
+and trap-only absence/error APIs:
+
+```yenscript
+const maybe: option<int> = some(42);
+if (maybe:IsSome()) { console:print(convert:intToString(maybe:Unwrap())); }
+const missing: option<int> = none();
+const present: bool = missing:IsNone();
+
+const good: result<int, string> = ok(7);
+const bad: result<int, string> = err("failed");
+if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
+```
+
+- Option constructors: `some(value)` and `none()`. Methods: `IsSome()`, `IsNone()`,
+  and `Unwrap()`; `Unwrap` traps on `none()`.
+- Result constructors: `ok(value)` and `err(error)`. Methods: `IsOk()`, `IsErr()`,
+  `Unwrap()` (traps on `err`), and `UnwrapErr()` (traps on `ok`).
+- Constructor names are case-insensitive. `none()`/`err(error)` may use the expected
+  surrounding type to supply an as-yet-unknown type parameter.
+- Option/result values are always non-null; there is no way to write a language
+  `null` literal. Under automatic ownership, their managed payloads are retained
+  and released with the value.
 
 ## Records
 
@@ -584,13 +624,13 @@ fn main() {
 - Field access `v.x` reads; `v.x = e` writes (E106 for unknown fields). A `const`
   record binding forbids rebinding (E218) but allows field mutation, like const tables.
 - `table<Record>` is **flat**: elements are stored inline (no per-element descriptors),
-  cache-friendly for iteration. `Get` copies an element out; `Set` copies in; null
-  elements are rejected (E105). Out-of-range indices trap.
+  cache-friendly for iteration. `Get` copies an element out; `Set` copies in;
+  out-of-range indices trap.
 - `==`/`!=` compare records field-wise (nested records recursively; string/table fields
-  by reference). Null and nested-null record comparisons are safe and return false for
-  null versus non-null. Other operators are not supported on records.
-- Records are null-able references; field access on null traps. In automatic ownership
-  mode records are managed: copies retain managed fields, releases walk them.
+  by reference). Null compares do not exist. Other operators are not supported on records.
+- Records are non-null references created by record literals; every field must be
+  initialized. In automatic ownership mode records are managed: copies retain managed
+  fields, releases walk them.
 - ECS-style data-oriented code falls out naturally: entities as `table<int>`, components
   as parallel `table<Component>`, systems as functions iterating indices (see the
   `records` and `records-auto` fixtures). Records are source-level values; exported
@@ -602,7 +642,7 @@ fn main() {
   They are not null-terminated and their length is counted in bytes.
 - String literals support `\"`, `\\`, `\n`, `\r`, and `\t`. Other characters are stored as
   their UTF-8 bytes. Raw line breaks are rejected by the lexer.
-- An uninitialized string is the empty string. `null` is not a string value.
+- Every string variable requires an initializer. String values are never null.
 - `value.Length` is the UTF-8 byte length; `strings:byteLength(value)` returns the same
   count. Equality is bytewise (`==`/`!=`/`strings:equals`).
 - There is no indexing, slicing, iteration, or comparison ordering syntax on strings
@@ -782,7 +822,7 @@ exceed 4 MiB, and host-supplied package text may not exceed 16 MiB in total (`E2
 
 Not implemented in the language or current built-in packages:
 
-- classes, user-defined generics, `result`/`option`, closures, and
+- classes, user-defined generics, closures, and
   exceptions;
 - mutable module variables/globals (top-level compile-time `const` is supported);
 - named imports and `?:`;

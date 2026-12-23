@@ -74,9 +74,13 @@ compiler; see [roadmap.md](roadmap.md).
   `strings` from `system` instead of duplicating string/number bridges.
 - Added built-in `map<K,V>` and `set<K>` types with open-addressing hashing,
   int/string/bool/enum keys, owned managed values under automatic ownership,
-  `Set`/`Get`/`ContainsKey`/`Remove`/`Clear`, and `Add`/`Contains`/`Remove`/`Clear`
-  for sets. Maps/sets are non-null and uninitialized local `var` declarations
-  create empty containers.
+  `Set`/`Get`/`TryGet`/`ContainsKey`/`Remove`/`Clear`, and
+  `Add`/`Contains`/`Remove`/`Clear` for sets. Added `map:new()`/`set:new()`
+  constructors, `Keys`/`Values`/`Items`, and table `for-in` iteration.
+- Removed the `null` literal from the language. Added built-in `option<T>` and
+  `result<T,E>` values with `some`/`none`/`ok`/`err` constructors and
+  `IsSome`/`IsNone`/`Unwrap`/`IsOk`/`IsErr`/`UnwrapErr` methods. Every local
+  variable declaration now requires an initializer (`E219`).
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

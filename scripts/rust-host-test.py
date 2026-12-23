@@ -21,7 +21,7 @@ def run(host, directory):
         assert result.returncode == 0, (name, result.stderr)
         assert result.stdout.splitlines() == [f"console_{channel}: {message}" for channel, message in messages], (name, result.stdout)
         print(name + ": Rust host output passed")
-    for name in ("trap", "bounds", "null"):
+for name in ("trap", "bounds"):
         result = subprocess.run([str(host), str(directory / (name + ".wasm"))],
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         assert result.returncode == 1, (name, result.returncode, result.stderr)

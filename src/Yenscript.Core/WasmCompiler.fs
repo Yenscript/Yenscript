@@ -242,6 +242,21 @@ module WasmCompiler =
             | _ -> abort "E105" "set element type must be int, string, bool, or enum" pos
 
             Ty.Set t
+        | OptionType element ->
+            let t = resolveType packages syntax owner pos element
+
+            if t = Ty.Void then
+                abort "E104" "option<void> is invalid" pos
+
+            Ty.Option t
+        | ResultType(okType, errorType) ->
+            let ok = resolveType packages syntax owner pos okType
+            let error = resolveType packages syntax owner pos errorType
+
+            if ok = Ty.Void || error = Ty.Void then
+                abort "E104" "result cannot contain void" pos
+
+            Ty.Result(ok, error)
         | NamedType [ t ] when List.contains t [ "int"; "bool"; "float"; "string"; "void" ] ->
             match t with
             | "int" -> Ty.Int
@@ -749,10 +764,14 @@ module WasmCompiler =
                     "map.set.string", "map_set_string", [ "map", "int"; "key", "string"; "value", "int"; "retain", "int" ], "int"
                     "map.get.int", "map_get_int", [ "map", "int"; "key", "int" ], "int"
                     "map.get.string", "map_get_string", [ "map", "int"; "key", "string" ], "int"
+                    "map.try_get.int", "map_try_get_int", [ "map", "int"; "key", "int" ], "int"
+                    "map.try_get.string", "map_try_get_string", [ "map", "int"; "key", "string" ], "int"
                     "map.contains.int", "map_contains_int", [ "map", "int"; "key", "int" ], "int"
                     "map.contains.string", "map_contains_string", [ "map", "int"; "key", "string" ], "int"
                     "map.remove.int", "map_remove_int", [ "map", "int"; "key", "int" ], "int"
-                    "map.remove.string", "map_remove_string", [ "map", "int"; "key", "string" ], "int" ] ->
+                    "map.remove.string", "map_remove_string", [ "map", "int"; "key", "string" ], "int"
+                    "map.keys", "map_keys", [ "map", "int" ], "int"
+                    "map.values", "map_values", [ "map", "int" ], "int" ] ->
                   let signature: HostSignature =
                       { Name = name
                         Parameters = parameters |> List.map (fun (parameter, typ) -> parameter, NamedType [ typ ])
@@ -1047,6 +1066,8 @@ module WasmCompiler =
                         | Ty.Table _
                         | Ty.Map _
                         | Ty.Set _
+                        | Ty.Option _
+                        | Ty.Result _
                         | Ty.Record _ -> true
                         | _ -> false))
 
@@ -1198,7 +1219,9 @@ module WasmCompiler =
                 | Ty.String
                 | Ty.Table _
                 | Ty.Map _
-                | Ty.Set _ -> [ ManagedRetain ]
+                | Ty.Set _
+                | Ty.Option _
+                | Ty.Result _ -> [ ManagedRetain ]
                 | Ty.Record name ->
                     let tmp = allocateLocal ValType.I32
 
@@ -1338,6 +1361,55 @@ module WasmCompiler =
                           @ [ LocalGet ptr; TableFreePayload 4; LocalGet ptr; ManagedFree ],
                           []
                       ) ]
+                | Ty.Option payload ->
+                    let ptr = allocateLocal ValType.I32
+                    let count = allocateLocal ValType.I32
+
+                    let releasePayload =
+                        if isManaged payload then
+                            [ LocalGet ptr; Load(storageType payload, 4) ]
+                            @ managedReleaseCode payload position
+                        else
+                            []
+
+                    [ LocalSet ptr
+                      LocalGet ptr
+                      ManagedDec
+                      LocalSet count
+                      LocalGet count
+                      IfBlock(releasePayload @ [ LocalGet ptr; ManagedFree ], []) ]
+                | Ty.Result(okType, errorType) ->
+                    let ptr = allocateLocal ValType.I32
+                    let count = allocateLocal ValType.I32
+
+                    let releasePayload =
+                        if isManaged okType || isManaged errorType then
+                            let okRelease =
+                                if isManaged okType then
+                                    [ LocalGet ptr; Load(storageType okType, 4) ]
+                                    @ managedReleaseCode okType position
+                                else
+                                    []
+
+                            let errorRelease =
+                                if isManaged errorType then
+                                    [ LocalGet ptr; Load(storageType errorType, 4) ]
+                                    @ managedReleaseCode errorType position
+                                else
+                                    []
+
+                            [ LocalGet ptr
+                              Load(ValType.I32, 0)
+                              IfBlock(okRelease, errorRelease) ]
+                        else
+                            []
+
+                    [ LocalSet ptr
+                      LocalGet ptr
+                      ManagedDec
+                      LocalSet count
+                      LocalGet count
+                      IfBlock(releasePayload @ [ LocalGet ptr; ManagedFree ], []) ]
                 | Ty.Map _
                 | Ty.Set _ ->
                     let ptr = allocateLocal ValType.I32
@@ -2319,6 +2391,56 @@ module WasmCompiler =
                     if Map.containsKey name locals then
                         abort "E108" "A local value is not callable" expr.Span.Start
 
+                    let makeTagged (tag: int) (payloadType: Ty) (payloadCode: WasmInstruction list) =
+                        let temp = allocateLocal ValType.I32
+                        let fields =
+                            [ ValType.I32, [ i32 tag ]
+                              storageType payloadType, payloadCode ]
+
+                        if automatic then
+                            NewManagedRecord(temp, fields)
+                        else
+                            NewRecord(temp, fields)
+
+                    let constructorResult =
+                        match name, args with
+                        | name, [ arg ] when ignoreCaseEquals name "some" ->
+                            let actual, code =
+                                let actual, code = expression locals arg
+
+                                if automatic && isManaged actual then
+                                    actual, managedExpression locals arg |> snd
+                                else
+                                    actual, code
+
+                            Some(Ty.Option actual, [ makeTagged 1 actual code ])
+                        | name, [] when ignoreCaseEquals name "none" ->
+                            Some(Ty.Option Ty.Unknown, [ makeTagged 0 Ty.Int [ i32 0 ] ])
+                        | name, [ arg ] when ignoreCaseEquals name "ok" ->
+                            let actual, code =
+                                let actual, code = expression locals arg
+
+                                if automatic && isManaged actual then
+                                    actual, managedExpression locals arg |> snd
+                                else
+                                    actual, code
+
+                            Some(Ty.Result(actual, Ty.Unknown), [ makeTagged 1 actual code ])
+                        | name, [ arg ] when ignoreCaseEquals name "err" ->
+                            let actual, code =
+                                let actual, code = expression locals arg
+
+                                if automatic && isManaged actual then
+                                    actual, managedExpression locals arg |> snd
+                                else
+                                    actual, code
+
+                            Some(Ty.Result(Ty.Unknown, actual), [ makeTagged 0 actual code ])
+                        | _ -> None
+
+                    match constructorResult with
+                    | Some(resultType, code) -> resultType, code
+                    | None ->
                     let target =
                         match Map.tryFind name signatures with
                         | Some(call, parameters, result) -> Some(FunctionCall call, parameters, result)
@@ -2359,6 +2481,18 @@ module WasmCompiler =
 
                         let arguments, cleanup = argumentsCode locals args parameters
                         ret, arguments @ [ instruction ] @ cleanup
+                | ColonCall({ Kind = Name "map" }, methodName, []) when
+                    ignoreCaseEquals methodName "new"
+                    && not (Map.containsKey "map" locals)
+                    && not (Map.containsKey "map" aliases)
+                    ->
+                    Ty.Map(Ty.Unknown, Ty.Unknown), [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
+                | ColonCall({ Kind = Name "set" }, methodName, []) when
+                    ignoreCaseEquals methodName "new"
+                    && not (Map.containsKey "set" locals)
+                    && not (Map.containsKey "set" aliases)
+                    ->
+                    Ty.Set Ty.Unknown, [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
                 | ColonCall(receiver, name, args) ->
                     let objectName reference objectLiteral =
                         canonicalName reference (Map.keys packages.[reference].Objects) objectLiteral
@@ -2699,6 +2833,45 @@ module WasmCompiler =
                                 else
                                     []
 
+                            let containerFields =
+                                fields
+                                |> List.filter (fun f ->
+                                    match f.Ty with
+                                    | Ty.Map _
+                                    | Ty.Set _ -> true
+                                    | _ -> false)
+
+                            let initializeContainers =
+                                if not containerFields.IsEmpty then
+                                    let stores =
+                                        containerFields
+                                        |> List.collect (fun f ->
+                                            [ LocalGet resizeAddress
+                                              HostFunctionCall(runtimeCall "map.create" expr.Span.Start)
+                                              Store(f.Storage, f.Offset) ])
+
+                                    [ LocalGet oldLenLocal
+                                      LocalSet resizeIndex
+                                      WhileBlock(
+                                          [ LocalGet resizeIndex
+                                            LocalGet newLenLocal
+                                            Numeric(ValType.I32, NumericOp.LessThan) ],
+                                          [ LocalGet tableLocal
+                                            Load(ValType.I32, 8)
+                                            LocalGet resizeIndex
+                                            i32 elementSize
+                                            Numeric(ValType.I32, NumericOp.Multiply)
+                                            Numeric(ValType.I32, NumericOp.Add)
+                                            LocalSet resizeAddress ]
+                                          @ stores
+                                          @ [ LocalGet resizeIndex
+                                              i32 1
+                                              Numeric(ValType.I32, NumericOp.Add)
+                                              LocalSet resizeIndex ]
+                                      ) ]
+                                else
+                                    []
+
                             Ty.Void,
                             value
                             @ [ LocalSet tableLocal ]
@@ -2709,6 +2882,7 @@ module WasmCompiler =
                             @ releaseRemoved
                             @ [ LocalGet tableLocal; LocalGet newLenLocal; TableResize elementSize ]
                             @ initializeStrings
+                            @ initializeContainers
                             @ releaseReceiver ()
                         | _ -> abort "E105" "Use table:Get(int) or table:Set(int, element)" expr.Span.Start
                     | Some(Ty.Table element, value) ->
@@ -2920,6 +3094,27 @@ module WasmCompiler =
                                 else
                                     []
 
+                            let initializeContainers =
+                                match element with
+                                | Ty.Map _
+                                | Ty.Set _ ->
+                                    [ LocalGet oldLenLocal
+                                      LocalSet resizeIndex
+                                      WhileBlock(
+                                          [ LocalGet resizeIndex
+                                            LocalGet newLenLocal
+                                            Numeric(ValType.I32, NumericOp.LessThan) ],
+                                          [ LocalGet tableLocal
+                                            LocalGet resizeIndex
+                                            HostFunctionCall(runtimeCall "map.create" expr.Span.Start)
+                                            TableSet ValType.I32
+                                            LocalGet resizeIndex
+                                            i32 1
+                                            Numeric(ValType.I32, NumericOp.Add)
+                                            LocalSet resizeIndex ] )
+                                    ]
+                                | _ -> []
+
                             Ty.Void,
                             value
                             @ [ LocalSet tableLocal ]
@@ -2930,6 +3125,7 @@ module WasmCompiler =
                             @ releaseRemoved
                             @ [ LocalGet tableLocal; LocalGet newLenLocal; TableResize 4 ]
                             @ initializeStrings
+                            @ initializeContainers
                             @ releaseReceiver ()
                         | _ -> abort "E105" "Use table:Get(int) or table:Set(int, element)" expr.Span.Start
                     | Some(Ty.Map(keyType, valueType), value) ->
@@ -2979,6 +3175,23 @@ module WasmCompiler =
                             @ keyCleanup
                             @ releaseReceiver ()
                             @ [ LocalGet resultLocal ]
+                        | name, [ keyArg ] when ignoreCaseEquals name "TryGet" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
+
+                            if not (compatible keyType actualKey) then
+                                abort "E105" "Map key type mismatch" expr.Span.Start
+
+                            let optionLocal = allocateLocal ValType.I32
+
+                            Ty.Option valueType,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.try_get." + keySuffix) ]
+                            @ [ LocalSet optionLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet optionLocal ]
                         | name, [ keyArg ] when ignoreCaseEquals name "ContainsKey" || ignoreCaseEquals name "Contains" ->
                             let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
 
@@ -3042,6 +3255,28 @@ module WasmCompiler =
                             value
                             @ [ LocalSet mapLocal; LocalGet mapLocal; callRuntime "map.clear" ]
                             @ releaseReceiver ()
+                        | name, [] when ignoreCaseEquals name "Keys" ->
+                            let tableResult = allocateLocal ValType.I32
+
+                            Ty.Table keyType,
+                            value
+                            @ [ LocalSet mapLocal
+                                LocalGet mapLocal
+                                callRuntime "map.keys"
+                                LocalSet tableResult ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet tableResult ]
+                        | name, [] when ignoreCaseEquals name "Values" ->
+                            let tableResult = allocateLocal ValType.I32
+
+                            Ty.Table valueType,
+                            value
+                            @ [ LocalSet mapLocal
+                                LocalGet mapLocal
+                                callRuntime "map.values"
+                                LocalSet tableResult ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet tableResult ]
                         | _ -> abort "E105" "Use map:Get/Set/ContainsKey/Remove/Clear" expr.Span.Start
                     | Some(Ty.Set(elementType), value) ->
                         let setType = Ty.Set elementType
@@ -3112,7 +3347,149 @@ module WasmCompiler =
                             value
                             @ [ LocalSet setLocal; LocalGet setLocal; callRuntime "map.clear" ]
                             @ releaseReceiver ()
+                        | name, [] when ignoreCaseEquals name "Items" || ignoreCaseEquals name "Values" ->
+                            let tableResult = allocateLocal ValType.I32
+
+                            Ty.Table elementType,
+                            value
+                            @ [ LocalSet setLocal
+                                LocalGet setLocal
+                                callRuntime "map.keys"
+                                LocalSet tableResult ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet tableResult ]
                         | _ -> abort "E105" "Use set:Add/Contains/Remove/Clear" expr.Span.Start
+                    | Some(Ty.Option payload, value) ->
+                        let optionType = Ty.Option payload
+                        let optionLocal = allocateLocal ValType.I32
+                        let resultLocal = allocateLocal (storageType payload)
+                        let boolLocal = allocateLocal ValType.I32
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet optionLocal ] @ managedReleaseCode optionType expr.Span.Start
+                            else
+                                []
+
+                        let payloadRead () =
+                            let load = [ LocalGet optionLocal; Load(storageType payload, 4) ]
+
+                            if automatic && isManaged payload then
+                                load @ managedRetainCode payload expr.Span.Start
+                            else
+                                load
+
+                        match name, args with
+                        | name, [] when ignoreCaseEquals name "IsSome" ->
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet boolLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet boolLocal ]
+                        | name, [] when ignoreCaseEquals name "IsNone" ->
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                Numeric(ValType.I32, NumericOp.IsZero)
+                                LocalSet boolLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet boolLocal ]
+                        | name, [] when ignoreCaseEquals name "Unwrap" ->
+                            payload,
+                            value
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                Numeric(ValType.I32, NumericOp.IsZero)
+                                IfBlock([ Unreachable ], []) ]
+                            @ payloadRead ()
+                            @ [ LocalSet resultLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | _ -> abort "E105" "Use option:IsSome/IsNone/Unwrap" expr.Span.Start
+                    | Some(Ty.Result(okType, errorType), value) ->
+                        let resultType = Ty.Result(okType, errorType)
+                        let resultObjectLocal = allocateLocal ValType.I32
+                        let resultLocal = allocateLocal (storageType okType)
+                        let boolLocal = allocateLocal ValType.I32
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet resultObjectLocal ] @ managedReleaseCode resultType expr.Span.Start
+                            else
+                                []
+
+                        let payloadRead (payloadType: Ty) =
+                            let load = [ LocalGet resultObjectLocal; Load(storageType payloadType, 4) ]
+
+                            if automatic && isManaged payloadType then
+                                load @ managedRetainCode payloadType expr.Span.Start
+                            else
+                                load
+
+                        match name, args with
+                        | name, [] when ignoreCaseEquals name "IsOk" ->
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet resultObjectLocal
+                                LocalGet resultObjectLocal
+                                Load(ValType.I32, 0)
+                                LocalSet boolLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet boolLocal ]
+                        | name, [] when ignoreCaseEquals name "IsErr" ->
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet resultObjectLocal
+                                LocalGet resultObjectLocal
+                                Load(ValType.I32, 0)
+                                Numeric(ValType.I32, NumericOp.IsZero)
+                                LocalSet boolLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet boolLocal ]
+                        | name, [] when ignoreCaseEquals name "Unwrap" ->
+                            okType,
+                            value
+                            @ [ LocalSet resultObjectLocal
+                                LocalGet resultObjectLocal
+                                Load(ValType.I32, 0)
+                                Numeric(ValType.I32, NumericOp.IsZero)
+                                IfBlock([ Unreachable ], []) ]
+                            @ payloadRead okType
+                            @ [ LocalSet resultLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [] when ignoreCaseEquals name "UnwrapErr" ->
+                            let errorLocal = allocateLocal (storageType errorType)
+
+                            errorType,
+                            value
+                            @ [ LocalSet resultObjectLocal
+                                LocalGet resultObjectLocal
+                                Load(ValType.I32, 0)
+                                IfBlock([ Unreachable ], []) ]
+                            @ payloadRead errorType
+                            @ [ LocalSet errorLocal ]
+                            @ releaseReceiver ()
+                            @ [ LocalGet errorLocal ]
+                        | _ -> abort "E105" "Use result:IsOk/IsErr/Unwrap/UnwrapErr" expr.Span.Start
                     | _ ->
                         let reference, memberName, receiverValues =
                             match objectTarget, self with
@@ -3945,11 +4322,7 @@ module WasmCompiler =
                             expression locals e
                         | Some e when automatic && isManaged t -> managedExpression locals e
                         | Some e -> expression locals e
-                        | None when (match t with Ty.Map _ | Ty.Set _ -> true | _ -> false) ->
-                            t, [ HostFunctionCall(runtimeCall "map.create" statement.Span.Start) ]
-                        | None when t = Ty.String -> t, [ i32 (stringLiteral "") ]
-                        | None when t = Ty.Float -> t, [ Constant(WasmConstant.F32 0.0f) ]
-                        | None -> t, [ i32 0 ]
+                        | None -> abort "E219" "Variable must be initialized" statement.Span.Start
 
                     if not (compatible t actual) then
                         abort "E105" ("Expected " + format t + ", got " + format actual) statement.Span.Start
@@ -4776,6 +5149,8 @@ module WasmCompiler =
             | TableType inner -> typeRef inner
             | MapType(key, value) -> typeRef key || typeRef value
             | SetType inner -> typeRef inner
+            | OptionType inner -> typeRef inner
+            | ResultType(ok, error) -> typeRef ok || typeRef error
 
         let rec expression (expr: Expr) =
             let check = expression

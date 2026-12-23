@@ -14,11 +14,11 @@ fn bump(p: Bag): Bag {
 }
 
 fn main() {
-    var r: Bag = Bag { name: "a" + "b", inner: Inner { x: 1 } };
+    const r: Bag = Bag { name: "a" + "b", inner: Inner { x: 1 } };
     consume(r.name);
     if (r.name == "ab") { console:print("field-ok"); }
 
-    var b: Bag = r;
+    const b: Bag = r;
     b.inner.x = 9;
     if (r.inner.x == 1) { console:print("var-copy-ok"); }
 
@@ -44,12 +44,7 @@ fn main() {
     }
     console:print("loop-ok");
 
-    const n: Bag = null;
-    if (n == null) { console:print("null-ok"); }
-
     const bumped: Bag = bump(r);
     if (bumped.inner.x == 2 && r.inner.x == 1) { console:print("return-copy-ok"); }
 
-    r = null;
-    b = r;
 }

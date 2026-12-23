@@ -7,6 +7,6 @@ fn main() {
     report(message);
     message = "changed";
     console:warning(message);
-    var empty: string; empty = "";
+    const empty: string = "";
     console:error(empty);
 }

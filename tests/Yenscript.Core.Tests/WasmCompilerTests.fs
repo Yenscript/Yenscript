@@ -203,8 +203,8 @@ module WasmCompilerTests =
     [<InlineData("fn identity(s: string): string { return s; } fn main() { const s: string = identity(\"hello\"); }")>]
     [<InlineData("fn main() { const a: table<int> = {1,2,3}; const n: int = a.Length; }")>]
     [<InlineData("fn main() { const a: table<table<int>> = {{1},{2,3}}; }")>]
-    [<InlineData("fn main() { const a: table<int> = {}; var s: string; s = \"x\"; }")>]
-    [<InlineData("fn accept(a: table<int>) {} fn main() { accept({}); var a: table<int> = {1}; a = {}; a = null; }")>]
+    [<InlineData("fn main() { const a: table<int> = {}; const s: string = \"x\"; }")>]
+    [<InlineData("fn accept(a: table<int>) {} fn main() { accept({}); var a: table<int> = {1}; a = {}; }")>]
     [<InlineData("fn main() { const a: table<table<int>> = {{},{}}; }")>]
     [<InlineData("fn main() { const a: table<table<int>> = {{},{1}}; const b: table<int> = a:Get(1); b:Set(0,2); }")>]
     [<InlineData("fn main() { const a: string = \"a\"; const b: string = a + \"b\"; var c: string = b; c += \"c\"; }")>]
@@ -222,14 +222,11 @@ module WasmCompilerTests =
     [<InlineData("fn main() { const a: table<int> = {1,true}; }", "E107")>]
     [<InlineData("fn main() { const s: string = 1; }", "E105")>]
     [<InlineData("fn main() { var a: table<void>; }", "E104")>]
-    [<InlineData("fn main() { const a: int = null; }", "E105")>]
-    [<InlineData("fn main() { const a: string = null; }", "E105")>]
     [<InlineData("using package system; from system import *; fn main() { const x: string = strings:concat(\"a\", \"b\"); }",
                  "E108")>]
     [<InlineData("fn main() { const a: table<int> = {1}; a:Set(0,true); }", "E105")>]
     [<InlineData("fn main() { const a: table<int> = {1}; a:Append(true); }", "E105")>]
     [<InlineData("fn main() { const a: table<int> = {1}; a:Resize(true); }", "E105")>]
-    [<InlineData("record V { x: int; } fn main() { const a: table<V> = { V { x: 1 } }; a:Append(null); }", "E105")>]
     [<InlineData("fn main() { const a: table<int> = {1}; const x: int = a:Get(false); }", "E105")>]
     let ``memory value type errors are diagnosed`` source code =
         match WasmCompiler.compile source with
@@ -358,7 +355,6 @@ module WasmCompilerTests =
     [<InlineData("fn main() { const x: int = 1.5; }", "E105")>]
     [<InlineData("fn main() { const x: float = 1.0 % 2.0; }", "E105")>]
     [<InlineData("fn main() { const x: float = -true; }", "E105")>]
-    [<InlineData("fn main() { const x: float = null; }", "E105")>]
     let ``float type errors are diagnosed`` source code =
         match WasmCompiler.compile source with
         | Error [ d ] -> Assert.Equal(code, d.Code)
@@ -512,7 +508,6 @@ module WasmCompilerTests =
         | Error errors -> failwithf "%A" errors
 
     [<Theory>]
-    [<InlineData("fn main() { const s: string = $\"{null}\"; }", "E105")>]
     [<InlineData("fn main() { const t: table<int> = {1}; const s: string = $\"{t}\"; }", "E105")>]
     [<InlineData("fn main() { const s: string = $\"unterminated", "E020")>]
     [<InlineData("fn main() { const s: string = $\"bad } brace\"; }", "E020")>]
@@ -531,7 +526,6 @@ module WasmCompilerTests =
     [<InlineData("fn main() { const x: int = 1; const y: int = if (x > 0) x * 2 else 0; }")>]
     [<InlineData("fn main() { const s: string = if (true) $\"v={1}\" else \"no\"; }")>]
     [<InlineData("fn f(): int { return if (true) 1 else 2; } fn main() {}")>]
-    [<InlineData("fn main() { const t: table<int> = if (true) null else {1}; }")>]
     let ``if expressions compile`` source =
         match WasmCompiler.compile source with
         | Ok _ -> ()
@@ -547,7 +541,6 @@ module WasmCompilerTests =
     [<InlineData("fn main() { const x: int = if (true) 1; }", "E020")>]
     [<InlineData("fn main() { const x: int = if (1) 1 else 2; }", "E105")>]
     [<InlineData("fn main() { const x: int = if (true) 1 else \"s\"; }", "E107")>]
-    [<InlineData("fn main() { const s: string = if (true) null else \"x\"; }", "E107")>]
     let ``if expression errors are diagnosed`` source code =
         match WasmCompiler.compile source with
         | Error [ d ] -> Assert.Equal(code, d.Code)
@@ -654,7 +647,6 @@ module WasmCompilerTests =
     [<InlineData("fn main() { const a: Missing = Missing { x: 1 }; }", "E102")>]
     [<InlineData("record V { x: int; } record V { y: int; } fn main() {}", "E112")>]
     [<InlineData("record V { x: int; x: int; } fn main() {}", "E112")>]
-    [<InlineData("record V { x: int; } fn main() { const t: table<V> = { null }; }", "E105")>]
     [<InlineData("record V { x: int; } fn main() { const a: V = V { x: 1 }; a = V { x: 2 }; }", "E218")>]
     let ``record errors are diagnosed`` source code =
         match WasmCompiler.compile source with
@@ -731,7 +723,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``built-in map and set lower with runtime helpers`` () =
         let source =
-            "fn main() { var m: map<string, int>; m:Set(\"a\", 1); const x: int = m:Get(\"a\"); const b: bool = m:Remove(\"a\"); var s: set<string>; s:Add(\"x\"); s:Clear(); }"
+            "fn main() { const m: map<string, int> = map:new(); m:Set(\"a\", 1); const x: int = m:Get(\"a\"); const b: bool = m:Remove(\"a\"); const s: set<string> = set:new(); s:Add(\"x\"); s:Clear(); }"
 
         match WasmCompiler.compile source with
         | Ok wat ->
@@ -740,7 +732,6 @@ module WasmCompilerTests =
         | Error errors -> failwithf "%A" errors
 
     [<Theory>]
-    [<InlineData("fn main() { var m: map<string, int> = null; }")>]
     [<InlineData("fn main() { var m: map<float, int>; }")>]
     [<InlineData("fn main() { var s: set<table<int>>; }")>]
     let ``map and set reject invalid nullability and key types`` source =

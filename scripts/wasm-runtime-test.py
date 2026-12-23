@@ -228,7 +228,7 @@ def run(filename):
     assert len(markers) == fixture["sourceMarkers"], "M1.0 source-marker count regression"
     assert hashlib.sha256(path.with_suffix(".wat").read_bytes()).hexdigest() == fixture["watSha256"], "M1.0 WAT regression"
     assert hashlib.sha256(binary).hexdigest() == fixture["wasmSha256"], "M1.0 WASM regression (pinned WABT 1.0.42 required)"
-    trap_lines = {"trap": 2, "bounds": 3, "null": 3, "float-trap": 6, "convert-trap": 4, "random-trap": 4, "fix-random-trap": 4, "const-trap": 5}
+    trap_lines = {"trap": 2, "bounds": 3, "float-trap": 6, "convert-trap": 4, "random-trap": 4, "fix-random-trap": 4, "const-trap": 5}
     expectations_path = Path(__file__).resolve().parents[1] / "tests/hosts/wasm-expectations.json"
     expectations = json.loads(expectations_path.read_text(encoding="utf-8"))
     assert set(trap_lines) == set(expectations["traps"])

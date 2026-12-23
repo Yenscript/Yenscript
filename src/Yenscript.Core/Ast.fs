@@ -8,6 +8,8 @@ type TypeRef =
     | TableType of elementType: TypeRef
     | MapType of keyType: TypeRef * valueType: TypeRef
     | SetType of elementType: TypeRef
+    | OptionType of elementType: TypeRef
+    | ResultType of okType: TypeRef * errorType: TypeRef
 
 type Expr = { Kind: ExprKind; Span: SourceSpan }
 

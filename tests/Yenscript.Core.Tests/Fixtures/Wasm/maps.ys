@@ -8,7 +8,7 @@ record Item {
 }
 
 fn main() {
-    var names: map<string, int>;
+    var names: map<string, int> = map:new();
     names:Set("a", 1);
     names:Set("b", 2);
     names:Set("a", 3);
@@ -20,7 +20,7 @@ fn main() {
     names:Clear();
     console:print(convert:intToString(names.Length));
 
-    var strings: map<string, string>;
+    var strings: map<string, string> = map:new();
     const parts: table<string> = {"alpha", "beta"};
     const dynamicKey: string = "k" + parts:Get(0);
     strings:Set(dynamicKey, "one" + parts:Get(1));
@@ -31,30 +31,30 @@ fn main() {
     console:print(convert:boolToString(strings:Remove("xy")));
     console:print(convert:boolToString(strings:Remove("xy")));
 
-    var floats: map<string, float>;
+    var floats: map<string, float> = map:new();
     floats:Set("half", 0.5);
     console:print(convert:floatToString(floats:Get("half")));
 
-    var items: map<int, Item>;
+    var items: map<int, Item> = map:new();
     items:Set(1, Item { name: "first", count: 7 });
     items:Set(2, Item { name: "second", count: 9 });
     console:print(items:Get(1).name);
     console:print(convert:intToString(items:Get(2).count));
 
-    var inner: map<string, int>;
+    var inner: map<string, int> = map:new();
     inner:Set("z", 9);
-    var outer: map<string, map<string, int>>;
+    var outer: map<string, map<string, int>> = map:new();
     outer:Set("in", inner);
     console:print(convert:intToString(outer:Get("in"):Get("z")));
 
-    var ints: map<int, int>;
+    var ints: map<int, int> = map:new();
     ints:Set(10, 100);
     ints:Set(-5, 50);
     console:print(convert:intToString(ints:Get(10)));
     console:print(convert:intToString(ints:Get(-5)));
     console:print(convert:intToString(ints.Length));
 
-    var grown: map<string, int>;
+    var grown: map<string, int> = map:new();
     for (var i: int = 0; i < 60; i += 1) {
         grown:Set("key" + convert:intToString(i), i);
     }
@@ -67,7 +67,7 @@ fn main() {
     console:print(convert:boolToString(!broken));
     console:print(convert:intToString(grown.Length));
 
-    var seen: set<string>;
+    var seen: set<string> = set:new();
     const itemKey: string = "pre" + "fix";
     console:print(convert:boolToString(seen:Add(itemKey)));
     console:print(convert:boolToString(seen:Add("prefix")));
@@ -76,4 +76,32 @@ fn main() {
     console:print(convert:boolToString(seen:Contains("prefix")));
     seen:Clear();
     console:print(convert:intToString(seen.Length));
+
+    const lookup: map<string, int> = map:new();
+    lookup:Set("x", 10);
+    const found: option<int> = lookup:TryGet("x");
+    if (found:IsSome()) { console:print(convert:intToString(found:Unwrap())); }
+    const missing: option<int> = lookup:TryGet("missing");
+    if (missing:IsNone()) { console:print("none-ok"); }
+    const good: result<int, string> = ok(7);
+    if (good:IsOk()) { console:print(convert:intToString(good:Unwrap())); }
+    const bad: result<int, string> = err("bad");
+    if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
+
+    const iter: map<int, int> = map:new();
+    iter:Set(1, 10);
+    iter:Set(2, 20);
+    console:print(convert:intToString(iter:Keys().Length));
+    var keySum: int = 0;
+    for (const key: int in iter:Keys()) { keySum += key; }
+    console:print(convert:intToString(keySum));
+    var valueSum: int = 0;
+    for (const value: int in iter:Values()) { valueSum += value; }
+    console:print(convert:intToString(valueSum));
+    const setIter: set<int> = set:new();
+    setIter:Add(4);
+    setIter:Add(5);
+    var setSum: int = 0;
+    for (const item: int in setIter:Items()) { setSum += item; }
+    console:print(convert:intToString(setSum));
 }

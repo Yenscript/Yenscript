@@ -6,11 +6,6 @@ from json import *;
 fn main() {
     const doc: Json = json:parse("{\"name\":\"Yen\",\"values\":[1,2.5,true,null],\"nested\":{\"ok\":false}}");
 
-    if (doc == null) {
-        console:print("parse-failed");
-        return;
-    }
-
     console:print(doc:Get("name"):AsString());
 
     const values: Json = doc:Get("values");
@@ -35,9 +30,6 @@ fn main() {
     json:push(items, json:newNull());
     json:set(out, "list", items);
     console:print(json:stringify(out));
-
-    const bad: Json = json:parse("{bad");
-    if (bad == null) { console:print("invalid"); }
 
     const unicode: Json = json:parse("\"\\u00e9\\ud83d\\ude00\"");
     console:print(unicode:AsString());
