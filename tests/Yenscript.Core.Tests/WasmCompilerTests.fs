@@ -801,3 +801,32 @@ module WasmCompilerTests =
         match WasmCompiler.compile source with
         | Ok _ -> ()
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``unchecked arithmetic directive removes checked helpers`` () =
+        let source =
+            "@UncheckedArithmetic; fn add(a: int, b: int): int { return a + b; } fn main() { const x: int = add(2147483647, 1); }"
+
+        match WasmCompiler.compile source with
+        | Ok wat ->
+            Assert.DoesNotContain("checked_add", wat)
+            Assert.Contains("i32.add", wat)
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``unsafe scalar table access compiles`` () =
+        let source =
+            "fn main() { const t: table<int> = {1, 2}; const x: int = t:GetUnchecked(0); t:SetUnchecked(0, x + 1); }"
+
+        match WasmCompiler.compile source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``manual ownership GetView is a borrow`` () =
+        let source =
+            "record R { x: int; } fn main() { const t: table<R> = { R { x: 1 } }; const v: R = t:GetView(0); v.x = 2; }"
+
+        match WasmCompiler.compile source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors

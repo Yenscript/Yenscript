@@ -44,7 +44,8 @@ module WasmIrTests =
         for instruction in flatten fn.Body do
             match instruction with
             | LocalGet local
-            | LocalSet local -> Assert.Equal(locals.[local.Index], local.Type)
+            | LocalSet local
+            | LocalTee local -> Assert.Equal(locals.[local.Index], local.Type)
             | NewTable(temp, elementType, _)
             | NewManagedTable(temp, elementType, _) ->
                 Assert.Equal(ValType.I32, temp.Type)
@@ -63,11 +64,15 @@ module WasmIrTests =
                 let called = ir.Hosts |> List.find (fun h -> h.Index = target.Index)
                 Assert.Equal(called.Signature, target.Signature)
             | FunctionReturn result -> Assert.Equal<ValType list>(fn.Signature.Results, Option.toList result)
-            | TableGetInline(tableLocal, indexLocal, elementType) ->
+            | TableGetInline(tableLocal, indexLocal, elementType)
+            | TableGetInlineNonNull(tableLocal, indexLocal, elementType)
+            | TableGetInlineUnchecked(tableLocal, indexLocal, elementType) ->
                 Assert.Equal(ValType.I32, locals.[tableLocal.Index])
                 Assert.Equal(ValType.I32, locals.[indexLocal.Index])
                 Assert.True(elementType = ValType.I32 || elementType = ValType.F32)
-            | TableSetInline(tableLocal, indexLocal, valueLocal, elementType) ->
+            | TableSetInline(tableLocal, indexLocal, valueLocal, elementType)
+            | TableSetInlineNonNull(tableLocal, indexLocal, valueLocal, elementType)
+            | TableSetInlineUnchecked(tableLocal, indexLocal, valueLocal, elementType) ->
                 Assert.Equal(ValType.I32, locals.[tableLocal.Index])
                 Assert.Equal(ValType.I32, locals.[indexLocal.Index])
                 Assert.Equal(elementType, locals.[valueLocal.Index])
