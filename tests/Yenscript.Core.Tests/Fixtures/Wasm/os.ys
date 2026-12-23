@@ -23,5 +23,57 @@ fn main() {
     if (arguments.Length >= 0) {
         console:print("args-ok");
     }
+    const epochDateTime: DateTime = dateTimeFromEpochSeconds(946684800);
+    const parsedDateTime: DateTime = parseIso("2024-02-29T12:34:56Z");
+    const offsetDateTime: DateTimeOffset = toDateTimeOffset(
+        parseIso("2000-01-01T03:00:00"),
+        10800
+    );
+    const durationA: Duration = durationFromSeconds(60);
+    const durationB: Duration = durationFromSeconds(30);
+    const totalDuration: Duration = durationAdd(durationA, durationB);
+    if (epochDateTime.year == 2000
+        && epochDateTime.month == 1
+        && epochDateTime.day == 1
+        && epochDateTime.hour == 0
+        && epochDateTime.minute == 0
+        && epochDateTime.second == 0
+        && parseIso("2000-01-01T00:00:00Z").year == 2000
+        && isLeapYear(2000)
+        && !isLeapYear(1900)
+        && daysInMonth(2000, 2) == 29
+        && daysInMonth(1900, 2) == 28
+        && parsedDateTime.year == 2024
+        && parsedDateTime.month == 2
+        && parsedDateTime.day == 29
+        && formatIso(parsedDateTime) == "2024-02-29T12:34:56Z"
+        && addDays(epochDateTime, 1).day == 2
+        && addDuration(epochDateTime, totalDuration).minute == 1
+        && epochSecondsFromDateTime(epochDateTime) == 946684800
+        && epochSecondsFromDateTime(toUtcDateTime(offsetDateTime)) == 946684800
+        && durationSeconds(durationSub(durationA, durationB)) == 30
+        && nowUtc().year >= 2024) {
+        console:print("datetime-ok");
+    }
+    const rawArguments: table<string> = {
+        "--verbose",
+        "--output=out.txt",
+        "-q",
+        "input.ys",
+        "--",
+        "--literal"
+    };
+    const parsedArguments: ParsedArgs = parseArgs(rawArguments);
+    if (flag(parsedArguments, "verbose")
+        && flag(parsedArguments, "q")
+        && !flag(parsedArguments, "missing")
+        && option(parsedArguments, "output") == "out.txt"
+        && hasOption(parsedArguments, "output")
+        && !hasOption(parsedArguments, "missing")
+        && parsedArguments.positionals.Length == 2
+        && parsedArguments.positionals:Get(0) == "input.ys"
+        && parsedArguments.positionals:Get(1) == "--literal") {
+        console:print("args-parse-ok");
+    }
     console:print("os-ok");
 }
