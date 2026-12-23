@@ -1,0 +1,17 @@
+using package system;
+from system import *;
+
+fn main() {
+    const n: int = 1000000;
+    const s: set<int> = set:new();
+
+    for (var i: int = 0; i < n; i += 1) {
+        s:Add(i * 7);
+    }
+
+    var hits: int = 0;
+    for (var i: int = 0; i < n; i += 1) {
+        if (s:Contains(i * 3)) { hits += 1; }
+    }
+    console:print(convert:intToString(hits));
+}

@@ -7,14 +7,7 @@ module Yenscript.Core.WasmMaps
 let functions =
     """
   (func $map_zero (param $ptr i32) (param $bytes i32)
-    (local $end i32)
-    (local.set $end (i32.add (local.get $ptr) (local.get $bytes)))
-    (block $done
-      (loop $loop
-        (br_if $done (i32.ge_u (local.get $ptr) (local.get $end)))
-        (i32.store (local.get $ptr) (i32.const 0))
-        (local.set $ptr (i32.add (local.get $ptr) (i32.const 4)))
-        (br $loop))))
+    (memory.fill (local.get $ptr) (i32.const 0) (local.get $bytes)))
   (func $map_alloc_slots (param $cap i32) (result i32)
     (local $ptr i32)
     (local.set $ptr (call $alloc (i32.mul (local.get $cap) (i32.const 12))))
@@ -31,6 +24,7 @@ let functions =
     (local $h i32)
     (local $len i32)
     (local $i i32)
+    (local $ptr i32)
     (if (i32.eqz (local.get $kind))
       (then
         (local.set $h (i32.xor (local.get $key) (i32.shr_u (local.get $key) (i32.const 16))))
@@ -39,14 +33,15 @@ let functions =
         (local.set $h (i32.mul (local.get $h) (i32.const 0x846ca68b)))
         (local.set $h (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16))))
         (return (i32.and (local.get $h) (i32.sub (local.get $cap) (i32.const 1))))))
-    (local.set $len (call $builtin_byte_length (local.get $key)))
+    (local.set $len (i32.load offset=4 (local.get $key)))
+    (local.set $ptr (i32.load (local.get $key)))
     (local.set $h (i32.const 0x811c9dc5))
     (block $done
       (loop $loop
         (br_if $done (i32.ge_u (local.get $i) (local.get $len)))
         (local.set $h
           (i32.mul
-            (i32.xor (local.get $h) (call $builtin_byte_at (local.get $key) (local.get $i)))
+            (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (local.get $i))))
             (i32.const 0x01000193)))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $loop)))
@@ -54,15 +49,20 @@ let functions =
   (func $map_string_equal (param $a i32) (param $b i32) (result i32)
     (local $len i32)
     (local $i i32)
-    (local.set $len (call $builtin_byte_length (local.get $a)))
-    (if (i32.ne (local.get $len) (call $builtin_byte_length (local.get $b)))
+    (local $aPtr i32)
+    (local $bPtr i32)
+    (if (i32.eq (local.get $a) (local.get $b)) (then (return (i32.const 1))))
+    (local.set $len (i32.load offset=4 (local.get $a)))
+    (if (i32.ne (local.get $len) (i32.load offset=4 (local.get $b)))
       (then (return (i32.const 0))))
+    (local.set $aPtr (i32.load (local.get $a)))
+    (local.set $bPtr (i32.load (local.get $b)))
     (block $done
       (loop $loop
         (br_if $done (i32.ge_u (local.get $i) (local.get $len)))
         (if (i32.ne
-               (call $builtin_byte_at (local.get $a) (local.get $i))
-               (call $builtin_byte_at (local.get $b) (local.get $i)))
+               (i32.load8_u (i32.add (local.get $aPtr) (local.get $i)))
+               (i32.load8_u (i32.add (local.get $bPtr) (local.get $i))))
           (then (return (i32.const 0))))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $loop)))

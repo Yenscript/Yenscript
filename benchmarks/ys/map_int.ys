@@ -1,0 +1,25 @@
+using package system;
+from system import *;
+
+fn main() {
+    const n: int = 500000;
+    const m: map<int, int> = map:new();
+
+    for (var i: int = 0; i < n; i += 1) {
+        m:Set(i, i * 2);
+    }
+
+    var sum: int = 0;
+    for (var i: int = 0; i < n; i += 1) {
+        sum = (sum + m:Get(i)) % 1000000007;
+    }
+
+    for (var i: int = 0; i < 50000; i += 1) {
+        m:Set(i, m:Get(i) + 1);
+    }
+
+    for (var i: int = 0; i < n; i += 1) {
+        sum = (sum + m:Get(i)) % 1000000007;
+    }
+    console:print(convert:intToString(sum));
+}

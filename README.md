@@ -244,6 +244,10 @@ host-callable exports. The same modules are executed under Node/V8 (no fuel acco
 also builds the default host Yenrun and runs the console-compatible fixtures and a
 packed executable with it.
 
+The [benchmark suite](benchmarks/README.md) compares eight matching Yenscript
+and C# workloads, validates their checksums, and records end-to-end wall-clock
+results.
+
 ```sh
 python -I -m pip install wasmtime==38.0.0
 bash scripts/wasm-integration.sh

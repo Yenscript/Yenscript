@@ -1,0 +1,12 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+fn main() {
+    var total: int = 0;
+    for (var i: int = 0; i < 2000000; i += 1) {
+        const s: string = "v-" + convert:intToString(i % 1000);
+        total += strings:byteLength(s);
+    }
+    console:print(convert:intToString(total));
+}

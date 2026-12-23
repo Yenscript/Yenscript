@@ -1,0 +1,28 @@
+using package system;
+from system import *;
+
+fn main() {
+    const n: int = 10000;
+    const a: table<int> = {};
+    a:Resize(n);
+
+    for (var i: int = 0; i < n; i += 1) {
+        a:Set(i, (i * 7919 + 13) % 100000);
+    }
+
+    for (var i: int = 1; i < n; i += 1) {
+        const key: int = a:Get(i);
+        var j: int = i - 1;
+        while (j >= 0 && a:Get(j) > key) {
+            a:Set(j + 1, a:Get(j));
+            j -= 1;
+        }
+        a:Set(j + 1, key);
+    }
+
+    var checksum: int = 0;
+    for (var i: int = 0; i < n; i += 1) {
+        checksum = (checksum + a:Get(i) * (i % 17 + 1)) % 1000000007;
+    }
+    console:print(convert:intToString(checksum));
+}

@@ -1,0 +1,19 @@
+using package system;
+from system import *;
+
+fn main() {
+    const n: int = 200000;
+    const m: map<string, int> = map:new();
+
+    for (var i: int = 0; i < n; i += 1) {
+        const key: string = "key-" + convert:intToString(i);
+        m:Set(key, i);
+    }
+
+    var sum: int = 0;
+    for (var i: int = 0; i < n; i += 1) {
+        const key: string = "key-" + convert:intToString(i);
+        sum = (sum + m:Get(key)) % 1000000007;
+    }
+    console:print(convert:intToString(sum));
+}

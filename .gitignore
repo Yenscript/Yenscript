@@ -36,3 +36,4 @@ GEMINI.md
 *.pfx
 *.p12
 /dist/
+benchmarks/.build/

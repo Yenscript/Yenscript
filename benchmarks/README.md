@@ -1,0 +1,82 @@
+# Yenscript benchmarks
+
+The benchmark suite compares Yenscript programs with matching C# programs.
+Every workload is compiled once and then executed as a separate process; the
+reported number is the median wall-clock time of the full process invocation.
+Both implementations must print the same checksum or the runner fails.
+
+## Workloads
+
+| Name | Yenscript file | C# counterpart | Exercises |
+| --- | --- | --- | --- |
+| `arith` | `ys/arith.ys` | `Program.cs:Arith` | Tight integer loop, checked arithmetic, branches |
+| `fib` | `ys/fib.ys` | `Program.cs:Fib` | Recursive function calls |
+| `sort` | `ys/sort.ys` | `Program.cs:Sort` | `table<int>` indexing, mutation, insertion sort |
+| `map_int` | `ys/map_int.ys` | `Program.cs:MapInt` | Built-in `map<int, int>` insert/get/update |
+| `map_string` | `ys/map_string.ys` | `Program.cs:MapString` | String hashing/equality, `map<string, int>` |
+| `set_int` | `ys/set_int.ys` | `Program.cs:SetInt` | Built-in `set<int>` insertion and membership |
+| `string_builder` | `ys/string_builder.ys` | `Program.cs:StringBuilderBench` | Automatic ownership string append |
+| `allocations` | `ys/allocations.ys` | `Program.cs:Allocations` | Short-lived managed strings and integer conversion |
+
+All Yenscript files avoid benchmark-only output except for the final checksum.
+`string_builder` and `allocations` use `@AutomaticOwnershipManagment`; the rest
+use Manual ownership.
+
+## Running
+
+Build the compiler and `yenrun`, then from the repository root:
+
+```powershell
+python benchmarks/run_benchmarks.py --repeats 3 --warmups 1 `
+    --json benchmarks/results/latest.json `
+    --markdown benchmarks/results/latest.md
+```
+
+The script builds `benchmarks/csharp/Yenscript.Benchmarks.csproj` in Release
+mode, compiles each `.ys` file with `dist/yenscriptc.exe`, and runs the
+resulting `.wasm` through `dist/yenrun.exe`. It cross-checks checksums after
+every run. On non-Windows platforms the script looks for `dist/yenscriptc`
+and `dist/yenrun`; pass `--compiler`/`--yenrun` to override the paths.
+
+Useful options:
+
+- `--filter arith,map_string` runs selected workloads.
+- `--compiler-dll src/Yenscript.Cli/bin/Release/net9.0/yenscriptc.dll`
+  uses a framework-dependent compiler DLL during development.
+- `--rebuild-csharp` forces the C# project to be rebuilt.
+- `--timeout`, `--fuel`, `--max-memory-mib` are available in the script; the
+  runner uses 512 MiB and 100 billion fuel units for the checked-in suite.
+
+Each invocation includes process startup and WebAssembly load/instantiation.
+This is a deliberately end-to-end comparison, not a pure in-process compute
+microbenchmark. Warm-up runs happen before timed runs. Results are
+machine-specific; `results/` records the baseline and current numbers from
+the development environment.
+
+## Runtime optimizations measured by the suite
+
+- `map` string hashing and equality now read the string descriptor and payload
+  directly instead of calling `strings:byteAt` for every byte; equality also
+  has a pointer-equality fast path.
+- Map slot clearing and growth use `memory.fill` instead of a per-word loop.
+- `strings` equality/concat/append helpers use direct descriptor length/payload
+  loads and the equality pointer fast path.
+- The managed string append capacity path remains in place; tests cover both
+  auto-ownership reuse and the manual concatenation fallback.
+
+The pre-optimization and post-optimization measurements are kept in
+`results/baseline.*` and `results/latest.*`.
+
+Three-run medians on the development machine (same C# binaries, same
+workloads):
+
+| Benchmark | Baseline | Current | Change |
+| --- | ---: | ---: | ---: |
+| `map_string` | 0.3828s | 0.2001s | 47.7% faster |
+| `string_builder` | 0.1731s | 0.1556s | 10.1% faster |
+| `allocations` | 0.2200s | 0.2079s | 5.5% faster |
+
+The other workloads did not show a meaningful change beyond run-to-run
+noise. Run the suite locally for your machine and compiler build; raw
+individual timings, checksums, compiler hashes, and environment details are
+in the JSON reports.
