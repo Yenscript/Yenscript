@@ -15,12 +15,115 @@ fn main() {
     if (vec3Length(c) == 1.0 && vec3Dot(c, d) == 0.0 && cross.x == 0.0 && cross.y == 0.0 && cross.z == 1.0) {
         console:print("vec3-ok");
     }
-    const lerp: Vec2 = vec2Lerp(a, b, 0.5);
-    if (lerp.x == 2.0 && lerp.y == 3.0) {
+    const interpolated: Vec2 = vec2Lerp(a, b, 0.5);
+    if (interpolated.x == 2.0 && interpolated.y == 3.0) {
         console:print("lerp-ok");
     }
     const qualified: math.Vec2 = Vec2 { x: 1.0, y: 2.0 };
     if (math:vec2Length(qualified) > 2.0) {
         console:print("qualified-ok");
+    }
+
+    if (approxEqual(lerp(2.0, 10.0, 0.25), 4.0, 0.0001)
+        && approxEqual(inverseLerp(2.0, 10.0, 4.0), 0.25, 0.0001)
+        && approxEqual(remap(0.0, 10.0, 0.0, 100.0, 4.0), 40.0, 0.0001)
+        && approxEqual(smoothstep(0.0, 1.0, 0.5), 0.5, 0.0001)
+        && approxEqual(degToRad(180.0), pi(), 0.0001)
+        && approxEqual(radToDeg(pi()), 180.0, 0.001)
+        && approxEqual(moveTowards(0.0, 10.0, 3.0), 3.0, 0.0001)
+        && approxEqual(moveTowards(0.0, -10.0, 3.0), -3.0, 0.0001)) {
+        console:print("scalar-extra-ok");
+    }
+
+    const perpendicular: Vec2 = vec2Perp(vec2(1.0, 0.0));
+    const reflected2: Vec2 = vec2Reflect(vec2(1.0, -1.0), vec2(0.0, 1.0));
+    const clamped2: Vec2 = vec2ClampLength(vec2(3.0, 4.0), 2.0);
+    if (approxEqual(perpendicular.y, 1.0, 0.0001)
+        && approxEqual(reflected2.x, 1.0, 0.0001)
+        && approxEqual(reflected2.y, 1.0, 0.0001)
+        && approxEqual(vec2Length(clamped2), 2.0, 0.0001)) {
+        console:print("vec2-extra-ok");
+    }
+
+    const reflected3: Vec3 = vec3Reflect(vec3(1.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0));
+    const projected: Vec3 = vec3Project(vec3(2.0, 3.0, 4.0), vec3(1.0, 0.0, 0.0));
+    const minimum3: Vec3 = vec3Min(vec3(1.0, 5.0, 3.0), vec3(2.0, 3.0, 4.0));
+    const maximum3: Vec3 = vec3Max(vec3(1.0, 5.0, 3.0), vec3(2.0, 3.0, 4.0));
+    const clamped3: Vec3 = vec3ClampLength(vec3(0.0, 0.0, 5.0), 2.0);
+    if (approxEqual(reflected3.y, 1.0, 0.0001)
+        && approxEqual(projected.x, 2.0, 0.0001)
+        && approxEqual(projected.y, 0.0, 0.0001)
+        && minimum3.x == 1.0 && minimum3.y == 3.0 && minimum3.z == 3.0
+        && maximum3.x == 2.0 && maximum3.y == 5.0 && maximum3.z == 4.0
+        && approxEqual(clamped3.z, 2.0, 0.0001)) {
+        console:print("vec3-extra-ok");
+    }
+
+    const fourA: Vec4 = vec4(1.0, 2.0, 3.0, 1.0);
+    const fourB: Vec4 = vec4FromVec3(vec3(1.0, 2.0, 3.0), 1.0);
+    const fourSum: Vec4 = vec4Add(fourA, fourB);
+    const fourSub: Vec4 = vec4Sub(fourA, fourB);
+    const fourScaled: Vec4 = vec4Scale(fourA, 2.0);
+    const fourLerp: Vec4 = vec4Lerp(vec4(0.0, 0.0, 0.0, 0.0), vec4(2.0, 4.0, 6.0, 8.0), 0.5);
+    const projected4: Vec3 = vec4PerspectiveDivide(vec4(4.0, 6.0, 8.0, 2.0));
+    const zeroDivide: Vec3 = vec4PerspectiveDivide(vec4(1.0, 1.0, 1.0, 0.0));
+    if (fourSum.x == 2.0 && fourSum.w == 2.0
+        && fourSub.x == 0.0 && fourSub.w == 0.0
+        && fourScaled.x == 2.0 && fourScaled.w == 2.0
+        && vec4Dot(fourA, fourB) == 15.0
+        && vec4LengthSquared(fourA) == 15.0
+        && approxEqual(vec4Length(vec4Normalize(fourA)), 1.0, 0.0001)
+        && fourLerp.x == 1.0 && fourLerp.w == 4.0
+        && vec4ToVec3(fourA).z == 3.0
+        && projected4.x == 2.0 && projected4.y == 3.0 && projected4.z == 4.0
+        && zeroDivide.x == 0.0 && zeroDivide.z == 0.0) {
+        console:print("vec4-ok");
+    }
+
+    const identity: Mat4 = mat4Identity();
+    const translation: Mat4 = mat4Translate(vec3(1.0, 2.0, 3.0));
+    const moved: Vec3 = mat4TransformPoint(translation, vec3(1.0, 1.0, 1.0));
+    const direction: Vec3 = mat4TransformDir(translation, vec3(1.0, 1.0, 1.0));
+    const transformed4: Vec4 = mat4TransformVec4(translation, vec4(1.0, 1.0, 1.0, 1.0));
+    const transposed: Mat4 = mat4Transpose(translation);
+    const rotatedX: Vec3 = mat4TransformPoint(mat4RotateX(pi() * 0.5), vec3(0.0, 1.0, 0.0));
+    const rotatedY: Vec3 = mat4TransformPoint(mat4RotateY(pi() * 0.5), vec3(0.0, 0.0, 1.0));
+    const rotatedZ: Vec3 = mat4TransformPoint(mat4RotateZ(pi() * 0.5), vec3(1.0, 0.0, 0.0));
+    const orthoCenter: Vec3 = mat4TransformPoint(mat4Ortho(-1.0, 1.0, -1.0, 1.0, 0.0, 10.0), vec3(0.0, 0.0, -5.0));
+    const perspective: Mat4 = mat4Perspective(pi() * 0.5, 1.0, 1.0, 100.0);
+    const product: Mat4 = mat4Mul(identity, translation);
+    if (moved.x == 2.0 && moved.y == 3.0 && moved.z == 4.0
+        && direction.x == 1.0 && direction.y == 1.0 && direction.z == 1.0
+        && transformed4.x == 2.0 && transformed4.y == 3.0 && transformed4.z == 4.0 && transformed4.w == 1.0
+        && transposed.r0.w == 0.0 && transposed.r3.x == 1.0
+        && product.r0.w == 1.0 && product.r1.w == 2.0 && product.r2.w == 3.0
+        && mat4Scale(vec3(2.0, 3.0, 4.0)).r0.x == 2.0
+        && mat4ScaleUniform(3.0).r2.z == 3.0
+        && approxEqual(rotatedX.z, 1.0, 0.0001)
+        && approxEqual(rotatedY.x, 1.0, 0.0001)
+        && approxEqual(rotatedZ.y, 1.0, 0.0001)
+        && mat4Zero().r3.w == 0.0
+        && approxEqual(orthoCenter.z, 0.0, 0.0001)
+        && approxEqual(perspective.r1.y, 1.0, 0.0001)
+        && perspective.r3.z == -1.0) {
+        console:print("mat4-ok");
+    }
+
+    const quatIdentityValue: Quat = quatIdentity();
+    const quatQuarter: Quat = quatFromAxisAngle(vec3(0.0, 1.0, 0.0), pi() * 0.5);
+    const quatTurn: Vec3 = quatRotateVec3(quatQuarter, vec3(1.0, 0.0, 0.0));
+    const quatHalf: Quat = quatSlerp(quatIdentityValue, quatQuarter, 0.5);
+    const quatHalfTurn: Vec3 = quatRotateVec3(quatHalf, vec3(1.0, 0.0, 0.0));
+    const quatDouble: Quat = quatMul(quatQuarter, quatQuarter);
+    const quatDoubleTurn: Vec3 = quatRotateVec3(quatDouble, vec3(1.0, 0.0, 0.0));
+    const quatMatrix: Vec3 = mat4TransformDir(mat4FromQuat(quatQuarter), vec3(1.0, 0.0, 0.0));
+    if (approxEqual(quatIdentityValue.w, 1.0, 0.0001)
+        && approxEqual(quatNormalize(quatQuarter).w, 0.7071, 0.001)
+        && approxEqual(quatTurn.z, -1.0, 0.0001)
+        && approxEqual(quatHalfTurn.x, 0.7071, 0.001)
+        && approxEqual(quatHalfTurn.z, -0.7071, 0.001)
+        && approxEqual(quatDoubleTurn.x, -1.0, 0.0001)
+        && approxEqual(quatMatrix.z, -1.0, 0.0001)) {
+        console:print("quat-ok");
     }
 }
