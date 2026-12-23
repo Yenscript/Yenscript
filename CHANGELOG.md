@@ -68,6 +68,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Expanded `collections` with int/float/string double-ended queues and an
   int-valued max-priority queue, while keeping the existing stacks and int queue
   APIs compatible.
+- Package manifests can now use `using package ...;` and
+  `from ... import ...;` declarations to reuse functions, objects, types, and
+  enums from other packages. `operating_system` now imports `convert` and
+  `strings` from `system` instead of duplicating string/number bridges.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

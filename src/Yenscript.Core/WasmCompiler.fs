@@ -902,7 +902,7 @@ module WasmCompiler =
                 let functionSyntax =
                     match packages.[reference].Module with
                     | Some moduleInfo -> moduleInfo.Syntax
-                    | None -> syntax
+                    | None -> { Members = packages.[reference].Imports }
 
                 try
                     let parameters =
@@ -4766,8 +4766,33 @@ module WasmCompiler =
                                             state)
                                     (Ok Map.empty)
 
-                            moduleContexts
-                            |> Result.bind (fun moduleContexts ->
+                            let packageImportContexts =
+                                packages
+                                |> Map.toList
+                                |> List.choose (fun (reference, package) ->
+                                    if package.Module.IsNone && not package.Imports.IsEmpty then
+                                        Some(reference, package)
+                                    else
+                                        None)
+                                |> List.fold
+                                    (fun state (reference, package) ->
+                                        Result.bind
+                                            (fun contexts ->
+                                                match resolveBindings packages { Members = package.Imports } with
+                                                | Error diagnostics -> Error diagnostics
+                                                | Ok importBindings -> Ok(Map.add reference importBindings contexts))
+                                            state)
+                                    (Ok Map.empty)
+
+                            let resolvedContexts =
+                                match packageImportContexts with
+                                | Error diagnostics -> Error diagnostics
+                                | Ok packageImportContexts ->
+                                    moduleContexts
+                                    |> Result.map (fun moduleContexts -> packageImportContexts, moduleContexts)
+
+                            resolvedContexts
+                            |> Result.bind (fun (packageImportContexts, moduleContexts) ->
                                 resolveExports functions
                                 |> Result.bind (fun exports ->
                                     resolveHosts packages effectiveSyntax main.Span.Start
@@ -4831,8 +4856,13 @@ module WasmCompiler =
                                                     moduleConsts,
                                                     defaultArg moduleInfo.Ownership mode
                                                 | None ->
-                                                    effectiveSyntax,
-                                                    (Map.empty, Map.ofList [ reference, AllNames ]),
+                                                    let importAliases, importNames =
+                                                        match Map.tryFind reference packageImportContexts with
+                                                        | Some(aliases, imports) -> aliases, imports
+                                                        | None -> Map.empty, Map.empty
+
+                                                    { Members = package.Imports },
+                                                    (importAliases, Map.add reference AllNames importNames),
                                                     Map.empty,
                                                     mode
 

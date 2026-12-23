@@ -451,3 +451,23 @@ module WasmPackageTests =
         | Ok _
         | Error [] -> ()
         | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``package functions can import functions from another package`` () =
+        let package =
+            """
+package uses_system;
+version "1.0.0";
+using package system;
+from system import convert;
+fn show(value: int): string { return convert:intToString(value); }
+"""
+
+        let source =
+            "using package uses_system as u; from u import show; fn main() { const s: string = show(7); }"
+
+        let ir =
+            WasmCompiler.lowerWithPackages (Map.ofList [ "uses_system", package ]) source
+            |> TestHelpers.unwrap
+
+        Assert.Contains(ir.Hosts, fun host -> host.Module = "__yenscript" && host.Name = "int_to_string")

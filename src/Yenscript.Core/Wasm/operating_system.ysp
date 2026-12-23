@@ -1,12 +1,8 @@
 package operating_system;
 version "0.1.0";
 
-// Internal bridge to the portable byte runtime.
-native function _fromBytes(value: table<int>): string @host "__yenscript" "from_bytes";
-native function _byteLength(value: string): int @host "__yenscript" "byte_length";
-native function _byteAt(value: string, index: int): int @host "__yenscript" "byte_at";
-native function _sliceBytes(value: string, start: int, length: int): string @host "__yenscript" "slice_bytes";
-native function _intToString(value: int): string @host "__yenscript" "int_to_string";
+using package system;
+from system import convert, strings;
 
 // Host bridge. Byte-indexed accessors avoid host-side string allocation.
 native function _argsCount(): int @host "env" "os_args_count";
@@ -50,7 +46,7 @@ fn args(): table<string> {
         for (var j: int = 0; j < length; j += 1) {
             bytes:Append(_argByte(i, j));
         }
-        result:Append(_fromBytes(bytes));
+        result:Append(strings:fromBytes(bytes));
     }
     return result;
 }
@@ -61,7 +57,7 @@ fn env(name: string): string {
     for (var i: int = 0; i < length; i += 1) {
         bytes:Append(_envByte(name, i));
     }
-    return _fromBytes(bytes);
+    return strings:fromBytes(bytes);
 }
 
 fn cwd(): string {
@@ -70,7 +66,7 @@ fn cwd(): string {
     for (var i: int = 0; i < length; i += 1) {
         bytes:Append(_cwdByte(i));
     }
-    return _fromBytes(bytes);
+    return strings:fromBytes(bytes);
 }
 
 fn chdir(path: string): void {
@@ -254,22 +250,22 @@ fn durationSub(left: Duration, right: Duration): Duration {
 
 fn _pad2(value: int): string {
     if (value < 10) {
-        return "0" + _intToString(value);
+        return "0" + convert:intToString(value);
     }
-    return _intToString(value);
+    return convert:intToString(value);
 }
 
 fn _pad4(value: int): string {
     if (value < 10) {
-        return "000" + _intToString(value);
+        return "000" + convert:intToString(value);
     }
     if (value < 100) {
-        return "00" + _intToString(value);
+        return "00" + convert:intToString(value);
     }
     if (value < 1000) {
-        return "0" + _intToString(value);
+        return "0" + convert:intToString(value);
     }
-    return _intToString(value);
+    return convert:intToString(value);
 }
 
 fn formatDateIso(value: Date): string {
@@ -296,7 +292,7 @@ fn formatIso(value: DateTime): string {
 }
 
 fn _digitAt(value: string, index: int): int {
-    const byte: int = _byteAt(value, index);
+    const byte: int = strings:byteAt(value, index);
     if (byte < 48 || byte > 57) {
         _fail();
     }
@@ -315,19 +311,19 @@ fn _fourDigits(value: string, index: int): int {
 }
 
 fn parseIso(value: string): DateTime {
-    const length: int = _byteLength(value);
+    const length: int = strings:byteLength(value);
     if (length == 20) {
-        if (_byteAt(value, 19) != 90) {
+        if (strings:byteAt(value, 19) != 90) {
             _fail();
         }
     } else if (length != 19) {
         _fail();
     }
-    if (_byteAt(value, 4) != 45
-        || _byteAt(value, 7) != 45
-        || _byteAt(value, 10) != 84
-        || _byteAt(value, 13) != 58
-        || _byteAt(value, 16) != 58) {
+    if (strings:byteAt(value, 4) != 45
+        || strings:byteAt(value, 7) != 45
+        || strings:byteAt(value, 10) != 84
+        || strings:byteAt(value, 13) != 58
+        || strings:byteAt(value, 16) != 58) {
         _fail();
     }
     const year: int = _fourDigits(value, 0);
@@ -363,30 +359,30 @@ fn parseArgs(values: table<string>): ParsedArgs {
     var i: int = 0;
     while (i < values.Length) {
         const argument: string = values:Get(i);
-        const length: int = _byteLength(argument);
+        const length: int = strings:byteLength(argument);
         if (!endOfOptions && argument == "--") {
             endOfOptions = true;
             i = i + 1;
             continue;
         }
-        if (!endOfOptions && length > 1 && _byteAt(argument, 0) == 45) {
+        if (!endOfOptions && length > 1 && strings:byteAt(argument, 0) == 45) {
             var start: int = 1;
-            if (length > 2 && _byteAt(argument, 1) == 45) {
+            if (length > 2 && strings:byteAt(argument, 1) == 45) {
                 start = 2;
             }
-            const body: string = _sliceBytes(argument, start, length - start);
-            const bodyLength: int = _byteLength(body);
+            const body: string = strings:sliceBytes(argument, start, length - start);
+            const bodyLength: int = strings:byteLength(body);
             var equals: int = -1;
             for (var j: int = 0; j < bodyLength; j = j + 1) {
-                if (_byteAt(body, j) == 61) {
+                if (strings:byteAt(body, j) == 61) {
                     equals = j;
                     break;
                 }
             }
             if (equals >= 0) {
                 options:Append(ArgOption {
-                    name: _sliceBytes(body, 0, equals),
-                    value: _sliceBytes(body, equals + 1, bodyLength - equals - 1)
+                    name: strings:sliceBytes(body, 0, equals),
+                    value: strings:sliceBytes(body, equals + 1, bodyLength - equals - 1)
                 });
             } else {
                 flags:Append(body);

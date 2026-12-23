@@ -536,6 +536,9 @@ module Parser =
             getPosition
             (fun start (packageName, names) finish -> ImportNames(packageName, names, span start finish))
 
+    /// Import forms accepted inside a package manifest.
+    let internal packageImport = usingPackage <|> importAll <|> importNames
+
     let private ownershipDirective =
         let mode =
             (keyword "ManualOwnershipManagment" >>% ManualOwnership)

@@ -36,6 +36,27 @@ functions, objects, types, enums, or module constants. An alias replaces the
 package's source-visible name. `from` must follow its `using`. Bindings are per
 source file and do not leak.
 
+The same `using package ...;` / `from ... import ...;` declarations are accepted
+inside `.ysp` manifests before the package declarations. This lets package
+implementations reuse other packages instead of duplicating helpers. For
+example, the embedded `operating_system` package imports `convert` and `strings`
+from `system` and calls them as `convert:intToString(...)` and
+`strings:byteAt(...)`.
+
+```text
+package uses_system;
+version "1.0.0";
+using package system;
+from system import convert;
+
+fn show(value: int): string { return convert:intToString(value); }
+```
+
+The CLI loads packages referenced by manifest imports using the same built-in
+or file resolution rules as source imports. Keep a `requires "file.ysp" version
+"...";` declaration when an exact version dependency is needed; a plain import
+does not add version validation by itself.
+
 The CLI resolves each package reference to a canonical package identity: a normalized
 absolute file path for a file package (or the built-in name for an embedded package).
 The same file may be reached through different reference strings such as `custom.ysp`
@@ -168,14 +189,13 @@ so duplicate names are rejected
 
 Package functions may call each other and themselves recursively, call native functions
 and object methods declared in the same package, and use the package's native
-types/enums. Statement-level source markers are not emitted for package bodies, so
+types/enums. They may also import another package's functions, objects, types, and
+enums with `using package`/`from ... import ...`; strict import visibility applies
+inside package implementations too. Statement-level source markers are not emitted
+for package bodies, so
 `meta.json` describes the main source only. Errors inside package functions name the
 package and its line/column in the diagnostic message; the diagnostic position is
 reported at `1:1` of the main source.
-
-Cross-package calls from package functions are not implemented yet: a `requires`
-dependency is still resolved and validated and can supply qualified type names, but a
-package function cannot call another package's functions or objects.
 
 ## Machine signatures
 

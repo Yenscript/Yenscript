@@ -41,6 +41,8 @@ type WasmPackage =
         Name: string
         Version: string
         Dependencies: PackageDependency list
+        /// `using package` and `from ... import ...` declarations from the manifest.
+        Imports: TopLevel list
         Functions: HostSignature list
         /// Yenscript functions implemented in the package and compiled with the module.
         UserFunctions: FunctionDeclaration list
@@ -193,13 +195,13 @@ module WasmPackages =
             (identifier .>> symbol ";")
             (keyword "version" >>. stringLiteral .>> symbol ";")
             (many dependency)
-            (many declaration)
-            (fun n v deps declarations -> n, v, deps, declarations)
+            (pipe2 (many Parser.packageImport) (many declaration) (fun imports declarations -> imports, declarations))
+            (fun n v deps (imports, declarations) -> n, v, deps, imports, declarations)
         .>> eof
 
     let parse source : Result<WasmPackage, Diagnostic list> =
         runDiagnostic "E210" parser source
-        |> Result.bind (fun (n, v, deps, decls) ->
+        |> Result.bind (fun (n, v, deps, imports, decls) ->
             let unique names =
                 List.length names = (List.distinct names).Length
 
@@ -259,6 +261,7 @@ module WasmPackages =
                       Name = n
                       Version = v
                       Dependencies = deps
+                      Imports = imports
                       Functions =
                         decls
                         |> List.choose (function
@@ -366,6 +369,7 @@ module WasmPackages =
                   Name = "\u0000module:" + reference
                   Version = "0.1.0"
                   Dependencies = []
+                  Imports = []
                   Functions = []
                   UserFunctions = functions
                   Objects = Map.empty

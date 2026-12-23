@@ -168,6 +168,17 @@ public static class WasmPackageLoader
                     text,
                     dependency.Span);
 
+            foreach (var import in package.ResultValue.Imports)
+            {
+                if (import is TopLevel.UsingPackage packageImport)
+                    VisitPackage(
+                        packageImport.packageName,
+                        Path.GetDirectoryName(path)!,
+                        path,
+                        text,
+                        packageImport.span);
+            }
+
             active.Remove(identity);
         }
 
