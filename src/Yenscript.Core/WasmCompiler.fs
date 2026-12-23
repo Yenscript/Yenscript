@@ -216,6 +216,32 @@ module WasmCompiler =
                 abort "E104" "table<void> is invalid" pos
 
             Ty.Table t
+        | MapType(keyType, valueType) ->
+            let key = resolveType packages syntax owner pos keyType
+            let value = resolveType packages syntax owner pos valueType
+
+            match key with
+            | Ty.Int
+            | Ty.String
+            | Ty.Bool
+            | Ty.Enum _ -> ()
+            | _ -> abort "E105" "map key type must be int, string, bool, or enum" pos
+
+            if value = Ty.Void then
+                abort "E104" "map value cannot be void" pos
+
+            Ty.Map(key, value)
+        | SetType element ->
+            let t = resolveType packages syntax owner pos element
+
+            match t with
+            | Ty.Int
+            | Ty.String
+            | Ty.Bool
+            | Ty.Enum _ -> ()
+            | _ -> abort "E105" "set element type must be int, string, bool, or enum" pos
+
+            Ty.Set t
         | NamedType [ t ] when List.contains t [ "int"; "bool"; "float"; "string"; "void" ] ->
             match t with
             | "int" -> Ty.Int
@@ -714,8 +740,31 @@ module WasmCompiler =
 
                   runtimeReference, signature ]
 
+        let mapRuntimeHostEntries =
+            [ for name, import, parameters, result in
+                  [ "map.create", "map_create", [], "int"
+                    "map.destroy", "map_destroy", [ "value", "int" ], "void"
+                    "map.clear", "map_clear", [ "value", "int" ], "void"
+                    "map.set.int", "map_set_int", [ "map", "int"; "key", "int"; "value", "int"; "retain", "int" ], "int"
+                    "map.set.string", "map_set_string", [ "map", "int"; "key", "string"; "value", "int"; "retain", "int" ], "int"
+                    "map.get.int", "map_get_int", [ "map", "int"; "key", "int" ], "int"
+                    "map.get.string", "map_get_string", [ "map", "int"; "key", "string" ], "int"
+                    "map.contains.int", "map_contains_int", [ "map", "int"; "key", "int" ], "int"
+                    "map.contains.string", "map_contains_string", [ "map", "int"; "key", "string" ], "int"
+                    "map.remove.int", "map_remove_int", [ "map", "int"; "key", "int" ], "int"
+                    "map.remove.string", "map_remove_string", [ "map", "int"; "key", "string" ], "int" ] ->
+                  let signature: HostSignature =
+                      { Name = name
+                        Parameters = parameters |> List.map (fun (parameter, typ) -> parameter, NamedType [ typ ])
+                        ReturnType = NamedType [ result ]
+                        Module = "__yenscript"
+                        Import = import }
+
+                  runtimeReference, signature ]
+
         let hostEntries =
             runtimeHostEntries
+            @ mapRuntimeHostEntries
             @ (packages
                |> Map.toList
                |> List.collect (fun (reference, package) ->
@@ -996,6 +1045,8 @@ module WasmCompiler =
                     && (match ty with
                         | Ty.String
                         | Ty.Table _
+                        | Ty.Map _
+                        | Ty.Set _
                         | Ty.Record _ -> true
                         | _ -> false))
 
@@ -1027,6 +1078,11 @@ module WasmCompiler =
                              + reference)
                             position
                 | _ -> abort "E204" "Managed operation applied to a non-managed value" position
+
+            let runtimeCall (name: string) (position: Position) : WasmCall =
+                match findSignature hostSignatures runtimeReference name with
+                | Some(call, _, _) -> call
+                | None -> abort "E204" ("Missing runtime helper: " + name) position
 
             let importedCallable name pos =
                 let hostMatches =
@@ -1140,7 +1196,9 @@ module WasmCompiler =
                 match ty with
                 | Ty.Native _ -> [ HostFunctionCall(managedCall ty "retain" position) ]
                 | Ty.String
-                | Ty.Table _ -> [ ManagedRetain ]
+                | Ty.Table _
+                | Ty.Map _
+                | Ty.Set _ -> [ ManagedRetain ]
                 | Ty.Record name ->
                     let tmp = allocateLocal ValType.I32
 
@@ -1278,6 +1336,23 @@ module WasmCompiler =
                       IfBlock(
                           releaseChildren
                           @ [ LocalGet ptr; TableFreePayload 4; LocalGet ptr; ManagedFree ],
+                          []
+                      ) ]
+                | Ty.Map _
+                | Ty.Set _ ->
+                    let ptr = allocateLocal ValType.I32
+                    let count = allocateLocal ValType.I32
+
+                    [ LocalSet ptr
+                      LocalGet ptr
+                      ManagedDec
+                      LocalSet count
+                      LocalGet count
+                      IfBlock(
+                          [ LocalGet ptr
+                            HostFunctionCall(runtimeCall "map.destroy" position)
+                            LocalGet ptr
+                            ManagedFree ],
                           []
                       ) ]
                 | _ -> []
@@ -2160,8 +2235,23 @@ module WasmCompiler =
                         @ [ LocalGet temp ]
                         @ managedReleaseCode actual receiver.Span.Start
                         @ [ LocalGet result ]
+                    | Ty.Map _
+                    | Ty.Set _ when automatic && not receiverIsBorrowable ->
+                        let temp = allocateLocal ValType.I32
+                        let result = allocateLocal ValType.I32
+                        let actual, owned = managedExpression locals receiver
+                        let load = Load(ValType.I32, 0)
+
+                        Ty.Int,
+                        owned
+                        @ [ LocalSet temp; LocalGet temp; load; LocalSet result ]
+                        @ [ LocalGet temp ]
+                        @ managedReleaseCode actual receiver.Span.Start
+                        @ [ LocalGet result ]
                     | Ty.String -> Ty.Int, code @ [ Load(ValType.I32, 4) ]
                     | Ty.Table _ -> Ty.Int, code @ [ Load(ValType.I32, 0) ]
+                    | Ty.Map _
+                    | Ty.Set _ -> Ty.Int, code @ [ Load(ValType.I32, 0) ]
                     | _ ->
                         let reference, native, _ = nativeInfo packages t receiver.Span.Start
 
@@ -2842,6 +2932,187 @@ module WasmCompiler =
                             @ initializeStrings
                             @ releaseReceiver ()
                         | _ -> abort "E105" "Use table:Get(int) or table:Set(int, element)" expr.Span.Start
+                    | Some(Ty.Map(keyType, valueType), value) ->
+                        let mapType = Ty.Map(keyType, valueType)
+                        let keySuffix = if keyType = Ty.String then "string" else "int"
+                        let mapLocal = allocateLocal ValType.I32
+                        let resultLocal = allocateLocal (if valueType = Ty.Float then ValType.F32 else ValType.I32)
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet mapLocal ] @ managedReleaseCode mapType expr.Span.Start
+                            else
+                                []
+
+                        let callRuntime name =
+                            HostFunctionCall(runtimeCall name expr.Span.Start)
+
+                        match name, args with
+                        | name, [ keyArg ] when ignoreCaseEquals name "Get" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
+
+                            if not (compatible keyType actualKey) then
+                                abort "E105" "Map key type mismatch" expr.Span.Start
+
+                            let resultCode =
+                                if valueType = Ty.Float then
+                                    [ Reinterpret(ValType.I32, ValType.F32) ]
+                                else
+                                    if automatic && isManaged valueType then
+                                        managedRetainCode valueType expr.Span.Start
+                                    else
+                                        []
+
+                            valueType,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.get." + keySuffix) ]
+                            @ resultCode
+                            @ [ LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [ keyArg ] when ignoreCaseEquals name "ContainsKey" || ignoreCaseEquals name "Contains" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
+
+                            if not (compatible keyType actualKey) then
+                                abort "E105" "Map key type mismatch" expr.Span.Start
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.contains." + keySuffix) ]
+                            @ [ LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [ keyArg ] when ignoreCaseEquals name "Remove" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
+
+                            if not (compatible keyType actualKey) then
+                                abort "E105" "Map key type mismatch" expr.Span.Start
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.remove." + keySuffix) ]
+                            @ [ LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [ keyArg; valueArg ] when ignoreCaseEquals name "Set" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg keyType
+                            let actualValue, valueCode, valueCleanup = managedArgument locals valueArg valueType
+
+                            if not (compatible keyType actualKey) then
+                                abort "E105" "Map key type mismatch" expr.Span.Start
+
+                            if not (compatible valueType actualValue) then
+                                abort "E105" "Map value type mismatch" expr.Span.Start
+
+                            let valueBits =
+                                if valueType = Ty.Float then
+                                    [ Reinterpret(ValType.F32, ValType.I32) ]
+                                else
+                                    []
+
+                            let retainFlag = if automatic && isManaged valueType then 1 else 0
+
+                            Ty.Void,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal ]
+                            @ keyCode
+                            @ valueCode
+                            @ valueBits
+                            @ [ i32 retainFlag; callRuntime ("map.set." + keySuffix); Drop ValType.I32 ]
+                            @ valueCleanup
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                        | name, [] when ignoreCaseEquals name "Clear" ->
+                            Ty.Void,
+                            value
+                            @ [ LocalSet mapLocal; LocalGet mapLocal; callRuntime "map.clear" ]
+                            @ releaseReceiver ()
+                        | _ -> abort "E105" "Use map:Get/Set/ContainsKey/Remove/Clear" expr.Span.Start
+                    | Some(Ty.Set(elementType), value) ->
+                        let setType = Ty.Set elementType
+                        let keySuffix = if elementType = Ty.String then "string" else "int"
+                        let setLocal = allocateLocal ValType.I32
+                        let resultLocal = allocateLocal ValType.I32
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet setLocal ] @ managedReleaseCode setType expr.Span.Start
+                            else
+                                []
+
+                        let callRuntime name =
+                            HostFunctionCall(runtimeCall name expr.Span.Start)
+
+                        match name, args with
+                        | name, [ keyArg ] when ignoreCaseEquals name "Add" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg elementType
+
+                            if not (compatible elementType actualKey) then
+                                abort "E105" "Set element type mismatch" expr.Span.Start
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet setLocal; LocalGet setLocal ]
+                            @ keyCode
+                            @ [ i32 0; i32 0; callRuntime ("map.set." + keySuffix); LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [ keyArg ] when ignoreCaseEquals name "Contains" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg elementType
+
+                            if not (compatible elementType actualKey) then
+                                abort "E105" "Set element type mismatch" expr.Span.Start
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet setLocal; LocalGet setLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.contains." + keySuffix); LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [ keyArg ] when ignoreCaseEquals name "Remove" ->
+                            let actualKey, keyCode, keyCleanup = managedArgument locals keyArg elementType
+
+                            if not (compatible elementType actualKey) then
+                                abort "E105" "Set element type mismatch" expr.Span.Start
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet setLocal; LocalGet setLocal ]
+                            @ keyCode
+                            @ [ callRuntime ("map.remove." + keySuffix); LocalSet resultLocal ]
+                            @ keyCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | name, [] when ignoreCaseEquals name "Clear" ->
+                            Ty.Void,
+                            value
+                            @ [ LocalSet setLocal; LocalGet setLocal; callRuntime "map.clear" ]
+                            @ releaseReceiver ()
+                        | _ -> abort "E105" "Use set:Add/Contains/Remove/Clear" expr.Span.Start
                     | _ ->
                         let reference, memberName, receiverValues =
                             match objectTarget, self with
@@ -3674,6 +3945,8 @@ module WasmCompiler =
                             expression locals e
                         | Some e when automatic && isManaged t -> managedExpression locals e
                         | Some e -> expression locals e
+                        | None when (match t with Ty.Map _ | Ty.Set _ -> true | _ -> false) ->
+                            t, [ HostFunctionCall(runtimeCall "map.create" statement.Span.Start) ]
                         | None when t = Ty.String -> t, [ i32 (stringLiteral "") ]
                         | None when t = Ty.Float -> t, [ Constant(WasmConstant.F32 0.0f) ]
                         | None -> t, [ i32 0 ]
@@ -4390,7 +4663,12 @@ module WasmCompiler =
                     statements
                     |> List.collect (fun s ->
                         match s.Kind with
-                        | Variable(n, _, _) when not (Set.contains n assigned) ->
+                        | Variable(n, typeRef, _)
+                            when not (Set.contains n assigned)
+                                 && (match typeRef with
+                                     | MapType _
+                                     | SetType _ -> false
+                                     | _ -> true) ->
                             [ diagnostic "E217" ("var '" + n + "' is never reassigned; use const") s.Span.Start ]
                         | If(_, yes, no) -> unmodifiedVars yes assigned @ unmodifiedVars no assigned
                         | While(_, body) -> unmodifiedVars body assigned
@@ -4496,6 +4774,8 @@ module WasmCompiler =
             match name with
             | NamedType path -> List.contains "aom" path || List.contains "AomHandle" path
             | TableType inner -> typeRef inner
+            | MapType(key, value) -> typeRef key || typeRef value
+            | SetType inner -> typeRef inner
 
         let rec expression (expr: Expr) =
             let check = expression

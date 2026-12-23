@@ -75,7 +75,15 @@ module WasmPackages =
 
     do
         typImpl.Value <-
-            (nested (keyword "table" >>. between (symbol "<") (symbol ">") typ) |>> TableType)
+            (nested
+                ((keyword "table" >>. between (symbol "<") (symbol ">") typ) |>> TableType
+                 <|> (keyword "map"
+                      >>. between
+                          (symbol "<")
+                          (symbol ">")
+                          (pipe2 typ (symbol "," >>. typ) (fun keyType valueType -> keyType, valueType))
+                      |>> MapType)
+                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typ |>> SetType)))
             <|> (sepBy1 identifier (symbol ".") |>> NamedType)
 
     let private parameter = pipe2 (identifier .>> symbol ":") typ (fun n t -> n, t)

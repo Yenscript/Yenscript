@@ -10,6 +10,8 @@ type Ty =
     | String
     | Void
     | Table of element: Ty
+    | Map of key: Ty * value: Ty
+    | Set of element: Ty
     | Native of package: string * name: string
     | Enum of package: string * name: string
     /// User-declared record (struct); a reference to a flat field payload.
@@ -29,6 +31,8 @@ module Ty =
         | Ty.String -> "string"
         | Ty.Void -> "void"
         | Ty.Table element -> "table<" + format element + ">"
+        | Ty.Map(key, value) -> "map<" + format key + ", " + format value + ">"
+        | Ty.Set element -> "set<" + format element + ">"
         | Ty.Native(package, name) -> "native:" + package + "." + name
         | Ty.Enum(package, name) -> "enum:" + package + "." + name
         | Ty.Record name -> "record:" + name

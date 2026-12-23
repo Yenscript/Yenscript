@@ -1,0 +1,79 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+record Item {
+    name: string;
+    count: int;
+}
+
+fn main() {
+    var names: map<string, int>;
+    names:Set("a", 1);
+    names:Set("b", 2);
+    names:Set("a", 3);
+    console:print(convert:intToString(names:Get("a")));
+    console:print(convert:intToString(names.Length));
+    console:print(convert:boolToString(names:ContainsKey("b")));
+    console:print(convert:boolToString(names:Remove("a")));
+    console:print(convert:intToString(names.Length));
+    names:Clear();
+    console:print(convert:intToString(names.Length));
+
+    var strings: map<string, string>;
+    const parts: table<string> = {"alpha", "beta"};
+    const dynamicKey: string = "k" + parts:Get(0);
+    strings:Set(dynamicKey, "one" + parts:Get(1));
+    console:print(strings:Get(dynamicKey));
+    strings:Set("xy", "old");
+    strings:Set("xy", "new");
+    console:print(strings:Get("xy"));
+    console:print(convert:boolToString(strings:Remove("xy")));
+    console:print(convert:boolToString(strings:Remove("xy")));
+
+    var floats: map<string, float>;
+    floats:Set("half", 0.5);
+    console:print(convert:floatToString(floats:Get("half")));
+
+    var items: map<int, Item>;
+    items:Set(1, Item { name: "first", count: 7 });
+    items:Set(2, Item { name: "second", count: 9 });
+    console:print(items:Get(1).name);
+    console:print(convert:intToString(items:Get(2).count));
+
+    var inner: map<string, int>;
+    inner:Set("z", 9);
+    var outer: map<string, map<string, int>>;
+    outer:Set("in", inner);
+    console:print(convert:intToString(outer:Get("in"):Get("z")));
+
+    var ints: map<int, int>;
+    ints:Set(10, 100);
+    ints:Set(-5, 50);
+    console:print(convert:intToString(ints:Get(10)));
+    console:print(convert:intToString(ints:Get(-5)));
+    console:print(convert:intToString(ints.Length));
+
+    var grown: map<string, int>;
+    for (var i: int = 0; i < 60; i += 1) {
+        grown:Set("key" + convert:intToString(i), i);
+    }
+    var broken: bool = false;
+    for (var i: int = 0; i < 60; i += 1) {
+        if (grown:Get("key" + convert:intToString(i)) != i) {
+            broken = true;
+        }
+    }
+    console:print(convert:boolToString(!broken));
+    console:print(convert:intToString(grown.Length));
+
+    var seen: set<string>;
+    const itemKey: string = "pre" + "fix";
+    console:print(convert:boolToString(seen:Add(itemKey)));
+    console:print(convert:boolToString(seen:Add("prefix")));
+    console:print(convert:boolToString(seen:Contains("prefix")));
+    console:print(convert:boolToString(seen:Remove("prefix")));
+    console:print(convert:boolToString(seen:Contains("prefix")));
+    seen:Clear();
+    console:print(convert:intToString(seen.Length));
+}

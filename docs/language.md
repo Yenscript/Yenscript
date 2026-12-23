@@ -160,7 +160,7 @@ documentation.
 | float | `1.5`, `2e-3`, `-2.5`, `1E3` | IEEE-754 f32. A decimal point and/or exponent is required to make it a float; `1` is an int. |
 | string | `"text"` | UTF-8. Escapes: `\"`, `\\`, `\n`, `\r`, `\t`. Raw newlines and carriage returns are rejected. |
 | bool | `true`, `false` | |
-| null | `null` | Valid only for tables and opaque native package types. |
+| null | `null` | Valid for tables, record references, and opaque native package types; not maps/sets. |
 
 Float literals are rounded to f32. `-` immediately before digits is parsed as part of a
 numeric literal; prefix `-` in front of a variable or parenthesized expression is unary
@@ -178,6 +178,8 @@ negation.
 | `table<T>` | mutable reference to a table descriptor | `null` |
 | native package type | opaque i32 handle | `null` (handle `0`) |
 | package enum | distinct nominal i32 type; ordinals follow declaration order | first case |
+| `map<K,V>` | mutable keyed container reference | empty map |
+| `set<K>` | mutable keyed container reference | empty set |
 
 ```yenscript
 fn main() {
@@ -193,8 +195,9 @@ types and enums: two native types or two enums from different packages are not
 interchangeable, even when both are represented as i32.
 
 There are no implicit conversions between `int`, `float`, `bool`, and `string`. `null`
-is accepted only for tables and opaque native types, not for `int`, `float`, `bool`,
-`string`, or enums. An empty table literal gets its element type from its expected type.
+is accepted only for tables, records, and opaque native types, not for `int`, `float`,
+`bool`, `string`, enums, maps, or sets. An empty table literal gets its element type
+from its expected type.
 
 A native package type may be marked `@managed` by its package. In automatic
 ownership mode the compiler manages values of that type; in manual mode it is
@@ -491,6 +494,50 @@ fn main() {
   allocation ownership in the
   [ABI documentation](embedding.md).
 
+## Maps and sets
+
+`map<K, V>` and `set<K>` are built-in language types, not packages. They use the
+same method-call syntax as `table<T>`:
+
+```yenscript
+var index: map<string, int>;
+index:Set("player", 0);
+if (index:ContainsKey("player")) {
+    const id: int = index:Get("player");
+}
+index:Remove("player");
+
+var seen: set<string>;
+seen:Add("player");
+const present: bool = seen:Contains("player");
+```
+
+- Keys must be `int`, `string`, `bool`, or a package enum. Other key types are
+  rejected (`E105`); `float` and user records are not hashable keys yet.
+- Map values may be any non-void type, including `float`, strings, records, tables,
+  native handles, and nested maps/sets. Nullable value types may be set to `null`;
+  `null` is not a value for `int`, `float`, `bool`, strings, enums, maps, or sets.
+- `map` methods: `Length`, `Set(key, value)` (returns `void`), `Get(key)`,
+  `ContainsKey(key)` (alias `Contains`), `Remove(key)` (returns `bool`), and
+  `Clear()`. A missing `Get` traps; check `ContainsKey` or use `Remove` when the
+  key may be absent.
+- `set` methods: `Length`, `Add(value)` (returns `true` if inserted), `Contains(value)`,
+  `Remove(value)` (returns `bool`), and `Clear()`.
+- Maps and sets are reference values. An uninitialized `var` of a map/set type is
+  automatically an empty container; `var` is required because there is no literal
+  or constructor expression yet. `const` needs an initializer, for example a copy
+  of another initialized map/set.
+- `null` is not assignable to or comparable with a map/set. Map/set keys cannot be
+  null. A `map`/`set` stored in an explicitly initialized record/table slot keeps
+  the normal reference rules; there is no automatic empty constructor for slots
+  initialised by `table:Resize` or record defaulting yet.
+- Under automatic ownership, containers retain managed keys/values and release
+  their storage and entries when the last reference is released. Manual ownership
+  leaves allocation lifetime to the caller/instance, as with tables and records.
+
+There is no map/set iteration API, literal syntax, or `TryGet`/`option` result yet;
+those are planned with the remaining language work.
+
 ## Records
 
 ```yenscript
@@ -735,7 +782,7 @@ exceed 4 MiB, and host-supplied package text may not exceed 16 MiB in total (`E2
 
 Not implemented in the language or current built-in packages:
 
-- classes, maps, user-defined generics, `result`/`option`, closures, and
+- classes, user-defined generics, `result`/`option`, closures, and
   exceptions;
 - mutable module variables/globals (top-level compile-time `const` is supported);
 - named imports and `?:`;

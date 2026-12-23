@@ -25,6 +25,7 @@
     <Compile Include="WasmRuntime.fs" />
     <Compile Include="WasmBuiltins.fs" />
     <Compile Include="WasmJson.fs" />
+    <Compile Include="WasmMaps.fs" />
     <Compile Include="WasmEmitter.fs" />
     <Compile Include="WasmCompiler.fs" />
     <Compile Include="Compiler.fs" />

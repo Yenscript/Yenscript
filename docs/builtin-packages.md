@@ -579,7 +579,8 @@ a table created by `newIntQueue` (slot 0 holds the head offset). Generic collect
 planned after the language gains generics; for now stacks are specialized for the three
 common element types, deques are specialized for int/float/string, and the priority
 queue is int-valued/int-priority. Priority ties have no stable ordering guarantee.
-`map`/`set` are planned as built-in language types rather than members of this package.
+`map`/`set` are built-in language types rather than members of this package; see
+[Language](language.md#maps-and-sets).
 
 ## `operating_system`
 

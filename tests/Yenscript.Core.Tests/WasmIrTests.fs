@@ -80,6 +80,11 @@ module WasmIrTests =
             | TableGet typ
             | TableSet typ
             | IfValue(typ, _, _) -> Assert.True(typ = ValType.I32 || typ = ValType.F32)
+            | Reinterpret(sourceType, targetType) ->
+                Assert.True(
+                    (sourceType = ValType.I32 && targetType = ValType.F32)
+                    || (sourceType = ValType.F32 && targetType = ValType.I32)
+                )
             | WasmInstruction.Constant value -> Assert.True(value.Type = ValType.I32 || value.Type = ValType.F32)
             | SourcePoint _
             | SourceFile _

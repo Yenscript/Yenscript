@@ -727,3 +727,23 @@ module WasmCompilerTests =
         match WasmCompiler.compile source with
         | Ok wat -> Assert.Contains(helper, wat)
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``built-in map and set lower with runtime helpers`` () =
+        let source =
+            "fn main() { var m: map<string, int>; m:Set(\"a\", 1); const x: int = m:Get(\"a\"); const b: bool = m:Remove(\"a\"); var s: set<string>; s:Add(\"x\"); s:Clear(); }"
+
+        match WasmCompiler.compile source with
+        | Ok wat ->
+            Assert.Contains("$builtin_map_create", wat)
+            Assert.Contains("$builtin_map_set_string", wat)
+        | Error errors -> failwithf "%A" errors
+
+    [<Theory>]
+    [<InlineData("fn main() { var m: map<string, int> = null; }")>]
+    [<InlineData("fn main() { var m: map<float, int>; }")>]
+    [<InlineData("fn main() { var s: set<table<int>>; }")>]
+    let ``map and set reject invalid nullability and key types`` source =
+        match WasmCompiler.compile source with
+        | Error [ d ] -> Assert.Equal("E105", d.Code)
+        | other -> failwithf "%A" other

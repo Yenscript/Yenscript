@@ -72,6 +72,11 @@ compiler; see [roadmap.md](roadmap.md).
   `from ... import ...;` declarations to reuse functions, objects, types, and
   enums from other packages. `operating_system` now imports `convert` and
   `strings` from `system` instead of duplicating string/number bridges.
+- Added built-in `map<K,V>` and `set<K>` types with open-addressing hashing,
+  int/string/bool/enum keys, owned managed values under automatic ownership,
+  `Set`/`Get`/`ContainsKey`/`Remove`/`Clear`, and `Add`/`Contains`/`Remove`/`Clear`
+  for sets. Maps/sets are non-null and uninitialized local `var` declarations
+  create empty containers.
 - Fixed module ownership inheritance: imported modules without their own
   ownership directive now inherit the executing program's mode. Automatic
   ownership therefore applies to records allocated by imported modules, avoiding

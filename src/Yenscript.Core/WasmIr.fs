@@ -52,6 +52,8 @@ type WasmInstruction =
     | LocalGet of WasmLocal
     | LocalSet of WasmLocal
     | Numeric of operandType: ValType * operation: NumericOp
+    /// Bit-preserving numeric conversion between i32 and f32.
+    | Reinterpret of sourceType: ValType * targetType: ValType
     | Drop of ValType
     | FunctionCall of WasmCall
     | HostFunctionCall of WasmCall

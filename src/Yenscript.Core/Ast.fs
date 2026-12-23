@@ -6,6 +6,8 @@ type SourceSpan = { Start: Position; End: Position }
 type TypeRef =
     | NamedType of path: string list
     | TableType of elementType: TypeRef
+    | MapType of keyType: TypeRef * valueType: TypeRef
+    | SetType of elementType: TypeRef
 
 type Expr = { Kind: ExprKind; Span: SourceSpan }
 

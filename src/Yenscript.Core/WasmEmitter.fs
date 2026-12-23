@@ -205,6 +205,11 @@ module WasmEmitter =
                 | Numeric(ValType.I32, NumericOp.CheckedSubtract) -> "    call $checked_sub"
                 | Numeric(ValType.I32, NumericOp.CheckedMultiply) -> "    call $checked_mul"
                 | Numeric(typ, operation) -> "    " + opcode typ operation
+                | Reinterpret(sourceType, targetType) ->
+                    match sourceType, targetType with
+                    | ValType.I32, ValType.F32 -> "    f32.reinterpret_i32"
+                    | ValType.F32, ValType.I32 -> "    i32.reinterpret_f32"
+                    | _ -> "    nop"
                 | Drop _ -> "    drop"
                 | HostFunctionCall target -> "    call $h" + string target.Index
                 | FunctionCall target -> "    call " + functionLabel target.Index
@@ -626,6 +631,16 @@ module WasmEmitter =
             else
                 WasmJson.functions
 
+        let mapFunctions =
+            if ir.Hosts |> List.exists (fun h -> h.Module = "__yenscript" && h.Name.StartsWith("map_")) then
+                (if ir.AutomaticOwnership then
+                     WasmMaps.managedPrelude
+                 else
+                     WasmMaps.manualPrelude)
+                + WasmMaps.functions
+            else
+                ""
+
         let managedRuntime =
             if ir.AutomaticOwnership then
                 WasmRuntime.managedRuntime heapStart
@@ -647,6 +662,7 @@ module WasmEmitter =
         + managedRuntime
         + builtinFunctions
         + jsonFunctions
+        + mapFunctions
         + consoleReadHost
         + extraHelpers
         + wrappers

@@ -35,6 +35,8 @@ line. It is a breaking migration from the previous implementation line.
 - Package manifests can import declarations from other packages using
   `using package`/`from ... import ...`; `operating_system` reuses
   `system.convert` and `system.strings` instead of duplicating helpers.
+- Built-in `map<K,V>` and `set<K>` types are available in the language with
+  hashing, automatic ownership, and no-null containers.
 - Modules inherit the root program's ownership mode unless they declare their
   own; automatic ownership now covers records in imported modules. Source
   metadata maps module function bodies with per-mapping `file` paths, and Wasm

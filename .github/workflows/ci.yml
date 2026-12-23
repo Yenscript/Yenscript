@@ -113,7 +113,7 @@ jobs:
         shell: bash
         run: |
           host=artifacts/yenrun-publish/yenrun
-          for name in control scopes control-flow functions strings strings-eq string-append encoding encoding-auto globals text collections text-collections-auto os floats math-float math-extra math-geometry json external objects package-code tables tables-resize stdlib exports convert random interpolation if-expression switch const-fold records records-auto record-field record-cow record-write record-view; do
+          for name in control scopes control-flow functions strings strings-eq string-append encoding encoding-auto globals text collections text-collections-auto maps os floats math-float math-extra math-geometry json external objects package-code tables tables-resize stdlib exports convert random interpolation if-expression switch const-fold records records-auto record-field record-cow record-write record-view; do
             "$host" run "artifacts/wasm-integration/$name.wasm"
           done
           for name in trap bounds null float-trap convert-trap random-trap fix-random-trap const-trap; do
@@ -161,7 +161,7 @@ jobs:
         shell: bash
         run: |
           host=artifacts/yenrun-publish/yenrun.exe
-          for name in control scopes control-flow functions strings strings-eq string-append encoding encoding-auto globals text collections text-collections-auto os floats math-float math-extra math-geometry json external objects package-code tables tables-resize stdlib exports convert random interpolation if-expression switch const-fold records records-auto record-field record-cow record-write record-view; do
+          for name in control scopes control-flow functions strings strings-eq string-append encoding encoding-auto globals text collections text-collections-auto maps os floats math-float math-extra math-geometry json external objects package-code tables tables-resize stdlib exports convert random interpolation if-expression switch const-fold records records-auto record-field record-cow record-write record-view; do
             "$host" run "artifacts/wasm-integration/$name.wasm"
           done
           for name in trap bounds null float-trap convert-trap random-trap fix-random-trap const-trap; do

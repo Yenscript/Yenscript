@@ -50,8 +50,15 @@ module Parser =
 
     do
         typeRefImpl.Value <-
-            (nested (keyword "table" >>. between (symbol "<") (symbol ">") typeRef)
-             |>> TableType)
+            (nested
+                ((keyword "table" >>. between (symbol "<") (symbol ">") typeRef) |>> TableType
+                 <|> (keyword "map"
+                      >>. between
+                          (symbol "<")
+                          (symbol ">")
+                          (pipe2 typeRef (symbol "," >>. typeRef) (fun keyType valueType -> keyType, valueType))
+                      |>> MapType)
+                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)))
             <|> (sepBy1 name (symbol ".") |>> NamedType)
 
     let private expression, private expressionImpl =
