@@ -102,6 +102,11 @@ compiler; see [roadmap.md](roadmap.md).
   in `benchmarks/` with eight workloads and repeatable JSON/Markdown reports.
 - Optimized the integer `map` hot path with a cheaper multiplicative hash mix
   and inline integer key comparison in the probe loop.
+- Added a direct-call path for runtime builtins, non-null table-access IR,
+  stack-safe `local.tee`/dead-write peephole optimization, single-pass
+  specialized integer map operations, and non-null table locals. Added
+  `@UncheckedArithmetic;`, unsafe scalar `table:GetUnchecked`/`SetUnchecked`,
+  and manual-ownership `GetView` borrows for performance-tuned code.
 - Refreshed README, language/package/embedding docs, roadmap, and checklists for
   the current enum, option/result, map/set, strict-diagnostic, filesystem/time,
   and benchmark features; added a link to the updated Zed extension.

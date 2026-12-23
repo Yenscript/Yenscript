@@ -362,6 +362,7 @@ module WasmPackages =
         for memberSyntax in syntax.Members do
             match memberSyntax with
             | TopLevel.OwnershipDirective _
+            | TopLevel.UncheckedArithmeticDirective _
             | TopLevel.UsingPackage _
             | TopLevel.UsingModule _
             | TopLevel.ImportAll _

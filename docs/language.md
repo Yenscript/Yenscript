@@ -291,6 +291,11 @@ the right operand is not evaluated when the result is already known (`false && .
   toward zero and traps on division by zero or signed overflow (`-2147483648 / -1`).
   Int `%` traps when the divisor is zero. `math:abs`, `math:pow`, and
   `math:factorial` also trap on integer overflow instead of wrapping.
+- A top-level `@UncheckedArithmetic;` directive opts a compilation unit into
+  two's-complement wrapping for int `+`, `-`, `*`, unary `-`, compound assignment,
+  and constant-offset arithmetic. Division/remainder by zero still traps. Use it
+  only when the program has independently established that overflow cannot occur
+  or wrapping is intended; the default checked mode remains recommended.
 - Float arithmetic is IEEE-754 f32: division by zero yields infinity or NaN and NaN
   compares unequal to everything, including itself. There is no `%` operator for float.
 - Ordering comparisons (`<`, `>`, `<=`, `>=`) accept two `int` or two `float` operands.
@@ -481,6 +486,10 @@ fn main() {
 - `values.Length` is the element count. `values:Get(index)` and
   `values:Set(index, value)` use zero-based indices. Negative or out-of-range indices
   trap.
+- `values:GetUnchecked(index)` / `values:SetUnchecked(index, value)` are explicit
+  unsafe fast paths for scalar elements. They skip null and bounds validation;
+  an invalid index can corrupt linear memory. `SetUnchecked` does not accept
+  managed elements. Prefer safe `Get`/`Set` unless the bounds are already proven.
 - `values:Append(value)` adds one element at the end, growing the backing storage
   geometrically when needed. `values:Resize(newLength)` changes the element count:
   it keeps the existing prefix, grows capacity when needed, and initializes new
@@ -492,9 +501,9 @@ fn main() {
 - Tables are mutable and shared by reference: assigning a table or passing it to a
   function copies the reference, not the elements. Strings inside tables are immutable.
 - `table<Record>` uses the same `Append`/`Resize` operations with flat, inline record
-  slots; record arguments are copied by value. There is currently no delete,
-  iteration syntax, or keyed-table API. The storage is not garbage-collected; see
-  allocation ownership in the
+  slots; record arguments are copied by value. There is no delete or keyed-table
+  API; iterate with `for-in`. The storage is not garbage-collected; see allocation
+  ownership in the
   [ABI documentation](embedding.md).
 
 ## Maps and sets
@@ -632,11 +641,12 @@ fn main() {
   `table:Get(i).pos.x = value` updates that table element directly. Intermediate
   shared nested records are copy-on-write cloned. Whole-record `Get` still copies
   the element; use `Set` to replace an entire element.
-- In `@AutomaticOwnershipManagment`, `table:GetView(i)` returns a borrowed
-  record view into the element without a copy. It can be bound to a `const`
+- `table:GetView(i)` returns a borrowed record view into the element without a
+  copy in both ownership modes. It can be bound to a `const`
   local (`const p: Particle = table:GetView(i)`) or used through a field path
   (`table:GetView(i).pos.x = value`). Field access through the view mutates the
-  table element. Do not keep a view across `Resize`/`Append` or after the table
+  table element. In manual ownership the program is responsible for avoiding
+  stale views and other lifetime mistakes. Do not keep a view across `Resize`/`Append` or after the table
   is released; the compiler rejects using a view after `Append` or `Resize` on
   its source table with `E224`. Ordinary record assignment/copying still
   produces independent values.

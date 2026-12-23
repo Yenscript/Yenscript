@@ -120,11 +120,11 @@ module WasmCompiler =
         { Parameters = parameters |> List.map storageType
           Results = if result = Ty.Void then [] else [ storageType result ] }
 
-    let private compoundNumericOp (operator: string) =
+    let private compoundNumericOp (uncheckedArithmetic: bool) (operator: string) =
         match operator with
-        | "+" -> Some NumericOp.CheckedAdd
-        | "-" -> Some NumericOp.CheckedSubtract
-        | "*" -> Some NumericOp.CheckedMultiply
+        | "+" -> Some(if uncheckedArithmetic then NumericOp.Add else NumericOp.CheckedAdd)
+        | "-" -> Some(if uncheckedArithmetic then NumericOp.Subtract else NumericOp.CheckedSubtract)
+        | "*" -> Some(if uncheckedArithmetic then NumericOp.Multiply else NumericOp.CheckedMultiply)
         | "/" -> Some NumericOp.Divide
         | "%" -> Some NumericOp.Remainder
         | _ -> None
@@ -135,6 +135,12 @@ module WasmCompiler =
             | OwnershipDirective(mode, _) -> Some mode
             | _ -> None)
         |> Option.defaultValue ManualOwnership
+
+    let private uncheckedArithmetic (syntax: CompilationUnit) =
+        syntax.Members
+        |> List.exists (function
+            | UncheckedArithmeticDirective _ -> true
+            | _ -> false)
 
     let private importDefaultAlias (package: WasmPackage) =
         match package.Module with
@@ -422,6 +428,7 @@ module WasmCompiler =
                         | Record _ -> Ok(aliases, imported)
                         | Enum _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
+                        | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
                     state)
@@ -1089,6 +1096,7 @@ module WasmCompiler =
         globalConsts
         owner
         ownershipMode
+        uncheckedArithmetic
         emitSourcePoints
         functionIndex
         startOffset
@@ -2983,7 +2991,11 @@ module WasmCompiler =
                                 []
 
                         match args with
-                        | [ indexArg ] when ignoreCaseEquals name "Get" ->
+                        | [ indexArg ] when
+                            ignoreCaseEquals name "Get"
+                            || ignoreCaseEquals name "GetUnchecked"
+                            ->
+                            let unchecked = ignoreCaseEquals name "GetUnchecked"
                             let actualIndex, index = expression locals indexArg
 
                             if actualIndex <> Ty.Int then
@@ -3007,9 +3019,16 @@ module WasmCompiler =
                                 let getCode =
                                     tableSetup
                                     @ indexSetup
-                                    @ [ TableGetInline(tableAccess, indexAccess, storageType element) ]
+                                    @ [ (if unchecked then
+                                              TableGetInlineUnchecked(tableAccess, indexAccess, storageType element)
+                                          elif nonNullLocals.Contains tableAccess.Index then
+                                              TableGetInlineNonNull(tableAccess, indexAccess, storageType element)
+                                          else
+                                              TableGetInline(tableAccess, indexAccess, storageType element)) ]
 
                                 element, retainResult getCode
+                            elif unchecked then
+                                abort "E204" "table:GetUnchecked requires a simple table local" expr.Span.Start
                             else
                                 let getCode =
                                     value
@@ -3022,13 +3041,20 @@ module WasmCompiler =
                                 @ [ LocalSet resultLocal ]
                                 @ releaseReceiver ()
                                 @ [ LocalGet resultLocal ]
-                        | [ indexArg; itemArg ] when ignoreCaseEquals name "Set" ->
+                        | [ indexArg; itemArg ] when
+                            ignoreCaseEquals name "Set"
+                            || ignoreCaseEquals name "SetUnchecked"
+                            ->
+                            let unchecked = ignoreCaseEquals name "SetUnchecked"
                             let actualIndex, index = expression locals indexArg
 
                             if actualIndex <> Ty.Int then
                                 abort "E105" "Use table:Get(int) or table:Set(int, element)" expr.Span.Start
 
                             if managedElement then
+                                if unchecked then
+                                    abort "E204" "table:SetUnchecked does not support managed elements" expr.Span.Start
+
                                 let actualItem, item = managedExpression locals itemArg
 
                                 if not (compatible element actualItem) then
@@ -3069,7 +3095,14 @@ module WasmCompiler =
                                     tableSetup
                                     @ indexSetup
                                     @ itemSetup
-                                    @ [ TableSetInline(tableAccess, indexAccess, itemAccess, storageType element) ]
+                                    @ [ (if unchecked then
+                                              TableSetInlineUnchecked(tableAccess, indexAccess, itemAccess, storageType element)
+                                          elif nonNullLocals.Contains tableAccess.Index then
+                                              TableSetInlineNonNull(tableAccess, indexAccess, itemAccess, storageType element)
+                                          else
+                                              TableSetInline(tableAccess, indexAccess, itemAccess, storageType element)) ]
+                                elif unchecked then
+                                    abort "E204" "table:SetUnchecked requires a simple table local" expr.Span.Start
                                 else
                                     Ty.Void,
                                     value
@@ -3603,7 +3636,16 @@ module WasmCompiler =
                     let t, code = expression locals operand
 
                     match t with
-                    | Ty.Int -> Ty.Int, i32 0 :: code @ [ Numeric(ValType.I32, NumericOp.CheckedSubtract) ]
+                    | Ty.Int ->
+                        Ty.Int,
+                        i32 0 :: code
+                        @ [ Numeric(
+                                ValType.I32,
+                                if uncheckedArithmetic then
+                                    NumericOp.Subtract
+                                else
+                                    NumericOp.CheckedSubtract
+                            ) ]
                     | Ty.Float -> Ty.Float, code @ [ Numeric(ValType.F32, NumericOp.Negate) ]
                     | _ -> abort "E105" ("Expected int or float, got " + format t) expr.Span.Start
                 | Unary("!", operand) ->
@@ -3808,9 +3850,24 @@ module WasmCompiler =
 
                         let resultType, instruction =
                             match op with
-                            | "+" when lt = Ty.Int -> Ty.Int, NumericOp.CheckedAdd
-                            | "-" when lt = Ty.Int -> Ty.Int, NumericOp.CheckedSubtract
-                            | "*" when lt = Ty.Int -> Ty.Int, NumericOp.CheckedMultiply
+                            | "+" when lt = Ty.Int ->
+                                Ty.Int,
+                                if uncheckedArithmetic then
+                                    NumericOp.Add
+                                else
+                                    NumericOp.CheckedAdd
+                            | "-" when lt = Ty.Int ->
+                                Ty.Int,
+                                if uncheckedArithmetic then
+                                    NumericOp.Subtract
+                                else
+                                    NumericOp.CheckedSubtract
+                            | "*" when lt = Ty.Int ->
+                                Ty.Int,
+                                if uncheckedArithmetic then
+                                    NumericOp.Multiply
+                                else
+                                    NumericOp.CheckedMultiply
                             | "+" -> requireNumeric lt NumericOp.Add
                             | "-" -> requireNumeric lt NumericOp.Subtract
                             | "*" -> requireNumeric lt NumericOp.Multiply
@@ -3839,7 +3896,9 @@ module WasmCompiler =
                                 let temp = allocateLocal ValType.I32
 
                                 let check =
-                                    if addend > 0L then
+                                    if uncheckedArithmetic then
+                                        []
+                                    elif addend > 0L then
                                         let bound = int (int64 System.Int32.MaxValue - addend)
 
                                         [ LocalGet temp
@@ -4454,7 +4513,7 @@ module WasmCompiler =
                         locals, offset, code, data
                     | None ->
                         let viewValue =
-                            if automatic then
+                            if true then
                                 match initial.Kind with
                                 | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ]) when
                                     ignoreCaseEquals methodName "GetView"
@@ -4543,7 +4602,12 @@ module WasmCompiler =
                                        | _ -> false
                                    | _ -> false)
 
-                        if knownNonNullRecord then
+                        if
+                            knownNonNullRecord
+                            || (match t with
+                                | Ty.Table _ -> true
+                                | _ -> false)
+                        then
                             nonNullLocals.Add index.Index |> ignore
 
                         if automatic && isManaged t && viewValue.IsNone then
@@ -4584,7 +4648,7 @@ module WasmCompiler =
                     @ rhsCleanup,
                     data
                 | CompoundAssignment(target, operator, rhs) ->
-                    match compoundNumericOp operator with
+                    match compoundNumericOp uncheckedArithmetic operator with
                     | None -> abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
                     | Some numeric ->
                         match target.Kind with
@@ -5315,6 +5379,7 @@ module WasmCompiler =
             | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
             | ImportAll(name, _) -> name = "aom" || name = "aom-auto"
             | ImportNames(name, _, _) -> name = "aom" || name = "aom-auto"
+            | UncheckedArithmeticDirective _ -> false
             | OwnershipDirective _ -> false)
 
     /// Collects the function, host and data references of one instruction tree.
@@ -5567,6 +5632,7 @@ module WasmCompiler =
                                                         globalConsts
                                                         None
                                                         mode
+                                                        (uncheckedArithmetic syntax)
                                                         true
                                                         index
                                                         offset
@@ -5627,6 +5693,7 @@ module WasmCompiler =
                                                         packageGlobalConsts
                                                         (Some reference)
                                                         packageMode
+                                                        (uncheckedArithmetic packageSyntax)
                                                         package.Module.IsSome
                                                         call.Index
                                                         offset
@@ -5646,7 +5713,10 @@ module WasmCompiler =
                                         else
                                             let moduleFile =
                                                 { Hosts = hosts
-                                                  Functions = List.ofSeq loweredFunctions
+                                                  Functions =
+                                                    loweredFunctions
+                                                    |> Seq.map WasmOptimizer.optimizeFunction
+                                                    |> List.ofSeq
                                                   EntryPoint = entry.Index
                                                   Exports = exports
                                                   Data = List.ofSeq loweredData

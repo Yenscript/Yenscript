@@ -601,6 +601,13 @@ module Parser =
         pipe3 getPosition (pchar '@' >>. mode .>> symbol ";") getPosition (fun start mode finish ->
             OwnershipDirective(mode, span start finish))
 
+    let private uncheckedArithmeticDirective =
+        pipe3
+            getPosition
+            (pchar '@' >>. keyword "UncheckedArithmetic" .>> symbol ";")
+            getPosition
+            (fun start _ finish -> UncheckedArithmeticDirective(span start finish))
+
     let internal recordDeclaration =
         pipe3
             getPosition
@@ -632,12 +639,13 @@ module Parser =
                       Span = span start finish })
 
     let private compilationUnit =
-        whitespace >>. opt ownershipDirective
+        whitespace >>. opt (attempt ownershipDirective)
         .>>. many (
             usingPackage
             <|> usingModule
             <|> importAll
             <|> importNames
+            <|> uncheckedArithmeticDirective
             <|> recordDeclaration
             <|> enumDeclaration
             <|> functionDeclaration

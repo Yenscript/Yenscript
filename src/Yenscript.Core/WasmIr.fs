@@ -51,6 +51,7 @@ type WasmInstruction =
     | Constant of WasmConstant
     | LocalGet of WasmLocal
     | LocalSet of WasmLocal
+    | LocalTee of WasmLocal
     | Numeric of operandType: ValType * operation: NumericOp
     /// Bit-preserving numeric conversion between i32 and f32.
     | Reinterpret of sourceType: ValType * targetType: ValType
@@ -88,6 +89,18 @@ type WasmInstruction =
     /// Bounds-checked table read/write from already-materialized locals.
     | TableGetInline of tableLocal: WasmLocal * indexLocal: WasmLocal * elementType: ValType
     | TableSetInline of tableLocal: WasmLocal * indexLocal: WasmLocal * valueLocal: WasmLocal * elementType: ValType
+    | TableGetInlineNonNull of tableLocal: WasmLocal * indexLocal: WasmLocal * elementType: ValType
+    | TableSetInlineNonNull of
+        tableLocal: WasmLocal *
+        indexLocal: WasmLocal *
+        valueLocal: WasmLocal *
+        elementType: ValType
+    | TableGetInlineUnchecked of tableLocal: WasmLocal * indexLocal: WasmLocal * elementType: ValType
+    | TableSetInlineUnchecked of
+        tableLocal: WasmLocal *
+        indexLocal: WasmLocal *
+        valueLocal: WasmLocal *
+        elementType: ValType
     | TableGrow of elementSize: int
     | TableResize of elementSize: int
     | TableFreePayload of elementSize: int

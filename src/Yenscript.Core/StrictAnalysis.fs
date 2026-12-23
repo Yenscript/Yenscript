@@ -394,6 +394,7 @@ module StrictAnalysis =
                 addExpr initial
             | Statement statement -> addStatement statement
             | OwnershipDirective _
+            | UncheckedArithmeticDirective _
             | UsingPackage _
             | UsingModule _
             | ImportAll _

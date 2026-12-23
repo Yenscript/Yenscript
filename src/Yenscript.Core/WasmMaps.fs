@@ -201,19 +201,73 @@ let functions =
     (local $found i32)
     (local $slot i32)
     (local $cap i32)
+    (local $used i32)
     (local $slots i32)
     (local $keys i32)
     (local $values i32)
     (local $old i32)
+    (local $index i32)
+    (local $start i32)
+    (local $firstTomb i32)
+    (local $state i32)
+    (local $storedKey i32)
     (if (i32.eqz (local.get $m)) (then unreachable))
     (i32.store offset=20 (local.get $m) (local.get $kind))
     (i32.store offset=16 (local.get $m) (local.get $retain))
-    (call $map_ensure (local.get $m) (local.get $kind))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $used (i32.load offset=12 (local.get $m)))
+    (if (i32.ge_u
+          (i32.mul (i32.add (local.get $used) (i32.const 1)) (i32.const 4))
+          (i32.mul (local.get $cap) (i32.const 3)))
+      (then (call $map_grow (local.get $m) (local.get $kind))))
     (local.set $cap (i32.load offset=4 (local.get $m)))
     (local.set $slots (i32.load offset=8 (local.get $m)))
     (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
     (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
-    (local.set $found (call $map_probe (local.get $m) (local.get $key) (local.get $kind)))
+    (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $cap)))
+    (local.set $start (local.get $index))
+    (local.set $firstTomb (i32.const -1))
+    (local.set $found (i32.const -1))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 2))
+          (then
+            (if (i32.lt_s (local.get $firstTomb) (i32.const 0))
+              (then (local.set $firstTomb (local.get $index))))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eqz (local.get $kind))
+              (then
+                (if (i32.eq (local.get $key) (local.get $storedKey))
+                  (then
+                    (local.set $found (local.get $index))
+                    (br $done))))
+              (else
+                (if (call $map_string_equal (local.get $key) (local.get $storedKey))
+                  (then
+                    (local.set $found (local.get $index))
+                    (br $done)))))))
+        (if (i32.eqz (local.get $state))
+          (then
+            (if (i32.ge_s (local.get $firstTomb) (i32.const 0))
+              (then (local.set $index (local.get $firstTomb))))
+            (br $done)))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start))
+          (then
+            (if (i32.ge_s (local.get $firstTomb) (i32.const 0))
+              (then
+                (local.set $index (local.get $firstTomb))
+                (br $done)))
+            (unreachable)))
+        (br $probe)))
     (if (i32.ge_s (local.get $found) (i32.const 0))
       (then
         (if (i32.ne (local.get $retain) (i32.const 0))
@@ -228,21 +282,19 @@ let functions =
           (i32.add (local.get $values) (i32.mul (local.get $found) (i32.const 4)))
           (local.get $value))
         (return (i32.const 0))))
-    (local.set $slot (call $map_available (local.get $m) (local.get $key) (local.get $kind)))
-    (if (i32.lt_s (local.get $slot) (i32.const 0)) (then unreachable))
     (if (i32.eqz
-          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $slot) (i32.const 4)))))
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
       (then
         (i32.store offset=12 (local.get $m)
           (i32.add (i32.load offset=12 (local.get $m)) (i32.const 1)))))
     (i32.store
-      (i32.add (local.get $slots) (i32.mul (local.get $slot) (i32.const 4)))
+      (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))
       (i32.const 1))
     (i32.store
-      (i32.add (local.get $keys) (i32.mul (local.get $slot) (i32.const 4)))
+      (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))
       (local.get $key))
     (i32.store
-      (i32.add (local.get $values) (i32.mul (local.get $slot) (i32.const 4)))
+      (i32.add (local.get $values) (i32.mul (local.get $index) (i32.const 4)))
       (local.get $value))
     (i32.store offset=0 (local.get $m)
       (i32.add (i32.load (local.get $m)) (i32.const 1)))
@@ -252,21 +304,89 @@ let functions =
       (then (drop (call $map_retain (local.get $value)))))
     (i32.const 1))
   (func $map_get (param $m i32) (param $key i32) (param $kind i32) (result i32)
-    (local $found i32)
     (local $cap i32)
-    (local.set $found (call $map_probe (local.get $m) (local.get $key) (local.get $kind)))
-    (if (i32.lt_s (local.get $found) (i32.const 0)) (then unreachable))
+    (local $slots i32)
+    (local $keys i32)
+    (local $values i32)
+    (local $index i32)
+    (local $start i32)
+    (local $state i32)
+    (local $storedKey i32)
+    (if (i32.eqz (local.get $m)) (then unreachable))
     (local.set $cap (i32.load offset=4 (local.get $m)))
-    (i32.load
-      (i32.add
-        (i32.add
-          (i32.load offset=8 (local.get $m))
-          (i32.mul (local.get $cap) (i32.const 8)))
-        (i32.mul (local.get $found) (i32.const 4)))))
+    (local.set $slots (i32.load offset=8 (local.get $m)))
+    (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $cap)))
+    (local.set $start (local.get $index))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eqz (local.get $kind))
+              (then
+                (if (i32.eq (local.get $key) (local.get $storedKey))
+                  (then
+                    (return
+                      (i32.load
+                        (i32.add (local.get $values)
+                          (i32.mul (local.get $index) (i32.const 4))))))))
+              (else
+                (if (call $map_string_equal (local.get $key) (local.get $storedKey))
+                  (then
+                    (return
+                      (i32.load
+                        (i32.add (local.get $values)
+                          (i32.mul (local.get $index) (i32.const 4)))))))))))
+        (if (i32.eqz (local.get $state)) (then unreachable))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start)) (then unreachable))
+        (br $probe)))
+    (unreachable))
   (func $map_contains (param $m i32) (param $key i32) (param $kind i32) (result i32)
-    (local $found i32)
-    (local.set $found (call $map_probe (local.get $m) (local.get $key) (local.get $kind)))
-    (i32.ge_s (local.get $found) (i32.const 0)))
+    (local $cap i32)
+    (local $slots i32)
+    (local $keys i32)
+    (local $index i32)
+    (local $start i32)
+    (local $state i32)
+    (local $storedKey i32)
+    (if (i32.eqz (local.get $m)) (then (return (i32.const 0))))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $slots (i32.load offset=8 (local.get $m)))
+    (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $cap)))
+    (local.set $start (local.get $index))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eqz (local.get $kind))
+              (then
+                (if (i32.eq (local.get $key) (local.get $storedKey))
+                  (then (return (i32.const 1)))))
+              (else
+                (if (call $map_string_equal (local.get $key) (local.get $storedKey))
+                  (then (return (i32.const 1))))))))
+        (if (i32.eqz (local.get $state)) (then (return (i32.const 0))))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start)) (then (return (i32.const 0))))
+        (br $probe)))
+    (i32.const 0))
   (func $map_try_get (param $m i32) (param $key i32) (param $kind i32) (result i32)
     (local $found i32)
     (local $cap i32)
@@ -433,11 +553,151 @@ let functions =
   (func $builtin_map_clear (param $m i32)
     (call $map_clear (local.get $m)))
   (func $builtin_map_set_int (param $m i32) (param $key i32) (param $value i32) (param $retain i32) (result i32)
-    (call $map_set (local.get $m) (local.get $key) (local.get $value) (i32.const 0) (local.get $retain)))
+    (local $found i32)
+    (local $cap i32)
+    (local $used i32)
+    (local $slots i32)
+    (local $keys i32)
+    (local $values i32)
+    (local $old i32)
+    (local $index i32)
+    (local $start i32)
+    (local $firstTomb i32)
+    (local $state i32)
+    (local $storedKey i32)
+    (if (i32.eqz (local.get $m)) (then unreachable))
+    (i32.store offset=20 (local.get $m) (i32.const 0))
+    (i32.store offset=16 (local.get $m) (local.get $retain))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $used (i32.load offset=12 (local.get $m)))
+    (if (i32.ge_u
+          (i32.mul (i32.add (local.get $used) (i32.const 1)) (i32.const 4))
+          (i32.mul (local.get $cap) (i32.const 3)))
+      (then (call $map_grow (local.get $m) (i32.const 0))))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $slots (i32.load offset=8 (local.get $m)))
+    (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $index
+      (i32.and
+        (i32.xor
+          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
+          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.sub (local.get $cap) (i32.const 1))))
+    (local.set $start (local.get $index))
+    (local.set $firstTomb (i32.const -1))
+    (local.set $found (i32.const -1))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 2))
+          (then
+            (if (i32.lt_s (local.get $firstTomb) (i32.const 0))
+              (then (local.set $firstTomb (local.get $index))))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eq (local.get $key) (local.get $storedKey))
+              (then
+                (local.set $found (local.get $index))
+                (br $done)))))
+        (if (i32.eqz (local.get $state))
+          (then
+            (if (i32.ge_s (local.get $firstTomb) (i32.const 0))
+              (then (local.set $index (local.get $firstTomb))))
+            (br $done)))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start))
+          (then
+            (if (i32.ge_s (local.get $firstTomb) (i32.const 0))
+              (then
+                (local.set $index (local.get $firstTomb))
+                (br $done)))
+            (unreachable)))
+        (br $probe)))
+    (if (i32.ge_s (local.get $found) (i32.const 0))
+      (then
+        (if (i32.ne (local.get $retain) (i32.const 0))
+          (then
+            (local.set $old
+              (i32.load (i32.add (local.get $values) (i32.mul (local.get $found) (i32.const 4)))))
+            (if (i32.ne (local.get $old) (local.get $value))
+              (then
+                (drop (call $map_retain (local.get $value)))
+                (call $map_release (local.get $old))))))
+        (i32.store
+          (i32.add (local.get $values) (i32.mul (local.get $found) (i32.const 4)))
+          (local.get $value))
+        (return (i32.const 0))))
+    (if (i32.eqz
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+      (then
+        (i32.store offset=12 (local.get $m)
+          (i32.add (i32.load offset=12 (local.get $m)) (i32.const 1)))))
+    (i32.store
+      (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))
+      (i32.const 1))
+    (i32.store
+      (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))
+      (local.get $key))
+    (i32.store
+      (i32.add (local.get $values) (i32.mul (local.get $index) (i32.const 4)))
+      (local.get $value))
+    (i32.store offset=0 (local.get $m)
+      (i32.add (i32.load (local.get $m)) (i32.const 1)))
+    (if (i32.ne (local.get $retain) (i32.const 0))
+      (then (drop (call $map_retain (local.get $value)))))
+    (i32.const 1))
   (func $builtin_map_set_string (param $m i32) (param $key i32) (param $value i32) (param $retain i32) (result i32)
     (call $map_set (local.get $m) (local.get $key) (local.get $value) (i32.const 1) (local.get $retain)))
   (func $builtin_map_get_int (param $m i32) (param $key i32) (result i32)
-    (call $map_get (local.get $m) (local.get $key) (i32.const 0)))
+    (local $cap i32)
+    (local $slots i32)
+    (local $keys i32)
+    (local $values i32)
+    (local $index i32)
+    (local $start i32)
+    (local $state i32)
+    (local $storedKey i32)
+    (if (i32.eqz (local.get $m)) (then unreachable))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $slots (i32.load offset=8 (local.get $m)))
+    (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $index
+      (i32.and
+        (i32.xor
+          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
+          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.sub (local.get $cap) (i32.const 1))))
+    (local.set $start (local.get $index))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eq (local.get $key) (local.get $storedKey))
+              (then
+                (return
+                  (i32.load
+                    (i32.add (local.get $values)
+                      (i32.mul (local.get $index) (i32.const 4)))))))))
+        (if (i32.eqz (local.get $state)) (then unreachable))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start)) (then unreachable))
+        (br $probe)))
+    (unreachable))
   (func $builtin_map_get_string (param $m i32) (param $key i32) (result i32)
     (call $map_get (local.get $m) (local.get $key) (i32.const 1)))
   (func $builtin_map_try_get_int (param $m i32) (param $key i32) (result i32)
@@ -445,7 +705,42 @@ let functions =
   (func $builtin_map_try_get_string (param $m i32) (param $key i32) (result i32)
     (call $map_try_get (local.get $m) (local.get $key) (i32.const 1)))
   (func $builtin_map_contains_int (param $m i32) (param $key i32) (result i32)
-    (call $map_contains (local.get $m) (local.get $key) (i32.const 0)))
+    (local $cap i32)
+    (local $slots i32)
+    (local $keys i32)
+    (local $index i32)
+    (local $start i32)
+    (local $state i32)
+    (local $storedKey i32)
+    (if (i32.eqz (local.get $m)) (then (return (i32.const 0))))
+    (local.set $cap (i32.load offset=4 (local.get $m)))
+    (local.set $slots (i32.load offset=8 (local.get $m)))
+    (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $index
+      (i32.and
+        (i32.xor
+          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
+          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.sub (local.get $cap) (i32.const 1))))
+    (local.set $start (local.get $index))
+    (block $done
+      (loop $probe
+        (local.set $state
+          (i32.load (i32.add (local.get $slots) (i32.mul (local.get $index) (i32.const 4)))))
+        (if (i32.eq (local.get $state) (i32.const 1))
+          (then
+            (local.set $storedKey
+              (i32.load (i32.add (local.get $keys) (i32.mul (local.get $index) (i32.const 4)))))
+            (if (i32.eq (local.get $key) (local.get $storedKey))
+              (then (return (i32.const 1))))))
+        (if (i32.eqz (local.get $state)) (then (return (i32.const 0))))
+        (local.set $index
+          (i32.and
+            (i32.add (local.get $index) (i32.const 1))
+            (i32.sub (local.get $cap) (i32.const 1))))
+        (if (i32.eq (local.get $index) (local.get $start)) (then (return (i32.const 0))))
+        (br $probe)))
+    (i32.const 0))
   (func $builtin_map_contains_string (param $m i32) (param $key i32) (result i32)
     (call $map_contains (local.get $m) (local.get $key) (i32.const 1)))
   (func $builtin_map_remove_int (param $m i32) (param $key i32) (result i32)

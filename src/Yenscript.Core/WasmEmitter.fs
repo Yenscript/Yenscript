@@ -61,6 +61,15 @@ module WasmEmitter =
         |> String.concat ""
 
     let emit (ir: WasmModule) =
+        let directBuiltinName hostIndex =
+            ir.Hosts
+            |> List.tryFind (fun host -> host.Index = hostIndex && host.Module = "__yenscript")
+            |> Option.map (fun host ->
+                if not ir.AutomaticOwnership && host.Name = "concat_append" then
+                    "concat"
+                else
+                    host.Name)
+
         let rec usesF32TableSet instructions =
             instructions
             |> List.exists (function
@@ -128,6 +137,7 @@ module WasmEmitter =
                 | Constant value -> "    " + constant value
                 | LocalGet local -> "    local.get " + string local.Index
                 | LocalSet local -> "    local.set " + string local.Index
+                | LocalTee local -> "    local.tee " + string local.Index
                 | Numeric(ValType.I32, NumericOp.CheckedAdd) when checkedScratchBase.Value >= 0 ->
                     let s1 = string checkedScratchBase.Value
                     let s2 = string (checkedScratchBase.Value + 1)
@@ -211,7 +221,10 @@ module WasmEmitter =
                     | ValType.F32, ValType.I32 -> "    i32.reinterpret_f32"
                     | _ -> "    nop"
                 | Drop _ -> "    drop"
-                | HostFunctionCall target -> "    call $h" + string target.Index
+                | HostFunctionCall target ->
+                    match directBuiltinName target.Index with
+                    | Some name -> "    call $builtin_" + name
+                    | None -> "    call $h" + string target.Index
                 | FunctionCall target -> "    call " + functionLabel target.Index
                 | FunctionReturn _ -> "    return"
                 | Unreachable -> "    unreachable"
@@ -251,6 +264,66 @@ module WasmEmitter =
                     + "\n    local.get "
                     + string tableLocal.Index
                     + "\n    i32.load\n    i32.ge_u\n    if\n      unreachable\n    end\n    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load offset=8\n    local.get "
+                    + string indexLocal.Index
+                    + "\n    i32.const 4\n    i32.mul\n    i32.add\n    local.get "
+                    + string valueLocal.Index
+                    + "\n    "
+                    + store
+                | TableGetInlineNonNull(tableLocal, indexLocal, elementType) ->
+                    let load =
+                        match elementType with
+                        | ValType.I32 -> "i32.load"
+                        | ValType.F32 -> "f32.load"
+
+                    "    local.get "
+                    + string indexLocal.Index
+                    + "\n    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load\n    i32.ge_u\n    if\n      unreachable\n    end\n    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load offset=8\n    local.get "
+                    + string indexLocal.Index
+                    + "\n    i32.const 4\n    i32.mul\n    i32.add\n    "
+                    + load
+                | TableSetInlineNonNull(tableLocal, indexLocal, valueLocal, elementType) ->
+                    let store =
+                        match elementType with
+                        | ValType.I32 -> "i32.store"
+                        | ValType.F32 -> "f32.store"
+
+                    "    local.get "
+                    + string indexLocal.Index
+                    + "\n    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load\n    i32.ge_u\n    if\n      unreachable\n    end\n    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load offset=8\n    local.get "
+                    + string indexLocal.Index
+                    + "\n    i32.const 4\n    i32.mul\n    i32.add\n    local.get "
+                    + string valueLocal.Index
+                    + "\n    "
+                    + store
+                | TableGetInlineUnchecked(tableLocal, indexLocal, elementType) ->
+                    let load =
+                        match elementType with
+                        | ValType.I32 -> "i32.load"
+                        | ValType.F32 -> "f32.load"
+
+                    "    local.get "
+                    + string tableLocal.Index
+                    + "\n    i32.load offset=8\n    local.get "
+                    + string indexLocal.Index
+                    + "\n    i32.const 4\n    i32.mul\n    i32.add\n    "
+                    + load
+                | TableSetInlineUnchecked(tableLocal, indexLocal, valueLocal, elementType) ->
+                    let store =
+                        match elementType with
+                        | ValType.I32 -> "i32.store"
+                        | ValType.F32 -> "f32.store"
+
+                    "    local.get "
                     + string tableLocal.Index
                     + "\n    i32.load offset=8\n    local.get "
                     + string indexLocal.Index
