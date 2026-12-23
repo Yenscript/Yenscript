@@ -455,8 +455,8 @@ module Parser =
                 let sp = span start finish
                 let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
                 let statement (kind: StatementKind): Statement = { Kind = kind; Span = sp }
-                let tableName = sprintf "__ys_forin_table_%d_%d" start.Line start.Column
-                let indexName = sprintf "__ys_forin_index_%d_%d" start.Line start.Column
+                let tableName = "__ys_forin_table_" + string start.Line + "_" + string start.Column
+                let indexName = "__ys_forin_index_" + string start.Line + "_" + string start.Column
                 let tableRef = expr (Name tableName)
 
                 let tableDeclaration =
