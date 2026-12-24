@@ -59,8 +59,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
     [<Fact>]
     let ``unknown aspect and unsupported operations are diagnosed`` () =
         expectCode "E231" (aspects + "fn f(t: table<int> !: Missing) { }")
-        expectCode "E232" (aspects + "aspect Bad { before table.Find { marker(); } } fn f(t: table<int> !: Bad) { }")
-        expectCode "E232" (aspects + "aspect Bad { before table.Remove { marker(); } } fn f(t: table<int> !: Bad) { }")
+        expectCode "E232" (aspects + "aspect Bad { before table.Nope { marker(); } } fn f(t: table<int> !: Bad) { }")
 
     [<Fact>]
     let ``group target and duplicate operation are checked`` () =

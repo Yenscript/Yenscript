@@ -100,6 +100,8 @@ module WasmIrTests =
             | ManagedRelease
             | ManagedFree
             | TableGrow _
+            | TableRemove _
+            | TableCopyPayload _
             | TableResize _
             | TableFreePayload _
             | IfBlock _

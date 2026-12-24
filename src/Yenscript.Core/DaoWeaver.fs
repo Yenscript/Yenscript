@@ -13,8 +13,11 @@ module DaoWeaver =
             | Read -> "Read"
             | Write -> "Write"
             | Append -> "Append"
+            | Remove -> "Remove"
             | Resize -> "Resize"
             | Iterate -> "Iterate"
+            | Find -> "Find"
+            | Copy -> "Copy"
             | Filter -> "Filter"
             | Slice -> "Slice"
             | other -> failwith ("Unsupported DAOP marker operation: " + string other)
@@ -44,6 +47,12 @@ module DaoWeaver =
                 Some Append
             elif ignoreCaseEquals methodName "Resize" then
                 Some Resize
+            elif ignoreCaseEquals methodName "Remove" then
+                Some Remove
+            elif ignoreCaseEquals methodName "Find" then
+                Some Find
+            elif ignoreCaseEquals methodName "Copy" then
+                Some Copy
             elif ignoreCaseEquals methodName "__FilterBy" then
                 Some Filter
             elif ignoreCaseEquals methodName "__Slice" then

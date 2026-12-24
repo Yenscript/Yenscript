@@ -499,11 +499,20 @@ fn main() {
   `0`), empty strings, and fresh empty maps/sets; record fields receive the same
   defaults, including fresh empty map/set fields. Shrinking preserves the prefix.
   In automatic ownership mode, shrinking releases removed managed elements.
+- `values:Remove(index)` removes one element, shifts the following elements left
+  without reallocating, decrements the length, and bumps the slice generation.
+  Negative/out-of-range indices trap; under automatic ownership the removed
+  record/scalar fields are released.
+- `values:Copy()` returns an independent table containing a shallow element copy.
+  Under automatic ownership, managed fields/elements are retained for the copy.
+- `values:Find(value)` performs a linear search using the language equality rules
+  and returns the first zero-based index, or `-1` when absent. For record tables
+  equality is field-wise, matching record `==`.
 - Tables are mutable and shared by reference: assigning a table or passing it to a
   function copies the reference, not the elements. Strings inside tables are immutable.
 - `table<Record>` uses the same `Append`/`Resize` operations with flat, inline record
-  slots; record arguments are copied by value. There is no delete or keyed-table
-  API; iterate with `for-in`. The storage is not garbage-collected; see allocation
+  slots; record arguments are copied by value. The same `Remove`/`Copy`/`Find`
+  operations are available; there is no keyed-table API. The storage is not garbage-collected; see allocation
   ownership in the
   [ABI documentation](embedding.md).
 
@@ -1051,17 +1060,19 @@ Only real Yenscript table operations are mapped:
 | `Read` | `table:Get(i)`, `table:GetView(i)`, and the optimized record-field read over them |
 | `Write` | `table:Set(i, value)` and direct/compound assignment to a table record field |
 | `Append` | `table:Append(value)` |
+| `Remove` | `table:Remove(index)` |
 | `Resize` | `table:Resize(length)` |
 | `Iterate`, `ForEach` | `for (const item: T in table)` |
 | `Filter` | `table[|> condition]` and the compiler-provided `filter(table, lambda)` transform |
+| `Find` | `table:Find(value)` |
 | `Slice` | `table[start..end]` |
+| `Copy` | `table:Copy()` |
 
 `Read` applies to explicit reads, not to the implicit per-element fetch inside a
 `for-in`; that whole loop is the `Iterate` join point. `ForEach` is an alias for
 that loop operation. `map`, sets, records as standalone targets, ordinary
-variables, and arbitrary functions are never DAOP targets. `Remove`, `Find`, and
-`Copy` do not exist in the Yenscript table API today, so declaring advice for
-them is diagnosed as `E232` rather than inventing fake operations.
+variables, and arbitrary functions are never DAOP targets. Unknown operation
+names in aspect declarations are still diagnosed as `E232`.
 
 ### Advice semantics and order
 

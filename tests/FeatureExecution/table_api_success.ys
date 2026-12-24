@@ -1,0 +1,23 @@
+@AutomaticOwnershipManagment;
+@UncheckedArithmetic;
+using package system;
+from system import *;
+
+record Item { hp: int; name: string; }
+
+fn main() {
+    const values: table<int> = { 10, 20, 30 };
+    const copied: table<int> = values:Copy();
+    copied:Remove(1);
+    console:print(convert:intToString(copied.Length));
+    console:print(convert:intToString(copied:Get(1)));
+    console:print(convert:intToString(values:Find(20)));
+    console:print(convert:intToString(values:Find(99)));
+
+    const items: table<Item> = { Item { hp: 1, name: "a" }, Item { hp: 2, name: "b" } };
+    const items2: table<Item> = items:Copy();
+    items2:Remove(0);
+    console:print(convert:intToString(items2.Length));
+    console:print(items2:Get(0).name);
+    console:print(items:Get(0).name);
+}

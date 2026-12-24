@@ -105,6 +105,8 @@ type WasmInstruction =
         valueLocal: WasmLocal *
         elementType: ValType
     | TableGrow of elementSize: int
+    | TableRemove of elementSize: int
+    | TableCopyPayload of elementSize: int
     | TableResize of elementSize: int
     | TableFreePayload of elementSize: int
     | IfBlock of WasmInstruction list * WasmInstruction list

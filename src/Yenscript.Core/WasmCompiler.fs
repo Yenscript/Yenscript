@@ -2342,6 +2342,9 @@ module WasmCompiler =
                             | "Append" -> Some Append
                             | "Resize" -> Some Resize
                             | "Iterate" -> Some Iterate
+                            | "Remove" -> Some Remove
+                            | "Find" -> Some Find
+                            | "Copy" -> Some Copy
                             | "Filter" -> Some Filter
                             | "Slice" -> Some Slice
                             | _ -> None
@@ -2368,14 +2371,14 @@ module WasmCompiler =
                 | Read
                 | Write
                 | Append
+                | Remove
                 | Resize
                 | Iterate
                 | ForEach
-                | Filter
-                | Slice -> true
-                | Remove
                 | Find
                 | Copy
+                | Filter
+                | Slice -> true
                 | UnknownOperation _ -> false
 
             let rec daoContainsReturn (statements: Statement list) =
@@ -4591,6 +4594,258 @@ module WasmCompiler =
                             abort
                                 "E105"
                                 "Use slice:Get(index), slice:Set(index, value), or slice:GetView(index)"
+                                expr.Span.Start
+                    | Some(Ty.Table element, value) when
+                        ignoreCaseEquals name "Remove"
+                        || ignoreCaseEquals name "Copy"
+                        || ignoreCaseEquals name "Find"
+                        ->
+                        let tableLocal = allocateLocal ValType.I32
+                        let fields =
+                            match element with
+                            | Ty.Record rname -> recordFields rname expr.Span.Start
+                            | _ -> []
+
+                        let isRecord =
+                            match element with
+                            | Ty.Record _ -> true
+                            | _ -> false
+
+                        let elementSize =
+                            if isRecord then
+                                4 * fields.Length
+                            else
+                                4
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet tableLocal ]
+                                @ managedReleaseCode (Ty.Table element) expr.Span.Start
+                            else
+                                []
+
+                        match name, args with
+                        | name, [ indexArg ] when ignoreCaseEquals name "Remove" ->
+                            let actualIndex, index = expression locals indexArg
+
+                            if actualIndex <> Ty.Int then
+                                abort "E105" "Use table:Remove(int)" expr.Span.Start
+
+                            let indexLocal = allocateLocal ValType.I32
+                            let lenLocal = allocateLocal ValType.I32
+                            let addressLocal = allocateLocal ValType.I32
+
+                            let releaseRemoved =
+                                if automatic && isRecord then
+                                    fields
+                                    |> List.collect (fun field ->
+                                        if isManaged field.Ty then
+                                            [ LocalGet addressLocal; LoadNonNull(field.Storage, field.Offset) ]
+                                            @ managedReleaseCode field.Ty expr.Span.Start
+                                        else
+                                            [])
+                                elif automatic && not isRecord && isManaged element then
+                                    [ LocalGet addressLocal; LoadNonNull(storageType element, 0) ]
+                                    @ managedReleaseCode element expr.Span.Start
+                                else
+                                    []
+
+                            Ty.Void,
+                            value
+                            @ [ LocalSet tableLocal ]
+                            @ index
+                            @ [ LocalSet indexLocal
+                                LocalGet tableLocal
+                                Load(ValType.I32, 0)
+                                LocalSet lenLocal
+                                LocalGet indexLocal
+                                LocalGet lenLocal
+                                Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual)
+                                IfBlock([ Unreachable ], [])
+                                LocalGet tableLocal
+                                Load(ValType.I32, 8)
+                                LocalGet indexLocal
+                                i32 elementSize
+                                Numeric(ValType.I32, NumericOp.Multiply)
+                                Numeric(ValType.I32, NumericOp.Add)
+                                LocalSet addressLocal ]
+                            @ releaseRemoved
+                            @ [ LocalGet tableLocal; LocalGet indexLocal; TableRemove elementSize ]
+                            @ releaseReceiver ()
+                        | name, [] when ignoreCaseEquals name "Copy" ->
+                            let resultTable = allocateLocal ValType.I32
+                            let lengthLocal = allocateLocal ValType.I32
+
+                            let create =
+                                if isRecord then
+                                    let fieldTypes = fields |> List.map (fun field -> field.Storage)
+
+                                    if automatic then
+                                        [ NewManagedRecordTable(resultTable, fieldTypes, []) ]
+                                    else
+                                        [ NewRecordTable(resultTable, fieldTypes, []) ]
+                                elif automatic then
+                                    [ NewManagedTable(resultTable, storageType element, []) ]
+                                else
+                                    [ NewTable(resultTable, storageType element, []) ]
+
+                            let retainCopied =
+                                if automatic then
+                                    let indexLocal = allocateLocal ValType.I32
+                                    let addressLocal = allocateLocal ValType.I32
+
+                                    let retainFields =
+                                        if isRecord then
+                                            fields
+                                            |> List.collect (fun field ->
+                                                if isManaged field.Ty then
+                                                    [ LocalGet addressLocal
+                                                      LoadNonNull(field.Storage, field.Offset) ]
+                                                    @ managedRetainCode field.Ty expr.Span.Start
+                                                    @ [ Drop(field.Storage) ]
+                                                else
+                                                    [])
+                                        elif isManaged element then
+                                            [ LocalGet addressLocal
+                                              LoadNonNull(storageType element, 0) ]
+                                            @ managedRetainCode element expr.Span.Start
+                                            @ [ Drop(storageType element) ]
+                                        else
+                                            []
+
+                                    if retainFields.IsEmpty then
+                                        []
+                                    else
+                                        [ i32 0; LocalSet indexLocal
+                                          WhileBlock(
+                                              [ LocalGet indexLocal
+                                                LocalGet lengthLocal
+                                                Numeric(ValType.I32, NumericOp.LessThan) ],
+                                              [ LocalGet resultTable
+                                                Load(ValType.I32, 8)
+                                                LocalGet indexLocal
+                                                i32 elementSize
+                                                Numeric(ValType.I32, NumericOp.Multiply)
+                                                Numeric(ValType.I32, NumericOp.Add)
+                                                LocalSet addressLocal ]
+                                              @ retainFields
+                                              @ [ LocalGet indexLocal
+                                                  i32 1
+                                                  Numeric(ValType.I32, NumericOp.Add)
+                                                  LocalSet indexLocal ]
+                                          ) ]
+                                else
+                                    []
+
+                            Ty.Table element,
+                            value
+                            @ [ LocalSet tableLocal
+                                LocalGet tableLocal
+                                Load(ValType.I32, 0)
+                                LocalSet lengthLocal ]
+                            @ create
+                            @ [ LocalSet resultTable
+                                LocalGet resultTable
+                                LocalGet lengthLocal
+                                TableGrow elementSize
+                                LocalGet resultTable
+                                LocalGet lengthLocal
+                                Store(ValType.I32, 0)
+                                LocalGet resultTable
+                                LocalGet tableLocal
+                                TableCopyPayload elementSize ]
+                            @ retainCopied
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultTable ]
+                        | name, [ itemArg ] when ignoreCaseEquals name "Find" ->
+                            let actualItem, itemCode =
+                                if automatic then
+                                    managedExpression locals itemArg
+                                else
+                                    expression locals itemArg
+
+                            if not (compatible element actualItem) then
+                                abort
+                                    "E105"
+                                    ("Expected " + format element + ", got " + format actualItem)
+                                    itemArg.Span.Start
+
+                            let itemLocal = allocateLocal (storageType element)
+                            let lenLocal = allocateLocal ValType.I32
+                            let indexLocal = allocateLocal ValType.I32
+                            let resultLocal = allocateLocal ValType.I32
+                            let addressLocal = allocateLocal ValType.I32
+                            let leftLocal = allocateLocal ValType.I32
+
+                            let comparison =
+                                match element with
+                                | Ty.Record rname ->
+                                    [ LocalGet addressLocal; LocalSet leftLocal; LocalGet leftLocal; LocalGet itemLocal ]
+                                    @ recordEqualCode rname leftLocal itemLocal expr.Span.Start
+                                | Ty.String ->
+                                    [ LocalGet addressLocal
+                                      Load(ValType.I32, 0)
+                                      LocalGet itemLocal
+                                      StringEqual ]
+                                | _ ->
+                                    [ LocalGet addressLocal
+                                      Load(storageType element, 0)
+                                      LocalGet itemLocal
+                                      Numeric(storageType element, NumericOp.Equal) ]
+
+                            let releaseItem =
+                                if automatic && isManaged element then
+                                    [ LocalGet itemLocal ] @ managedReleaseCode element expr.Span.Start
+                                else
+                                    []
+
+                            Ty.Int,
+                            value
+                            @ [ LocalSet tableLocal ]
+                            @ itemCode
+                            @ [ LocalSet itemLocal
+                                LocalGet tableLocal
+                                Load(ValType.I32, 0)
+                                LocalSet lenLocal
+                                i32 0
+                                LocalSet indexLocal
+                                i32 -1
+                                LocalSet resultLocal ]
+                            @ [ WhileBlock(
+                                    [ LocalGet indexLocal
+                                      LocalGet lenLocal
+                                      Numeric(ValType.I32, NumericOp.LessThan) ],
+                                    [ LocalGet tableLocal
+                                      Load(ValType.I32, 8)
+                                      LocalGet indexLocal
+                                      i32 elementSize
+                                      Numeric(ValType.I32, NumericOp.Multiply)
+                                      Numeric(ValType.I32, NumericOp.Add)
+                                      LocalSet addressLocal ]
+                                    @ comparison
+                                    @ [ IfBlock(
+                                            [ LocalGet indexLocal; LocalSet resultLocal
+                                              LocalGet lenLocal; LocalSet indexLocal ],
+                                            []
+                                        )
+                                        LocalGet indexLocal
+                                        i32 1
+                                        Numeric(ValType.I32, NumericOp.Add)
+                                        LocalSet indexLocal ]
+                                ) ]
+                            @ releaseItem
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
+                        | _ ->
+                            abort
+                                "E105"
+                                "Use table:Remove(index), table:Find(value), or table:Copy()"
                                 expr.Span.Start
                     | Some(Ty.Table(Ty.Record rname), value) ->
                         let fields = recordFields rname expr.Span.Start

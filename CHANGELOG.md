@@ -31,6 +31,8 @@ compiler; see [roadmap.md](roadmap.md).
   `table[|> field condition]`.
 - `|> Case` shorthand for enum cases inside switch arms, with the existing
   duplicate and exhaustiveness checks.
+- Table API `Remove(index)`, `Copy()`, and `Find(value)` for scalar and record
+  tables, with ownership-aware removal/copy and DAOP operation support.
 - DAOP (data-aspect-oriented programming) for table parameters: top-level
   `aspect` declarations, `table<T> !: Contract` bindings, compile-time woven
   `before`/`after`/`afterReturning`/`around` advice with `proceed()`, and the
