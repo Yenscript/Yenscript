@@ -1,5 +1,6 @@
 namespace Yenscript.Core.Tests
 
+open System.Text.RegularExpressions
 open Xunit
 open Yenscript.Core
 
@@ -131,6 +132,16 @@ module NewSyntaxTests =
         Assert.Contains("$f0_main", wat)
 
         expectCode "E105" "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 1 } }; const x: table<int> = enemies[|> hp]; }"
+
+    [<Fact>]
+    let ``local slice is scalarized without descriptor allocation`` () =
+        let wat =
+            compileOk
+                "@AutomaticOwnershipManagment; fn main() { const values: table<int> = {1, 2, 3}; const part: slice<int> = values[0..3]; const x: int = part:Get(0); const n: int = part.Length; }"
+
+        let main = Regex.Match(wat, @"(?s)\(func \$f\d+_main\b.*?\n  \)")
+        Assert.True(main.Success)
+        Assert.Equal(1, Regex.Matches(main.Value, @"call \$managed_alloc").Count)
 
     [<Fact>]
     let ``switch variant shorthand keeps duplicate and exhaustiveness checks`` () =
