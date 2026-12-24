@@ -42,6 +42,13 @@ module WasmCompiler =
           SuccessType: Ty
           ErrorType: Ty option }
 
+    type private LoopTarget =
+        { Label: string option
+          BreakDepth: int
+          ContinueDepth: int option
+          CleanupDepth: int
+          BlockResult: (WasmLocal * WasmLocal * Ty) option }
+
     /// Cyrillic identifiers are rejected in variable and parameter names.
     let private containsCyrillic (name: string) =
         let isCyrillic (rune: Rune) =
@@ -266,6 +273,13 @@ module WasmCompiler =
                 abort "E104" "option<void> is invalid" pos
 
             Ty.Option t
+        | SliceType element ->
+            let t = resolveType packages syntax owner pos element
+
+            if t = Ty.Void then
+                abort "E104" "slice<void> is invalid" pos
+
+            Ty.Slice t
         | ResultType(okType, errorType) ->
             let ok = resolveType packages syntax owner pos okType
             let error = resolveType packages syntax owner pos errorType
@@ -1139,6 +1153,7 @@ module WasmCompiler =
                         | Ty.Set _
                         | Ty.Option _
                         | Ty.Result _
+                        | Ty.Slice _
                         | Ty.Record _ -> true
                         | _ -> false))
 
@@ -1228,8 +1243,8 @@ module WasmCompiler =
                 // Lowering frames are larger than parser frames; the effective
                 // recursion ceiling is below the parser's nesting limit so the
                 // guard fires before the process stack is exhausted.
-                if nestDepth.Value > 128 then
-                    abort "E206" ("Nesting depth exceeds the supported limit of " + string 128) position
+                if nestDepth.Value > 48 then
+                    abort "E206" ("Nesting depth exceeds the supported limit of " + string 48) position
 
             let leave () = nestDepth.Value <- nestDepth.Value - 1
 
@@ -1292,7 +1307,8 @@ module WasmCompiler =
                 | Ty.Map _
                 | Ty.Set _
                 | Ty.Option _
-                | Ty.Result _ -> [ ManagedRetain ]
+                | Ty.Result _
+                | Ty.Slice _ -> [ ManagedRetain ]
                 | Ty.Record name ->
                     let tmp = allocateLocal ValType.I32
 
@@ -1315,14 +1331,16 @@ module WasmCompiler =
                 match ty with
                 | Ty.Native _ -> [ HostFunctionCall(managedCall ty "adopt" position) ]
                 | Ty.String
-                | Ty.Table _ -> []
+                | Ty.Table _
+                | Ty.Slice _ -> []
                 | _ -> []
 
             let managedPublishCode (ty: Ty) (position: Position) =
                 match ty with
                 | Ty.Native _ -> [ HostFunctionCall(managedCall ty "publish" position) ]
                 | Ty.String
-                | Ty.Table _ -> []
+                | Ty.Table _
+                | Ty.Slice _ -> []
                 | _ -> []
 
             let rec managedReleaseCode (ty: Ty) (position: Position) : WasmInstruction list =
@@ -1346,6 +1364,25 @@ module WasmCompiler =
                 | Ty.String ->
                     let ptr = allocateLocal ValType.I32
                     [ LocalSet ptr; LocalGet ptr; ManagedRelease ]
+                | Ty.Slice element ->
+                    let ptr = allocateLocal ValType.I32
+                    let count = allocateLocal ValType.I32
+                    let source = allocateLocal ValType.I32
+
+                    [ LocalSet ptr
+                      LocalGet ptr
+                      ManagedDec
+                      LocalSet count
+                      LocalGet count
+                      IfBlock(
+                          [ LocalGet ptr
+                            Load(ValType.I32, 0)
+                            LocalSet source
+                            LocalGet source ]
+                          @ managedReleaseCode (Ty.Table element) position
+                          @ [ LocalGet ptr; ManagedFree ],
+                          []
+                      ) ]
                 | Ty.Table(Ty.Record rname) ->
                     let ptr = allocateLocal ValType.I32
                     let count = allocateLocal ValType.I32
@@ -1841,6 +1878,136 @@ module WasmCompiler =
                         match tryConstEvalAt (depth + 1) left, tryConstEvalAt (depth + 1) right with
                         | Some a, Some b -> evalConstBinary op a b
                         | _ -> None
+                    | Intrinsic(name, typeArgument, nameArgument) ->
+                        let enumCases (ty: Ty) =
+                            match ty with
+                            | Ty.UserEnum enumName ->
+                                syntax.Members
+                                |> List.tryPick (function
+                                    | Enum e when e.Name = enumName -> Some e.Cases
+                                    | _ -> None)
+                            | Ty.Enum(packageName, typeName) ->
+                                packageReferenceFor packageName
+                                |> Option.bind (fun reference -> packages.[reference].Enums.TryFind typeName)
+                            | _ -> None
+
+                        let known =
+                            [ "sizeof"
+                              "alignof"
+                              "fields"
+                              "fieldCount"
+                              "hasField"
+                              "fieldType"
+                              "isManaged"
+                              "isRecord"
+                              "isPrimitive"
+                              "isEnum"
+                              "variants"
+                              "variantCount"
+                              "hasVariant" ]
+
+                        if not (known |> List.exists (ignoreCaseEquals name)) then
+                            abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+
+                        let ty =
+                            typeArgument
+                            |> Option.defaultWith (fun () ->
+                                abort
+                                    "E110"
+                                    ("Compile-time intrinsic #" + name + " requires a type argument")
+                                    expr.Span.Start)
+                            |> primitive expr.Span.Start
+
+                        if ty = Ty.Void then
+                            abort "E104" "Compile-time type queries cannot use void" expr.Span.Start
+
+                        let requireName () =
+                            nameArgument
+                            |> Option.defaultWith (fun () ->
+                                abort
+                                    "E110"
+                                    ("Compile-time intrinsic #" + name + " requires a name argument")
+                                    expr.Span.Start)
+
+                        if ignoreCaseEquals name "sizeof" then
+                            match ty with
+                            | Ty.Record rname -> Some(CVInt(4 * (recordFields rname expr.Span.Start).Length))
+                            | _ -> Some(CVInt 4)
+                        elif ignoreCaseEquals name "alignof" then
+                            Some(CVInt 4)
+                        elif ignoreCaseEquals name "fields" then
+                            match ty with
+                            | Ty.Record rname ->
+                                recordFields rname expr.Span.Start
+                                |> List.map (fun field -> field.Name)
+                                |> String.concat ","
+                                |> CVString
+                                |> Some
+                            | _ -> abort "E105" "#fields requires a record type" expr.Span.Start
+                        elif ignoreCaseEquals name "fieldCount" then
+                            match ty with
+                            | Ty.Record rname -> Some(CVInt((recordFields rname expr.Span.Start).Length))
+                            | _ -> abort "E105" "#fieldCount requires a record type" expr.Span.Start
+                        elif ignoreCaseEquals name "hasField" then
+                            match ty with
+                            | Ty.Record rname ->
+                                let fieldName = requireName ()
+
+                                (recordFields rname expr.Span.Start)
+                                |> List.exists (fun field -> field.Name = fieldName)
+                                |> CVBool
+                                |> Some
+                            | _ -> Some(CVBool false)
+                        elif ignoreCaseEquals name "fieldType" then
+                            match ty with
+                            | Ty.Record rname ->
+                                let fieldName = requireName ()
+
+                                match
+                                    (recordFields rname expr.Span.Start)
+                                    |> List.tryFind (fun field -> field.Name = fieldName)
+                                with
+                                | Some field -> Some(CVString(format field.Ty))
+                                | None ->
+                                    abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start
+                            | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
+                        elif ignoreCaseEquals name "isManaged" then
+                            Some(CVBool(isManaged ty))
+                        elif ignoreCaseEquals name "isRecord" then
+                            Some(CVBool(match ty with Ty.Record _ -> true | _ -> false))
+                        elif ignoreCaseEquals name "isPrimitive" then
+                            Some(
+                                CVBool(
+                                    match ty with
+                                    | Ty.Int
+                                    | Ty.Bool
+                                    | Ty.Float -> true
+                                    | _ -> false
+                                )
+                            )
+                        elif ignoreCaseEquals name "isEnum" then
+                            Some(
+                                CVBool(
+                                    match ty with
+                                    | Ty.Enum _
+                                    | Ty.UserEnum _ -> true
+                                    | _ -> false
+                                )
+                            )
+                        elif ignoreCaseEquals name "variants" then
+                            match enumCases ty with
+                            | Some cases -> Some(CVString(String.concat "," cases))
+                            | None -> abort "E105" "#variants requires an enum type" expr.Span.Start
+                        elif ignoreCaseEquals name "variantCount" then
+                            match enumCases ty with
+                            | Some cases -> Some(CVInt cases.Length)
+                            | None -> abort "E105" "#variantCount requires an enum type" expr.Span.Start
+                        else
+                            match enumCases ty with
+                            | Some cases ->
+                                let variant = requireName ()
+                                Some(CVBool(List.contains variant cases))
+                            | None -> Some(CVBool false)
                     | _ -> None
 
             and tryConstEval expr = tryConstEvalAt 0 expr
@@ -1924,6 +2091,16 @@ module WasmCompiler =
 
             let nonNullLocals: System.Collections.Generic.HashSet<int> =
                 System.Collections.Generic.HashSet<int>()
+
+            let pendingLoopLabel: string option ref = ref None
+
+            let mutable compileLabeledBlock:
+                Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
+                fun _ expr ->
+                    abort
+                        "E204"
+                        "Labeled block lowering was not initialized"
+                        expr.Span.Start
 
             let rec expression locals (expr: Expr) =
                 enter expr.Span.Start
@@ -2397,6 +2574,18 @@ module WasmCompiler =
                         @ [ LocalGet temp ]
                         @ managedReleaseCode actual receiver.Span.Start
                         @ [ LocalGet result ]
+                    | Ty.Slice _ when automatic && not receiverIsBorrowable ->
+                        let temp = allocateLocal ValType.I32
+                        let result = allocateLocal ValType.I32
+                        let actual, owned = managedExpression locals receiver
+                        let load = Load(ValType.I32, 8)
+
+                        Ty.Int,
+                        owned
+                        @ [ LocalSet temp; LocalGet temp; load; LocalSet result ]
+                        @ [ LocalGet temp ]
+                        @ managedReleaseCode actual receiver.Span.Start
+                        @ [ LocalGet result ]
                     | Ty.Map _
                     | Ty.Set _ when automatic && not receiverIsBorrowable ->
                         let temp = allocateLocal ValType.I32
@@ -2412,6 +2601,7 @@ module WasmCompiler =
                         @ [ LocalGet result ]
                     | Ty.String -> Ty.Int, code @ [ Load(ValType.I32, 4) ]
                     | Ty.Table _ -> Ty.Int, code @ [ Load(ValType.I32, 0) ]
+                    | Ty.Slice _ -> Ty.Int, code @ [ Load(ValType.I32, 8) ]
                     | Ty.Map _
                     | Ty.Set _ -> Ty.Int, code @ [ Load(ValType.I32, 0) ]
                     | _ ->
@@ -2474,9 +2664,445 @@ module WasmCompiler =
                             match findSignature hostSignatures reference (native + ".get." + name) with
                             | Some(index, _, ret) -> ret, value @ [ HostFunctionCall index ]
                             | _ -> abort "E106" ("Unknown property: " + name) expr.Span.Start
+                | Intrinsic(name, typeArgument, nameArgument) ->
+                    let enumCases (ty: Ty) =
+                        match ty with
+                        | Ty.UserEnum enumName ->
+                            syntax.Members
+                            |> List.tryPick (function
+                                | Enum e when e.Name = enumName -> Some e.Cases
+                                | _ -> None)
+                        | Ty.Enum(packageName, typeName) ->
+                            match packageReferenceFor packageName with
+                            | Some reference ->
+                                packages.[reference].Enums.TryFind typeName
+                            | None -> None
+                        | _ -> None
+
+                    let requireType () =
+                        typeArgument
+                        |> Option.defaultWith (fun () ->
+                            abort "E110" ("Compile-time intrinsic #" + name + " requires a type argument") expr.Span.Start)
+                        |> primitive expr.Span.Start
+
+                    let requireName () =
+                        nameArgument
+                        |> Option.defaultWith (fun () ->
+                            abort "E110" ("Compile-time intrinsic #" + name + " requires a name argument") expr.Span.Start)
+
+                    let boolResult value = Ty.Bool, [ i32 (if value then 1 else 0) ]
+                    let stringResult value = Ty.String, [ i32 (stringLiteral value) ]
+                    let known =
+                        [ "sizeof"
+                          "alignof"
+                          "fields"
+                          "fieldCount"
+                          "hasField"
+                          "fieldType"
+                          "isManaged"
+                          "isRecord"
+                          "isPrimitive"
+                          "isEnum"
+                          "variants"
+                          "variantCount"
+                          "hasVariant" ]
+
+                    if not (known |> List.exists (ignoreCaseEquals name)) then
+                        abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+
+                    let ty = requireType ()
+
+                    if ty = Ty.Void then
+                        abort "E104" "Compile-time type queries cannot use void" expr.Span.Start
+
+                    if ignoreCaseEquals name "sizeof" then
+                        let size =
+                            match ty with
+                            | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
+                            | _ -> 4
+
+                        Ty.Int, [ i32 size ]
+                    elif ignoreCaseEquals name "alignof" then
+                        Ty.Int, [ i32 4 ]
+                    elif ignoreCaseEquals name "fields" then
+                        match ty with
+                        | Ty.Record rname ->
+                            recordFields rname expr.Span.Start
+                            |> List.map (fun field -> field.Name)
+                            |> String.concat ","
+                            |> stringResult
+                        | _ -> abort "E105" "#fields requires a record type" expr.Span.Start
+                    elif ignoreCaseEquals name "fieldCount" then
+                        match ty with
+                        | Ty.Record rname -> Ty.Int, [ i32 (recordFields rname expr.Span.Start).Length ]
+                        | _ -> abort "E105" "#fieldCount requires a record type" expr.Span.Start
+                    elif ignoreCaseEquals name "hasField" then
+                        match ty with
+                        | Ty.Record rname ->
+                            let fieldName = requireName ()
+
+                            (recordFields rname expr.Span.Start)
+                            |> List.exists (fun field -> field.Name = fieldName)
+                            |> boolResult
+                        | _ -> boolResult false
+                    elif ignoreCaseEquals name "fieldType" then
+                        match ty with
+                        | Ty.Record rname ->
+                            let fieldName = requireName ()
+
+                            (recordFields rname expr.Span.Start)
+                            |> List.tryFind (fun field -> field.Name = fieldName)
+                            |> Option.map (fun field -> format field.Ty)
+                            |> Option.map stringResult
+                            |> Option.defaultWith (fun () ->
+                                abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start)
+                        | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
+                    elif ignoreCaseEquals name "isManaged" then
+                        boolResult (isManaged ty)
+                    elif ignoreCaseEquals name "isRecord" then
+                        boolResult (match ty with Ty.Record _ -> true | _ -> false)
+                    elif ignoreCaseEquals name "isPrimitive" then
+                        (match ty with
+                         | Ty.Int
+                         | Ty.Bool
+                         | Ty.Float -> true
+                         | _ -> false)
+                        |> boolResult
+                    elif ignoreCaseEquals name "isEnum" then
+                        (match ty with
+                         | Ty.Enum _
+                         | Ty.UserEnum _ -> true
+                         | _ -> false)
+                        |> boolResult
+                    elif ignoreCaseEquals name "variants" then
+                        match enumCases ty with
+                        | Some cases -> cases |> String.concat "," |> stringResult
+                        | None -> abort "E105" "#variants requires an enum type" expr.Span.Start
+                    elif ignoreCaseEquals name "variantCount" then
+                        match enumCases ty with
+                        | Some cases -> Ty.Int, [ i32 cases.Length ]
+                        | None -> abort "E105" "#variantCount requires an enum type" expr.Span.Start
+                    elif ignoreCaseEquals name "hasVariant" then
+                        match enumCases ty with
+                        | Some cases ->
+                            let variant = requireName ()
+                            boolResult (List.contains variant cases)
+                        | None -> boolResult false
+                    else
+                        abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+                | LabeledBlock _ ->
+                    compileLabeledBlock locals expr
+                | PipeVariant _ ->
+                    abort "E216" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
+                | Lambda _ ->
+                    abort
+                        "E105"
+                        "A lambda must be called directly or passed to map/filter"
+                        expr.Span.Start
                 | Integer n -> Ty.Int, [ i32 n ]
                 | Float value -> Ty.Float, [ Constant(WasmConstant.F32 value) ]
                 | Boolean b -> Ty.Bool, [ i32 (if b then 1 else 0) ]
+                | Call({ Kind = Lambda(parameters, body) }, args) ->
+                    if parameters.Length <> args.Length then
+                        abort "E110" "Lambda argument count mismatch" expr.Span.Start
+
+                    let parts =
+                        List.zip parameters args
+                        |> List.map (fun ((parameterName, typeRef), argument) ->
+                            let expected = primitive expr.Span.Start typeRef
+                            let actual, argumentCode, cleanup = managedArgument locals argument expected
+
+                            if not (compatible expected actual) then
+                                abort
+                                    "E105"
+                                    ("Expected " + format expected + ", got " + format actual)
+                                    argument.Span.Start
+
+                            let local = allocateLocal (storageType expected)
+                            parameterName, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
+
+                    let lambdaLocals =
+                        parts
+                        |> List.fold
+                            (fun current (parameterName, binding, _, _) -> Map.add parameterName binding current)
+                            locals
+
+                    let bodyType, rawBodyCode = expression lambdaLocals body
+
+                    let bodyCode =
+                        if automatic && isManaged bodyType then
+                            managedValueCode lambdaLocals body bodyType rawBodyCode
+                        else
+                            rawBodyCode
+                    let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
+                    let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
+
+                    if bodyType = Ty.Void then
+                        Ty.Void, argumentCode @ bodyCode @ cleanup
+                    elif cleanup.IsEmpty then
+                        bodyType, argumentCode @ bodyCode
+                    else
+                        let resultLocal = allocateLocal (storageType bodyType)
+
+                        bodyType,
+                        argumentCode
+                        @ bodyCode
+                        @ [ LocalSet resultLocal ]
+                        @ cleanup
+                        @ [ LocalGet resultLocal ]
+                | Call({ Kind = Name name }, [ collection; { Kind = Lambda(parameters, body) } ]) when
+                    (ignoreCaseEquals name "map" || ignoreCaseEquals name "filter")
+                    && parameters.Length = 1
+                    && not (Map.containsKey name signatures)
+                    ->
+                    let parameterName, parameterTypeRef = parameters.[0]
+                    let parameterType = primitive expr.Span.Start parameterTypeRef
+                    let collectionType, collectionRawCode = expression locals collection
+
+                    let element =
+                        match collectionType with
+                        | Ty.Table(element) ->
+                            if element <> Ty.Unknown && not (compatible element parameterType) then
+                                abort
+                                    "E105"
+                                    ("Lambda parameter has type "
+                                     + format parameterType
+                                     + " but table element is "
+                                     + format element)
+                                    expr.Span.Start
+
+                            if element = Ty.Unknown then parameterType else element
+                        | _ ->
+                            abort "E105" ("Expected table<T>, got " + format collectionType) collection.Span.Start
+
+                    let collectionLocal = allocateLocal ValType.I32
+                    let isSimpleCollection =
+                        match collection.Kind with
+                        | Name n when Map.containsKey n locals -> true
+                        | _ -> false
+
+                    let collectionCleanup =
+                        if automatic && not isSimpleCollection then
+                            [ LocalGet collectionLocal ]
+                            @ managedReleaseCode (Ty.Table element) collection.Span.Start
+                        else
+                            []
+
+                    let itemLocal = allocateLocal (storageType element)
+                    let indexLocal = allocateLocal ValType.I32
+
+                    let readItem =
+                        match element with
+                        | Ty.Record rname ->
+                            let elementSize = 4 * (recordFields rname collection.Span.Start).Length
+                            let addrLocal = allocateLocal ValType.I32
+
+                            [ LocalGet collectionLocal
+                              Load(ValType.I32, 8)
+                              LocalGet indexLocal
+                              i32 elementSize
+                              Numeric(ValType.I32, NumericOp.Multiply)
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalSet addrLocal
+                              LocalGet addrLocal
+                              LocalSet itemLocal ]
+                        | _ ->
+                            [ LocalGet collectionLocal
+                              LocalGet indexLocal
+                              TableGet (storageType element)
+                              LocalSet itemLocal ]
+
+                    let lambdaLocals = Map.add parameterName (itemLocal, parameterType) locals
+
+                    if ignoreCaseEquals name "filter" then
+                        let conditionType, conditionCode = expression lambdaLocals body
+
+                        if conditionType <> Ty.Bool then
+                            abort "E105" "filter predicate must return bool" body.Span.Start
+
+                        let resultTable = allocateLocal ValType.I32
+                        let resultTableTemp = allocateLocal ValType.I32
+                        let sourceLength = allocateLocal ValType.I32
+                        let resultLength = allocateLocal ValType.I32
+                        let conditionLocal = allocateLocal ValType.I32
+                        let resultElementSize =
+                            match element with
+                            | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
+                            | _ -> 4
+
+                        let appendSelected =
+                            let growAndAddress =
+                                [ LocalGet resultTable
+                                  Load(ValType.I32, 0)
+                                  LocalSet resultLength
+                                  LocalGet resultTable
+                                  LocalGet resultLength
+                                  i32 1
+                                  Numeric(ValType.I32, NumericOp.Add)
+                                  TableGrow resultElementSize
+                                  LocalGet resultTable
+                                  LocalGet resultLength
+                                  i32 1
+                                  Numeric(ValType.I32, NumericOp.Add)
+                                  Store(ValType.I32, 0) ]
+
+                            match element with
+                            | Ty.Record rname ->
+                                let addressLocal = allocateLocal ValType.I32
+
+                                let fieldOps =
+                                    recordFields rname expr.Span.Start
+                                    |> List.collect (fun field ->
+                                        let tmp = allocateLocal field.Storage
+                                        let load = [ LocalGet itemLocal; Load(field.Storage, field.Offset) ]
+
+                                        let copied =
+                                            match field.Ty with
+                                            | Ty.Record sub -> copyRecord sub load expr.Span.Start
+                                            | _ when automatic && isManaged field.Ty ->
+                                                load @ managedRetainCode field.Ty expr.Span.Start
+                                            | _ -> load
+
+                                        copied
+                                        @ [ LocalSet tmp
+                                            LocalGet addressLocal
+                                            LocalGet tmp
+                                            Store(field.Storage, field.Offset) ])
+
+                                growAndAddress
+                                @ [ LocalGet resultTable
+                                    Load(ValType.I32, 8)
+                                    LocalGet resultLength
+                                    i32 resultElementSize
+                                    Numeric(ValType.I32, NumericOp.Multiply)
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet addressLocal ]
+                                @ fieldOps
+                            | _ ->
+                                let valueLocal = allocateLocal (storageType element)
+
+                                growAndAddress
+                                @ [ LocalGet itemLocal ]
+                                @ (if automatic && isManaged element then
+                                       managedRetainCode element expr.Span.Start
+                                   else
+                                       [])
+                                @ [ LocalSet valueLocal
+                                    LocalGet resultTable
+                                    LocalGet resultLength
+                                    LocalGet valueLocal
+                                    TableSet (storageType element) ]
+
+                        let appendSelectedFull = appendSelected
+
+                        let loopBody =
+                            readItem
+                            @ conditionCode
+                            @ [ LocalSet conditionLocal
+                                LocalGet conditionLocal
+                                IfBlock(appendSelectedFull, []) ]
+
+                        Ty.Table element,
+                        collectionRawCode
+                        @ [ LocalSet collectionLocal
+                            LocalGet collectionLocal
+                            Load(ValType.I32, 0)
+                            LocalSet sourceLength
+                            (if automatic then
+                                 NewManagedTable(resultTableTemp, storageType element, [])
+                             else
+                                 NewTable(resultTableTemp, storageType element, []))
+                            LocalSet resultTable
+                            i32 0
+                            LocalSet indexLocal
+                            WhileBlock(
+                                [ LocalGet indexLocal
+                                  LocalGet sourceLength
+                                  Numeric(ValType.I32, NumericOp.LessThan) ],
+                                loopBody
+                                @ [ LocalGet indexLocal
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet indexLocal ]
+                            )
+                            LocalGet resultTable ]
+                        @ collectionCleanup
+                    else
+                        let resultType, bodyCode = expression lambdaLocals body
+
+                        if (match resultType with Ty.Record _ -> true | _ -> false) then
+                            abort
+                                "E105"
+                                "map currently does not support returning record values"
+                                body.Span.Start
+
+                        if resultType = Ty.Void then
+                            abort "E104" "map lambda cannot return void" body.Span.Start
+
+                        let ownedBodyCode, bodyCleanup =
+                            if automatic && isManaged resultType then
+                                let owned = managedValueCode lambdaLocals body resultType bodyCode
+                                owned, []
+                            else
+                                bodyCode, []
+
+                        let resultTable = allocateLocal ValType.I32
+                        let resultTableTemp = allocateLocal ValType.I32
+                        let sourceLength = allocateLocal ValType.I32
+                        let resultLength = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType resultType)
+
+                        let appendValue =
+                            [ LocalGet resultTable
+                              Load(ValType.I32, 0)
+                              LocalSet resultLength
+                              LocalGet resultTable
+                              LocalGet resultLength
+                              i32 1
+                              Numeric(ValType.I32, NumericOp.Add)
+                              TableGrow 4
+                              LocalGet resultTable
+                              LocalGet resultLength
+                              i32 1
+                              Numeric(ValType.I32, NumericOp.Add)
+                              Store(ValType.I32, 0)
+                              LocalGet resultTable
+                              LocalGet resultLength
+                              LocalGet valueLocal
+                              TableSet (storageType resultType) ]
+
+                        let loopBody =
+                            readItem
+                            @ ownedBodyCode
+                            @ [ LocalSet valueLocal ]
+                            @ appendValue
+                            @ bodyCleanup
+
+                        Ty.Table resultType,
+                        collectionRawCode
+                        @ [ LocalSet collectionLocal
+                            LocalGet collectionLocal
+                            Load(ValType.I32, 0)
+                            LocalSet sourceLength
+                            (if automatic then
+                                 NewManagedTable(resultTableTemp, storageType resultType, [])
+                             else
+                                 NewTable(resultTableTemp, storageType resultType, []))
+                            LocalSet resultTable
+                            i32 0
+                            LocalSet indexLocal
+                            WhileBlock(
+                                [ LocalGet indexLocal
+                                  LocalGet sourceLength
+                                  Numeric(ValType.I32, NumericOp.LessThan) ],
+                                loopBody
+                                @ [ LocalGet indexLocal
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet indexLocal ]
+                            )
+                            LocalGet resultTable ]
+                        @ collectionCleanup
                 | Call({ Kind = Name name }, args) ->
                     if Map.containsKey name locals then
                         abort "E108" "A local value is not callable" expr.Span.Start
@@ -2583,6 +3209,271 @@ module WasmCompiler =
                     && not (Map.containsKey "set" aliases)
                     ->
                     Ty.Set Ty.Unknown, [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
+                | ColonCall(receiver, methodName, [ condition ]) when
+                    ignoreCaseEquals methodName "__FilterBy"
+                    ->
+                    let collectionType, collectionRawCode = expression locals receiver
+
+                    let element =
+                        match collectionType with
+                        | Ty.Table element -> element
+                        | _ ->
+                            abort
+                                "E105"
+                                ("Table selection requires a table, got " + format collectionType)
+                                receiver.Span.Start
+
+                    let receiverIsSimple =
+                        match receiver.Kind with
+                        | Name n when Map.containsKey n locals -> true
+                        | _ -> false
+
+                    let tableLocal = allocateLocal ValType.I32
+
+                    let collectionCleanup =
+                        if automatic && not receiverIsSimple then
+                            [ LocalGet tableLocal ]
+                            @ managedReleaseCode (Ty.Table element) receiver.Span.Start
+                        else
+                            []
+
+                    let itemName = "$filter_item"
+                    let itemLocal = allocateLocal (storageType element)
+                    let indexLocal = allocateLocal ValType.I32
+                    let sourceLength = allocateLocal ValType.I32
+                    let resultTable = allocateLocal ValType.I32
+                    let resultTableTemp = allocateLocal ValType.I32
+                    let resultLength = allocateLocal ValType.I32
+                    let conditionLocal = allocateLocal ValType.I32
+                    let addressLocal = allocateLocal ValType.I32
+
+                    let rec rewriteFieldNames (value: Expr) =
+                        let rewritten (kind: ExprKind) : Expr = { value with Kind = kind }
+
+                        match value.Kind with
+                        | Name name ->
+                            match element with
+                            | Ty.Record rname when
+                                (recordFields rname value.Span.Start)
+                                |> List.exists (fun field -> field.Name = name)
+                                ->
+                                ({ Kind =
+                                    Member(
+                                        { Kind = Name itemName
+                                          Span = value.Span },
+                                        name
+                                    )
+                                   Span = value.Span } : Expr)
+                            | _ -> value
+                        | Member(inner, field) -> rewritten (Member(rewriteFieldNames inner, field))
+                        | Call(callee, arguments) ->
+                            rewritten (Call(rewriteFieldNames callee, arguments |> List.map rewriteFieldNames))
+                        | ColonCall(inner, methodName, arguments) ->
+                            rewritten (
+                                ColonCall(
+                                    rewriteFieldNames inner,
+                                    methodName,
+                                    arguments |> List.map rewriteFieldNames
+                                )
+                            )
+                        | Table elements -> rewritten (Table(elements |> List.map rewriteFieldNames))
+                        | Binary(operator, left, right) ->
+                            rewritten (Binary(operator, rewriteFieldNames left, rewriteFieldNames right))
+                        | Unary(operator, operand) -> rewritten (Unary(operator, rewriteFieldNames operand))
+                        | Interpolated parts ->
+                            let mapPart part =
+                                match part with
+                                | LiteralPart _ -> part
+                                | HolePart hole -> HolePart(rewriteFieldNames hole)
+
+                            rewritten (Interpolated(parts |> List.map mapPart))
+                        | IfExpression(condition, yes, no) ->
+                            rewritten (
+                                IfExpression(
+                                    rewriteFieldNames condition,
+                                    rewriteFieldNames yes,
+                                    rewriteFieldNames no
+                                )
+                            )
+                        | SwitchExpression(discriminant, cases, defaultArm) ->
+                            let mapCase (case: SwitchCase<Expr>) =
+                                { case with
+                                    Values = case.Values |> List.map rewriteFieldNames
+                                    Arm = rewriteFieldNames case.Arm }
+
+                            rewritten (
+                                SwitchExpression(
+                                    rewriteFieldNames discriminant,
+                                    cases |> List.map mapCase,
+                                    defaultArm |> Option.map rewriteFieldNames
+                                )
+                            )
+                        | RecordLiteral(name, fields) ->
+                            rewritten (
+                                RecordLiteral(
+                                    name,
+                                    fields
+                                    |> List.map (fun (fieldName, fieldValue) ->
+                                        fieldName, rewriteFieldNames fieldValue)
+                                )
+                            )
+                        | Integer _
+                        | Float _
+                        | Text _
+                        | Boolean _
+                        | Null
+                        | Lambda _
+                        | Intrinsic _
+                        | PipeVariant _
+                        | LabeledBlock _ -> value
+
+                    let rewrittenCondition = rewriteFieldNames condition
+                    let filterLocals = Map.add itemName (itemLocal, element) locals
+                    let conditionType, conditionCode = expression filterLocals rewrittenCondition
+
+                    if conditionType <> Ty.Bool then
+                        abort "E105" "Table selection condition must be bool" condition.Span.Start
+
+                    let readItem =
+                        match element with
+                        | Ty.Record rname ->
+                            let elementSize = 4 * (recordFields rname receiver.Span.Start).Length
+
+                            [ LocalGet tableLocal
+                              Load(ValType.I32, 8)
+                              LocalGet indexLocal
+                              i32 elementSize
+                              Numeric(ValType.I32, NumericOp.Multiply)
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalSet addressLocal
+                              LocalGet addressLocal
+                              LocalSet itemLocal ]
+                        | _ ->
+                            [ LocalGet tableLocal
+                              LocalGet indexLocal
+                              TableGet (storageType element)
+                              LocalSet itemLocal ]
+
+                    let appendIndex =
+                        [ LocalGet resultTable
+                          Load(ValType.I32, 0)
+                          LocalSet resultLength
+                          LocalGet resultTable
+                          LocalGet resultLength
+                          i32 1
+                          Numeric(ValType.I32, NumericOp.Add)
+                          TableGrow 4
+                          LocalGet resultTable
+                          LocalGet resultLength
+                          i32 1
+                          Numeric(ValType.I32, NumericOp.Add)
+                          Store(ValType.I32, 0)
+                          LocalGet resultTable
+                          LocalGet resultLength
+                          LocalGet indexLocal
+                          TableSet ValType.I32 ]
+
+                    Ty.Table Ty.Int,
+                    collectionRawCode
+                    @ [ LocalSet tableLocal
+                        LocalGet tableLocal
+                        Load(ValType.I32, 0)
+                        LocalSet sourceLength
+                        (if automatic then
+                             NewManagedTable(resultTableTemp, ValType.I32, [])
+                         else
+                             NewTable(resultTableTemp, ValType.I32, []))
+                        LocalSet resultTable
+                        i32 0
+                        LocalSet indexLocal
+                        WhileBlock(
+                            [ LocalGet indexLocal
+                              LocalGet sourceLength
+                              Numeric(ValType.I32, NumericOp.LessThan) ],
+                            readItem
+                            @ conditionCode
+                            @ [ LocalSet conditionLocal
+                                LocalGet conditionLocal
+                                IfBlock(appendIndex, [])
+                                LocalGet indexLocal
+                                i32 1
+                                Numeric(ValType.I32, NumericOp.Add)
+                                LocalSet indexLocal ]
+                        )
+                        LocalGet resultTable ]
+                    @ collectionCleanup
+                | ColonCall(receiver, methodName, [ startArg; endArg ]) when
+                    ignoreCaseEquals methodName "__Slice"
+                    ->
+                    let collectionType, rawCollectionCode = expression locals receiver
+
+                    let element =
+                        match collectionType with
+                        | Ty.Table element -> element
+                        | _ ->
+                            abort
+                                "E105"
+                                ("A slice requires a table, got " + format collectionType)
+                                receiver.Span.Start
+
+                    let sourceLocal = allocateLocal ValType.I32
+                    let startLocal = allocateLocal ValType.I32
+                    let endLocal = allocateLocal ValType.I32
+                    let lengthLocal = allocateLocal ValType.I32
+                    let sourceLengthLocal = allocateLocal ValType.I32
+                    let descriptorTemp = allocateLocal ValType.I32
+
+                    let startType, startCode = expression locals startArg
+                    let endType, endCode = expression locals endArg
+
+                    if startType <> Ty.Int || endType <> Ty.Int then
+                        abort "E105" "Slice bounds must be int" receiver.Span.Start
+
+                    let ownedSourceCode =
+                        if automatic then
+                            managedValueCode locals receiver collectionType rawCollectionCode
+                        else
+                            rawCollectionCode
+
+                    let boundsCheck =
+                        [ LocalGet sourceLocal
+                          Load(ValType.I32, 0)
+                          LocalSet sourceLengthLocal
+                          LocalGet endLocal
+                          LocalGet sourceLengthLocal
+                          Numeric(ValType.I32, NumericOp.GreaterThan)
+                          IfBlock([ Unreachable ], [])
+                          LocalGet startLocal
+                          LocalGet endLocal
+                          Numeric(ValType.I32, NumericOp.GreaterThan)
+                          IfBlock([ Unreachable ], [])
+                          LocalGet startLocal
+                          i32 0
+                          Numeric(ValType.I32, NumericOp.LessThan)
+                          IfBlock([ Unreachable ], []) ]
+
+                    let descriptor =
+                        [ ValType.I32, [ LocalGet sourceLocal ]
+                          ValType.I32, [ LocalGet startLocal ]
+                          ValType.I32, [ LocalGet lengthLocal ]
+                          ValType.I32, [ LocalGet sourceLocal; Load(ValType.I32, 12) ] ]
+
+                    Ty.Slice element,
+                    ownedSourceCode
+                    @ [ LocalSet sourceLocal ]
+                    @ startCode
+                    @ [ LocalSet startLocal ]
+                    @ endCode
+                    @ [ LocalSet endLocal ]
+                    @ boundsCheck
+                    @ [ LocalGet endLocal
+                        LocalGet startLocal
+                        Numeric(ValType.I32, NumericOp.Subtract)
+                        LocalSet lengthLocal
+                        (if automatic then
+                             NewManagedRecord(descriptorTemp, descriptor)
+                         else
+                             NewRecord(descriptorTemp, descriptor)) ]
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some(local, _) -> scalarizedValues.ContainsKey local.Index
@@ -2673,6 +3564,136 @@ module WasmCompiler =
                         && not (ownedRecordFieldReads.Contains receiver)
 
                     match self with
+                    | Some(Ty.Slice element, value) ->
+                        let sliceLocal = allocateLocal ValType.I32
+                        let indexLocal = allocateLocal ValType.I32
+                        let sourceLocal = allocateLocal ValType.I32
+                        let startLocal = allocateLocal ValType.I32
+                        let sourceLengthLocal = allocateLocal ValType.I32
+                        let addressLocal = allocateLocal ValType.I32
+                        let elementSize =
+                            match element with
+                            | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
+                            | _ -> 4
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet sliceLocal ]
+                                @ managedReleaseCode (Ty.Slice element) expr.Span.Start
+                            else
+                                []
+
+                        let boundsAndAddress =
+                            [ LocalGet sliceLocal
+                              Load(ValType.I32, 0)
+                              LocalSet sourceLocal
+                              LocalGet sourceLocal
+                              Load(ValType.I32, 12)
+                              LocalGet sliceLocal
+                              Load(ValType.I32, 12)
+                              Numeric(ValType.I32, NumericOp.NotEqual)
+                              IfBlock([ Unreachable ], [])
+                              LocalGet sourceLocal
+                              Load(ValType.I32, 0)
+                              LocalSet sourceLengthLocal
+                              LocalGet indexLocal
+                              i32 0
+                              Numeric(ValType.I32, NumericOp.LessThan)
+                              IfBlock([ Unreachable ], [])
+                              LocalGet indexLocal
+                              LocalGet sliceLocal
+                              Load(ValType.I32, 8)
+                              Numeric(ValType.I32, NumericOp.GreaterOrEqual)
+                              IfBlock([ Unreachable ], [])
+                              LocalGet startLocal
+                              LocalGet indexLocal
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalGet sourceLengthLocal
+                              Numeric(ValType.I32, NumericOp.GreaterOrEqual)
+                              IfBlock([ Unreachable ], [])
+                              LocalGet sourceLocal
+                              Load(ValType.I32, 8)
+                              LocalGet startLocal
+                              LocalGet indexLocal
+                              Numeric(ValType.I32, NumericOp.Add)
+                              i32 elementSize
+                              Numeric(ValType.I32, NumericOp.Multiply)
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalSet addressLocal ]
+
+                        let prepare indexArg =
+                            let actualIndex, index = expression locals indexArg
+
+                            if actualIndex <> Ty.Int then
+                                abort "E105" "Use slice:Get(int)" expr.Span.Start
+
+                            value
+                            @ [ LocalSet sliceLocal; LocalGet sliceLocal; Load(ValType.I32, 4); LocalSet startLocal ]
+                            @ index
+                            @ [ LocalSet indexLocal ]
+                            @ boundsAndAddress
+
+                        match element, args with
+                        | Ty.Record rname, [ indexArg ] when ignoreCaseEquals name "Get" ->
+                            Ty.Record rname,
+                            prepare indexArg
+                            @ (if automatic then
+                                   copyRecordShallow rname [ LocalGet addressLocal ] expr.Span.Start
+                               else
+                                   copyRecord rname [ LocalGet addressLocal ] expr.Span.Start)
+                            @ releaseReceiver ()
+                        | _, [ indexArg ] when ignoreCaseEquals name "Get" ->
+                            let valueCode =
+                                prepare indexArg @ [ LocalGet addressLocal; Load(storageType element, 0) ]
+
+                            element,
+                            valueCode
+                            @ (if automatic && isManaged element then
+                                   managedRetainCode element expr.Span.Start
+                               else
+                                   [])
+                            @ releaseReceiver ()
+                        | Ty.Record rname, [ indexArg ] when ignoreCaseEquals name "GetView" ->
+                            if not receiverIsSimple then
+                                abort "E204" "slice:GetView requires a local slice" expr.Span.Start
+
+                            Ty.Record rname, prepare indexArg @ [ LocalGet addressLocal ]
+                        | _, [ indexArg; valueArg ] when
+                            ignoreCaseEquals name "Set"
+                            && (match element with
+                                | Ty.Record _ -> false
+                                | _ when automatic && isManaged element -> false
+                                | _ -> true)
+                            ->
+                            let valueType, valueCode = expression locals valueArg
+
+                            if not (compatible element valueType) then
+                                abort
+                                    "E105"
+                                    ("Expected " + format element + ", got " + format valueType)
+                                    valueArg.Span.Start
+
+                            let valueLocal = allocateLocal (storageType element)
+
+                            Ty.Void,
+                            prepare indexArg
+                            @ valueCode
+                            @ [ LocalSet valueLocal
+                                LocalGet addressLocal
+                                LocalGet valueLocal
+                                Store(storageType element, 0) ]
+                            @ releaseReceiver ()
+                        | _ ->
+                            abort
+                                "E105"
+                                "Use slice:Get(index), slice:Set(index, value), or slice:GetView(index)"
+                                expr.Span.Start
                     | Some(Ty.Table(Ty.Record rname), value) ->
                         let fields = recordFields rname expr.Span.Start
                         let elementSize = 4 * fields.Length
@@ -4061,35 +5082,71 @@ module WasmCompiler =
                         let valueCodes =
                             values
                             |> List.map (fun value ->
-                                match value.Kind with
-                                | Integer _
-                                | Boolean _
-                                | Text _
-                                | Unary("-", { Kind = Integer _ })
-                                | Member _ -> ()
-                                | _ -> abort "E216" "switch case must be a constant" value.Span.Start
-
-                                let valueType, valueCode = expression locals value
-
-                                if not (compatible discType valueType) then
-                                    abort
-                                        "E105"
-                                        ("switch case type "
-                                         + format valueType
-                                         + " does not match discriminant "
-                                         + format discType)
-                                        value.Span.Start
-
-                                let key =
+                                let valueCode, key =
                                     match value.Kind with
-                                    | Integer n -> Some(box n)
-                                    | Unary("-", { Kind = Integer n }) -> Some(box (-n))
-                                    | Boolean b -> Some(box (if b then 1 else 0))
-                                    | Text s -> Some(box s)
+                                    | PipeVariant variant ->
+                                        let index =
+                                            match discType with
+                                            | Ty.UserEnum enumName ->
+                                                syntax.Members
+                                                |> List.tryPick (function
+                                                    | Enum e when e.Name = enumName -> Some e.Cases
+                                                    | _ -> None)
+                                                |> Option.bind (List.tryFindIndex ((=) variant))
+                                                |> Option.defaultWith (fun () ->
+                                                    abort
+                                                        "E106"
+                                                        ("Unknown enum variant '" + variant + "'")
+                                                        value.Span.Start)
+                                            | Ty.Enum(packageName, typeName) ->
+                                                packageReferenceFor packageName
+                                                |> Option.bind (fun reference ->
+                                                    packages.[reference].Enums.TryFind typeName)
+                                                |> Option.bind (List.tryFindIndex ((=) variant))
+                                                |> Option.defaultWith (fun () ->
+                                                    abort
+                                                        "E106"
+                                                        ("Unknown enum variant '" + variant + "'")
+                                                        value.Span.Start)
+                                            | _ ->
+                                                abort
+                                                    "E105"
+                                                    "|> Variant shorthand requires an enum switch discriminant"
+                                                    value.Span.Start
+
+                                        [ i32 index ], Some(box index)
                                     | _ ->
-                                        match valueCode with
-                                        | [ Constant(WasmConstant.I32 n) ] -> Some(box n)
-                                        | _ -> None
+                                        match value.Kind with
+                                        | Integer _
+                                        | Boolean _
+                                        | Text _
+                                        | Unary("-", { Kind = Integer _ })
+                                        | Member _ -> ()
+                                        | _ -> abort "E216" "switch case must be a constant" value.Span.Start
+
+                                        let valueType, valueCode = expression locals value
+
+                                        if not (compatible discType valueType) then
+                                            abort
+                                                "E105"
+                                                ("switch case type "
+                                                 + format valueType
+                                                 + " does not match discriminant "
+                                                 + format discType)
+                                                value.Span.Start
+
+                                        let key =
+                                            match value.Kind with
+                                            | Integer n -> Some(box n)
+                                            | Unary("-", { Kind = Integer n }) -> Some(box (-n))
+                                            | Boolean b -> Some(box (if b then 1 else 0))
+                                            | Text s -> Some(box s)
+                                            | _ ->
+                                                match valueCode with
+                                                | [ Constant(WasmConstant.I32 n) ] -> Some(box n)
+                                                | _ -> None
+
+                                        valueCode, key
 
                                 match key with
                                 | Some k ->
@@ -4250,12 +5307,22 @@ module WasmCompiler =
                     (cases
                      |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
                     || (defaultBody |> Option.exists (List.exists (statementWritesName name)))
+                | Labeled(_, inner) -> statementWritesName name inner
                 | _ -> false
 
-            let shiftLoops (loops: (int * int * int) option) =
+            let shiftLoopsBy amount (loops: LoopTarget list) =
                 loops
-                |> Option.map (fun (breakDepth, continueDepth, cleanupDepth) ->
-                    breakDepth + 1, continueDepth + 1, cleanupDepth)
+                |> List.map (fun target ->
+                    { target with
+                        BreakDepth = target.BreakDepth + amount
+                        ContinueDepth = target.ContinueDepth |> Option.map (fun depth -> depth + amount) })
+
+            let shiftLoops loops = shiftLoopsBy 1 loops
+
+            let findLoopTarget label (loops: LoopTarget list) =
+                match label with
+                | None -> List.tryHead loops
+                | Some name -> loops |> List.tryFind (fun target -> target.Label = Some name)
 
             let rec statementCompile (locals, offset, data) loops (statement: Statement) =
                 enter statement.Span.Start
@@ -4348,14 +5415,26 @@ module WasmCompiler =
                     if t <> Ty.Bool then
                         abort "E105" "if condition must be bool" condition.Span.Start
 
+                    let constantCondition = tryConstEval condition
                     let nestedLoops = shiftLoops loops
-                    let _, nextOffset, yesCode, yesData = block locals offset data nestedLoops yes
+
+                    let yesLoops =
+                        match constantCondition with
+                        | Some(CVBool true) -> loops
+                        | _ -> nestedLoops
+
+                    let noLoops =
+                        match constantCondition with
+                        | Some(CVBool false) -> loops
+                        | _ -> nestedLoops
+
+                    let _, nextOffset, yesCode, yesData = block locals offset data yesLoops yes
 
                     let _, finalOffset, noCode, finalData =
-                        block locals nextOffset yesData nestedLoops no
+                        block locals nextOffset yesData noLoops no
 
                     let branchCode =
-                        match tryConstEval condition with
+                        match constantCondition with
                         | Some(CVBool true) -> yesCode @ markersOf noCode
                         | Some(CVBool false) -> noCode @ markersOf yesCode
                         | _ -> conditionCode @ [ IfBlock(yesCode, noCode) ]
@@ -4396,6 +5475,9 @@ module WasmCompiler =
 
                     locals, finalOffset, code @ discCode @ [ LocalSet discTemp ] @ chainCode, finalData
                 | For(initial, condition, increment, body) ->
+                    let label = pendingLoopLabel.Value
+                    pendingLoopLabel.Value <- None
+
                     if automatic then
                         pushManagedScope ()
 
@@ -4409,8 +5491,15 @@ module WasmCompiler =
 
                     let cleanupDepth = managedScopes.Count
 
+                    let forTarget =
+                        { Label = label
+                          BreakDepth = 2
+                          ContinueDepth = Some 0
+                          CleanupDepth = cleanupDepth
+                          BlockResult = None }
+
                     let _, bodyOffset, bodyCode, bodyData =
-                        block loopLocals initialOffset initialData (Some(2, 0, cleanupDepth)) body
+                        block loopLocals initialOffset initialData (forTarget :: shiftLoopsBy 3 loops) body
 
                     let uncheckedIncrement =
                         match condition.Kind, increment.Kind with
@@ -4456,6 +5545,9 @@ module WasmCompiler =
                     @ forCleanup,
                     finalData
                 | While(condition, body) ->
+                    let label = pendingLoopLabel.Value
+                    pendingLoopLabel.Value <- None
+
                     let t, conditionCode = expression locals condition
 
                     if t <> Ty.Bool then
@@ -4463,34 +5555,113 @@ module WasmCompiler =
 
                     let cleanupDepth = managedScopes.Count
 
+                    let whileTarget =
+                        { Label = label
+                          BreakDepth = 1
+                          ContinueDepth = Some 0
+                          CleanupDepth = cleanupDepth
+                          BlockResult = None }
+
                     let _, nextOffset, bodyCode, nextData =
-                        block locals offset data (Some(1, 0, cleanupDepth)) body
+                        block locals offset data (whileTarget :: shiftLoopsBy 2 loops) body
 
                     match tryConstEval condition with
                     | Some(CVBool false) -> locals, nextOffset, code @ markersOf bodyCode, nextData
                     | _ -> locals, nextOffset, code @ [ WhileBlock(conditionCode, bodyCode) ], nextData
                 | Break ->
-                    match loops with
+                    match findLoopTarget None loops with
                     | None -> abort "E208" "break is only valid inside a loop" statement.Span.Start
-                    | Some(breakDepth, _, cleanupDepth) ->
+                    | Some target when target.BlockResult.IsSome ->
+                        abort "E105" "A value block must be exited with 'break #label value'" statement.Span.Start
+                    | Some target ->
                         let cleanup =
                             if automatic then
-                                releaseScopesFrom cleanupDepth statement.Span.Start
+                                releaseScopesFrom target.CleanupDepth statement.Span.Start
                             else
                                 []
 
-                        locals, offset, code @ cleanup @ [ LoopBreak breakDepth ], data
+                        locals, offset, code @ cleanup @ [ LoopBreak target.BreakDepth ], data
                 | Continue ->
-                    match loops with
+                    match findLoopTarget None loops with
                     | None -> abort "E208" "continue is only valid inside a loop" statement.Span.Start
-                    | Some(_, continueDepth, cleanupDepth) ->
+                    | Some target when target.ContinueDepth.IsNone ->
+                        abort "E208" "continue is not valid in a value block" statement.Span.Start
+                    | Some target ->
                         let cleanup =
                             if automatic then
-                                releaseScopesFrom cleanupDepth statement.Span.Start
+                                releaseScopesFrom target.CleanupDepth statement.Span.Start
                             else
                                 []
 
-                        locals, offset, code @ cleanup @ [ LoopContinue continueDepth ], data
+                        locals,
+                        offset,
+                        code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
+                        data
+                | BreakLabel(label, value) ->
+                    match findLoopTarget (Some label) loops with
+                    | None -> abort "E208" ("Unknown break label #" + label) statement.Span.Start
+                    | Some target ->
+                        let cleanup =
+                            if automatic then
+                                releaseScopesFrom target.CleanupDepth statement.Span.Start
+                            else
+                                []
+
+                        match target.BlockResult, value with
+                        | Some(resultLocal, flagLocal, _), Some valueExpr ->
+                            let actual, valueCode = expression locals valueExpr
+
+                            if actual <> Ty.Int then
+                                abort
+                                    "E105"
+                                    ("Value block break must return int, got " + format actual)
+                                    valueExpr.Span.Start
+
+                            locals,
+                            offset,
+                            code
+                            @ valueCode
+                            @ [ LocalSet resultLocal; i32 0; LocalSet flagLocal ]
+                            @ cleanup
+                            @ [ LoopBreak target.BreakDepth ],
+                            data
+                        | Some _, None ->
+                            abort
+                                "E105"
+                                ("A break out of value block #" + label + " requires a value")
+                                statement.Span.Start
+                        | None, Some _ ->
+                            abort
+                                "E105"
+                                "A value may only be supplied when breaking out of a value block"
+                                statement.Span.Start
+                        | None, None ->
+                            locals,
+                            offset,
+                            code @ cleanup @ [ LoopBreak target.BreakDepth ],
+                            data
+                | ContinueLabel label ->
+                    match findLoopTarget (Some label) loops with
+                    | None -> abort "E208" ("Unknown continue label #" + label) statement.Span.Start
+                    | Some target when target.ContinueDepth.IsNone ->
+                        abort "E208" "continue is not valid in a value block" statement.Span.Start
+                    | Some target ->
+                        let cleanup =
+                            if automatic then
+                                releaseScopesFrom target.CleanupDepth statement.Span.Start
+                            else
+                                []
+
+                        locals,
+                        offset,
+                        code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
+                        data
+                | Labeled(label, inner) ->
+                    let savedLabel = pendingLoopLabel.Value
+                    pendingLoopLabel.Value <- Some label
+                    let result = statementCore (locals, offset, code, data) loops inner
+                    pendingLoopLabel.Value <- savedLabel
+                    result
                 | Variable(n, typeRef, initial) ->
                     if containsCyrillic n then
                         abort
@@ -5264,6 +6435,35 @@ module WasmCompiler =
                 knownConsts.Value <- savedConsts
                 locals, offset, List.concat (List.rev chunks) @ cleanup, data
 
+            compileLabeledBlock <-
+                fun locals expr ->
+                    match expr.Kind with
+                    | LabeledBlock(label, body) ->
+                        let resultLocal = allocateLocal ValType.I32
+                        let flagLocal = allocateLocal ValType.I32
+
+                        let target =
+                            { Label = Some label
+                              BreakDepth = 1
+                              ContinueDepth = None
+                              CleanupDepth = managedScopes.Count
+                              BlockResult = Some(resultLocal, flagLocal, Ty.Int) }
+
+                        let _, _, bodyCode, _ = block locals stringOffset.Value [] [ target ] body
+
+                        Ty.Int,
+                        [ i32 1
+                          LocalSet flagLocal
+                          i32 0
+                          LocalSet resultLocal
+                          WhileBlock([ LocalGet flagLocal ], bodyCode @ [ Unreachable ])
+                          LocalGet resultLocal ]
+                    | _ ->
+                        abort
+                            "E204"
+                            "Only labeled blocks can be lowered as value blocks"
+                            expr.Span.Start
+
             try
                 let parameterNames = main.Parameters |> List.map (fun p -> p.Name)
 
@@ -5324,7 +6524,7 @@ module WasmCompiler =
                 if returnType <> Ty.Void && not (returns main.Body) then
                     abort "E114" "Not all function paths return a value" main.Span.Start
 
-                let _, offset, code, data = block parameters startOffset [] None main.Body
+                let _, offset, code, data = block parameters startOffset [] [] main.Body
 
                 if recoveredDiagnostics.Count > 0 then
                     abortAll (List.ofSeq recoveredDiagnostics)
@@ -5342,6 +6542,7 @@ module WasmCompiler =
                         | Switch(_, cases, defaultBody) ->
                             (cases |> List.collect (fun c -> assignedList c.Arm))
                             @ (defaultBody |> Option.map assignedList |> Option.defaultValue [])
+                        | Labeled(_, inner) -> assignedList [ inner ]
                         | _ -> [])
 
                 let rec unmodifiedVars statements assigned =
@@ -5366,6 +6567,7 @@ module WasmCompiler =
                             @ (defaultBody
                                |> Option.map (fun body -> unmodifiedVars body assigned)
                                |> Option.defaultValue [])
+                        | Labeled(_, inner) -> unmodifiedVars [ inner ] assigned
                         | _ -> [])
 
                 let violations = unmodifiedVars main.Body (Set.ofList (assignedList main.Body))
@@ -5462,6 +6664,7 @@ module WasmCompiler =
             | MapType(key, value) -> typeRef key || typeRef value
             | SetType inner -> typeRef inner
             | OptionType inner -> typeRef inner
+            | SliceType inner -> typeRef inner
             | ResultType(ok, error) -> typeRef ok || typeRef error
 
         let rec expression (expr: Expr) =
@@ -5492,6 +6695,11 @@ module WasmCompiler =
                     |> List.exists (fun case -> List.exists check case.Values || check case.Arm))
                 || (defaultArm |> Option.exists check)
             | RecordLiteral(_, fields) -> fields |> List.exists (fun (_, value) -> check value)
+            | Lambda(parameters, body) ->
+                (parameters |> List.exists (snd >> typeRef)) || check body
+            | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
+            | PipeVariant _ -> false
+            | LabeledBlock(_, body) -> List.exists checkStatement body
 
         and checkStatement (s: Statement) =
             match s.Kind with
@@ -5504,6 +6712,9 @@ module WasmCompiler =
             | StatementKind.Return None
             | StatementKind.Break
             | StatementKind.Continue -> false
+            | StatementKind.BreakLabel(_, value) -> value |> Option.exists expression
+            | StatementKind.ContinueLabel _ -> false
+            | StatementKind.Labeled(_, inner) -> checkStatement inner
             | StatementKind.If(condition, thenBody, elseBody) ->
                 expression condition
                 || List.exists checkStatement thenBody

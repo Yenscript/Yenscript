@@ -205,6 +205,9 @@ module StrictAnalysis =
                     popScope ())
             | Break
             | Continue -> ()
+            | BreakLabel(_, value) -> value |> Option.iter walkExpr
+            | ContinueLabel _ -> ()
+            | Labeled(_, inner) -> walkStatement inner
 
         and walkExpr (expr: Expr) =
             match expr.Kind with
@@ -252,6 +255,18 @@ module StrictAnalysis =
 
                 defaultArm |> Option.iter walkExpr
             | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
+            | Lambda(parameters, body) ->
+                pushScope ()
+                for (name, _) in parameters do
+                    declare name expr.Span false None |> ignore
+                walkExpr body
+                popScope ()
+            | Intrinsic _ -> ()
+            | PipeVariant _ -> ()
+            | LabeledBlock(_, body) ->
+                pushScope ()
+                walkBlock body
+                popScope ()
 
         pushScope ()
 
@@ -289,6 +304,7 @@ module StrictAnalysis =
                 addTypeRef value
             | SetType element -> addTypeRef element
             | OptionType element -> addTypeRef element
+            | SliceType element -> addTypeRef element
             | ResultType(ok, error) ->
                 addTypeRef ok
                 addTypeRef error
@@ -335,8 +351,16 @@ module StrictAnalysis =
             | RecordLiteral(name, fields) ->
                 identifiers.Add(name) |> ignore
                 fields |> List.iter (fun (_, value) -> addExpr value)
+            | Lambda(parameters, body) ->
+                for (name, typeRef) in parameters do
+                    identifiers.Add(name) |> ignore
+                    addTypeRef typeRef
+                addExpr body
+            | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.iter addTypeRef
+            | PipeVariant _ -> ()
+            | LabeledBlock(_, body) -> body |> List.iter addStatement
 
-        let rec addStatement (statement: Statement) =
+        and addStatement (statement: Statement) =
             match statement.Kind with
             | Variable(_, typeRef, initial) ->
                 addTypeRef typeRef
@@ -374,6 +398,9 @@ module StrictAnalysis =
                 defaultBody |> Option.iter (List.iter addStatement)
             | Break
             | Continue -> ()
+            | BreakLabel(_, value) -> value |> Option.iter addExpr
+            | ContinueLabel _ -> ()
+            | Labeled(_, inner) -> addStatement inner
 
         for memberSyntax in syntax.Members do
             match memberSyntax with

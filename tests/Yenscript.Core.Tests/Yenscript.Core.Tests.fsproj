@@ -13,6 +13,7 @@
     <Compile Include="LexerTests.fs" />
     <Compile Include="ParserTests.fs" />
     <Compile Include="WasmCompilerTests.fs" />
+    <Compile Include="NewSyntaxTests.fs" />
     <Compile Include="WasmPackageTests.fs" />
     <Compile Include="WasmIrTests.fs" />
     <Compile Include="LimitTests.fs" />

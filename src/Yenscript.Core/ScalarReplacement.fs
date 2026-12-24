@@ -73,6 +73,9 @@ module ScalarReplacement =
                 defaultBody |> Option.iter walkBlock
             | Break
             | Continue -> ()
+            | BreakLabel(_, value) -> value |> Option.iter walkExpr
+            | ContinueLabel _ -> ()
+            | Labeled(_, inner) -> walkStatement inner
 
         and walkExpr (expr: Expr) =
             match expr.Kind with
@@ -117,6 +120,13 @@ module ScalarReplacement =
 
                 defaultArm |> Option.iter walkExpr
             | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
+            | Lambda(parameters, body) ->
+                for (name, _) in parameters do
+                    increment declared name
+                walkExpr body
+            | Intrinsic _ -> ()
+            | PipeVariant _ -> ()
+            | LabeledBlock(_, body) -> walkBlock body
 
         for parameter in functionDecl.Parameters do
             increment declared parameter.Name

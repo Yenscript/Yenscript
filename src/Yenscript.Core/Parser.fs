@@ -61,6 +61,7 @@ module Parser =
                       |>> MapType)
                  <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)
                  <|> (keyword "option" >>. between (symbol "<") (symbol ">") typeRef |>> OptionType)
+                 <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typeRef |>> SliceType)
                  <|> (keyword "result"
                       >>. between
                           (symbol "<")
@@ -79,6 +80,9 @@ module Parser =
 
     let private arguments =
         nested (between (symbol "(") (symbol ")") (sepBy expression (symbol ",")))
+
+    let private statement, private statementImpl =
+        createParserForwardedToRef<Statement, ParserState> ()
 
     let private floatLiteral: Parser<single, ParserState> =
         let sign = opt (pchar '-')
@@ -153,10 +157,14 @@ module Parser =
         | CaseArm of Expr list * 'arm * Yenscript.Core.Position
         | DefaultArm of 'arm
 
+    let private switchCaseValue =
+        locatedExpr (attempt (symbol "|>" >>. name) |>> PipeVariant)
+        <|> expression
+
     let private switchItems armParser =
         let item =
             (attempt (keyword "else" >>. symbol "=>" >>. armParser) |>> DefaultArm)
-            <|> (pipe3 getPosition (sepBy1 expression (symbol ",")) (symbol "=>" >>. armParser) (fun start values arm ->
+            <|> (pipe3 getPosition (sepBy1 switchCaseValue (symbol ",")) (symbol "=>" >>. armParser) (fun start values arm ->
                 CaseArm(values, arm, position start)))
 
         many (item .>> opt (symbol ","))
@@ -205,11 +213,37 @@ module Parser =
                     SwitchExpression(discriminant, toSwitchCases items, defaultArm))
         )
 
+    let private lambdaExpression: Parser<ExprKind, ParserState> =
+        (pchar '\\')
+        >>. sepBy1 (pipe2 (name .>> symbol ":") typeRef (fun n t -> n, t)) (symbol ",")
+        .>> symbol "=>"
+        .>>. expression
+        |>> Lambda
+
+    let private intrinsicArguments: Parser<TypeRef option * string option, ParserState> =
+        choice
+            [ attempt (symbol "(" >>. symbol ")" >>% (None, None))
+              symbol "("
+              >>. pipe2 typeRef (opt (symbol "," >>. (stringLiteral <|> name))) (fun t n -> Some t, n)
+              .>> symbol ")" ]
+
+    let private intrinsicExpression: Parser<ExprKind, ParserState> =
+        pipe2 (symbol "#" >>. name) intrinsicArguments (fun n (t, fieldName) -> Intrinsic(n, t, fieldName))
+
+    let private labeledBlockExpression: Parser<ExprKind, ParserState> =
+        pipe2
+            (attempt (symbol "#" >>. name .>> symbol ":"))
+            (nested (between (symbol "{") (symbol "}") (many statement)))
+            (fun label body -> LabeledBlock(label, body))
+
     let private atom =
         choice
             [ nested (between (symbol "(") (symbol ")") expression)
               locatedExpr ifExpression
               locatedExpr switchExpression
+              locatedExpr lambdaExpression
+              locatedExpr labeledBlockExpression
+              locatedExpr intrinsicExpression
               locatedExpr interpolatedString
               locatedExpr (stringLiteral |>> ExprKind.Text)
               locatedExpr (keyword "true" >>% Boolean true)
@@ -234,15 +268,31 @@ module Parser =
               )
               locatedExpr (name |>> Name) ]
 
+    let private bracketContent: Parser<Expr -> ExprKind, ParserState> =
+        symbol "["
+        >>. choice
+                [ (attempt (symbol "|>" >>. expression)
+                     |>> fun condition receiver -> ColonCall(receiver, "__FilterBy", [ condition ]))
+                  (pipe2 expression (opt (symbol ".." >>. expression)) (fun first last receiver ->
+                      match last with
+                      | Some finalIndex -> ColonCall(receiver, "__Slice", [ first; finalIndex ])
+                      | None -> ColonCall(receiver, "Get", [ first ]))) ]
+        .>> symbol "]"
+
     let private suffix: Parser<Expr -> Expr, ParserState> =
         choice
-            [ pipe2 (symbol "." >>. name) getPosition (fun n finish receiver ->
+            [ pipe2 (attempt (symbol "." >>. name)) getPosition (fun n finish receiver ->
                   { Kind = Member(receiver, n)
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
               pipe3 (symbol ":" >>. name) arguments getPosition (fun n args finish receiver ->
                   { Kind = ColonCall(receiver, n, args)
+                    Span =
+                      { Start = receiver.Span.Start
+                        End = position finish } })
+              pipe2 bracketContent getPosition (fun makeKind finish receiver ->
+                  { Kind = makeKind receiver
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
@@ -254,24 +304,45 @@ module Parser =
 
     let private operators = OperatorPrecedenceParser<Expr, unit, ParserState>()
 
+    let private pipeline (left: Expr) (right: Expr) : Expr =
+        let pipelineSpan =
+            { Start = left.Span.Start
+              End = right.Span.End }
+
+        match right.Kind with
+        | Call(callee, arguments) ->
+            { Kind = Call(callee, left :: arguments)
+              Span = pipelineSpan }
+        | ColonCall(receiver, methodName, arguments) ->
+            { Kind = ColonCall(receiver, methodName, left :: arguments)
+              Span = pipelineSpan }
+        | Name _
+        | Lambda _ ->
+            { Kind = Call(right, [ left ])
+              Span = pipelineSpan }
+        | _ ->
+            { Kind = Call(right, [ left ])
+              Span = pipelineSpan }
+
     do
         operators.TermParser <-
             pipe2 atom (many suffix) (fun first rest -> List.fold (fun value apply -> apply value) first rest)
 
         for op, precedence in
-            [ "||", 1
-              "&&", 2
-              "==", 3
-              "!=", 3
-              "<=", 4
-              ">=", 4
-              "<", 4
-              ">", 4
-              "+", 5
-              "-", 5
-              "*", 6
-              "/", 6
-              "%", 6 ] do
+            [ "|>", 1
+              "||", 2
+              "&&", 3
+              "==", 4
+              "!=", 4
+              "<=", 5
+              ">=", 5
+              "<", 5
+              ">", 5
+              "+", 6
+              "-", 6
+              "*", 7
+              "/", 7
+              "%", 7 ] do
             operators.AddOperator(
                 InfixOperator(
                     op,
@@ -279,10 +350,13 @@ module Parser =
                     precedence,
                     Associativity.Left,
                     fun left right ->
-                        { Kind = Binary(op, left, right)
-                          Span =
-                            { Start = left.Span.Start
-                              End = right.Span.End } }
+                        if op = "|>" then
+                            pipeline left right
+                        else
+                            { Kind = Binary(op, left, right)
+                              Span =
+                                { Start = left.Span.Start
+                                  End = right.Span.End } }
                 )
             )
 
@@ -290,7 +364,7 @@ module Parser =
             PrefixOperator(
                 "!",
                 whitespace,
-                7,
+                8,
                 true,
                 fun operand ->
                     { Kind = Unary("!", operand)
@@ -304,7 +378,7 @@ module Parser =
             PrefixOperator(
                 "-",
                 notFollowedBy digit >>. whitespace,
-                7,
+                8,
                 true,
                 fun operand ->
                     { Kind = Unary("-", operand)
@@ -385,18 +459,28 @@ module Parser =
                      | _ -> fail "assignment target must be a variable or property"
 
                  (symbol "=" >>. expression
-                  >>= fun rhs -> validateTarget >>% Assignment(value, rhs))
+                  >>= fun rhs ->
+                      match value.Kind with
+                      | ColonCall(receiver, methodName, [ index ]) when
+                          System.String.Equals(methodName, "Get", System.StringComparison.OrdinalIgnoreCase)
+                          ->
+                          preturn (
+                              ExpressionStatement
+                                  { Kind = ColonCall(receiver, "Set", [ index; rhs ])
+                                    Span =
+                                      { Start = value.Span.Start
+                                        End = rhs.Span.End } }
+                          )
+                      | _ -> validateTarget >>% Assignment(value, rhs))
                  <|> (match value.Kind with
                       | Call _
-                      | ColonCall _ -> preturn (ExpressionStatement value)
+                      | ColonCall _
+                      | LabeledBlock _ -> preturn (ExpressionStatement value)
                       | _ -> fail "expected assignment or function/method call"))
 
     let private prefixIncrement =
         (symbol "++" >>% "+" <|> (symbol "--" >>% "-")) .>>. positionedLvalue
         >>= fun (operator, target) -> incrementFromTarget target operator
-
-    let private statement, private statementImpl =
-        createParserForwardedToRef<Statement, ParserState> ()
 
     let private body = nested (between (symbol "{") (symbol "}") (many statement))
 
@@ -490,17 +574,45 @@ module Parser =
                  body
                  (fun initial condition increment body -> For(initial, condition, increment, body)))
 
+    let private labeledStatement =
+        pipe4
+            getPosition
+            (symbol "#" >>. name .>> symbol ":")
+            statement
+            getPosition
+            (fun start label inner finish ->
+                { Kind = Labeled(label, inner)
+                  Span = span start finish })
+
+    let private breakStatement =
+        keyword "break"
+        >>. opt (attempt (symbol "#" >>. name))
+        .>>. opt expression
+        >>= fun (label, value) ->
+            match label, value with
+            | None, None -> preturn Break
+            | Some label, value -> preturn (BreakLabel(label, value))
+            | None, Some _ -> fail "break value requires a label"
+
+    let private continueStatement =
+        keyword "continue"
+        >>. opt (attempt (symbol "#" >>. name))
+        >>= function
+            | None -> preturn Continue
+            | Some label -> preturn (ContinueLabel label)
+
     do
         statementImpl.Value <-
-            pipe3 getPosition control getPosition (fun start kind finish ->
+            attempt labeledStatement
+            <|> pipe3 getPosition control getPosition (fun start kind finish ->
                 { Kind = kind
                   Span = span start finish })
             <|> locatedStatement (
                 variable
                 <|> constant
                 <|> (keyword "return" >>. opt expression |>> Return)
-                <|> (keyword "break" >>% Break)
-                <|> (keyword "continue" >>% Continue)
+                <|> breakStatement
+                <|> continueStatement
                 <|> prefixIncrement
                 <|> expressionStatement
             )

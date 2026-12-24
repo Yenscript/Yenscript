@@ -1,0 +1,35 @@
+@AutomaticOwnershipManagment;
+@UncheckedArithmetic;
+using package system;
+from system import *;
+record Enemy { hp: int; x: int; }
+enum Mode { Idle; Run; Stop; }
+fn add(a: int, b: int): int { return a + b; }
+fn main() {
+    console:print(convert:intToString(2 |> add(3)));
+    const values: table<int> = {1, 2, 3, 4};
+    const mapped: table<int> = values |> map(\x: int => x * x) |> filter(\x: int => x > 5);
+    for (const value: int in mapped) { console:print(convert:intToString(value)); }
+    const size: int = #sizeof(Enemy);
+    console:print(convert:intToString(size));
+    const enemies: table<Enemy> = { Enemy { hp: 10, x: 1 }, Enemy { hp: -1, x: 2 }, Enemy { hp: 5, x: 3 } };
+    const alive: table<int> = enemies[|> hp > 0];
+    console:print(convert:intToString(alive.Length));
+    for (const index: int in alive) { console:print(convert:intToString(index)); }
+    const part: slice<Enemy> = enemies[0..2];
+    console:print(convert:intToString(part.Length));
+    console:print(convert:intToString(part[1].hp));
+    const temporary: slice<int> = {1, 2, 3}[0..2];
+    console:print(convert:intToString(temporary:Get(1)));
+    var found: int = 0;
+    #search: for (var i: int = 0; i < 5; i += 1) {
+        for (var j: int = 0; j < 5; j += 1) {
+            if (i * 5 + j == 12) { found = i * 10 + j; break #search; }
+        }
+    }
+    console:print(convert:intToString(found));
+    const answer: int = #answer: { if (true) { break #answer 10; } break #answer -1; };
+    console:print(convert:intToString(answer));
+    const mode: int = switch (Mode.Run) { |> Idle => 1, |> Run => 2, |> Stop => 3 };
+    console:print(convert:intToString(mode));
+}

@@ -1,0 +1,2 @@
+@AutomaticOwnershipManagment;
+fn main() { const table: table<int> = {1, 2, 3}; const slice: slice<int> = table[0..3]; table:Resize(1); const value: int = slice[2]; }

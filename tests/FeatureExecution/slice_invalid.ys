@@ -1,0 +1,9 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+fn main() {
+    const table: table<int> = {1, 2, 3};
+    const slice: slice<int> = table[0..3];
+    table:Append(4);
+    console:print(convert:intToString(slice:Get(0)));
+}

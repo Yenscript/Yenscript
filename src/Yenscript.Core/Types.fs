@@ -13,6 +13,7 @@ type Ty =
     | Map of key: Ty * value: Ty
     | Set of element: Ty
     | Option of element: Ty
+    | Slice of element: Ty
     | Result of ok: Ty * error: Ty
     | Native of package: string * name: string
     | Enum of package: string * name: string
@@ -37,6 +38,7 @@ module Ty =
         | Ty.Map(key, value) -> "map<" + format key + ", " + format value + ">"
         | Ty.Set element -> "set<" + format element + ">"
         | Ty.Option element -> "option<" + format element + ">"
+        | Ty.Slice element -> "slice<" + format element + ">"
         | Ty.Result(ok, error) -> "result<" + format ok + ", " + format error + ">"
         | Ty.Native(package, name) -> "native:" + package + "." + name
         | Ty.Enum(package, name) -> "enum:" + package + "." + name
@@ -64,6 +66,7 @@ module Ty =
                 compatible expectedKey actualKey && compatible expectedValue actualValue
             | Ty.Set expectedElement, Ty.Set actualElement -> compatible expectedElement actualElement
             | Ty.Option expectedElement, Ty.Option actualElement -> compatible expectedElement actualElement
+            | Ty.Slice expectedElement, Ty.Slice actualElement -> compatible expectedElement actualElement
             | Ty.Result(expectedOk, expectedError), Ty.Result(actualOk, actualError) ->
                 compatible expectedOk actualOk && compatible expectedError actualError
             | _ -> false)

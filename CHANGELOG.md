@@ -14,6 +14,25 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Pipeline operator `|>` (left-associative, lowest precedence) that forwards
+  its left operand as the first argument of the next stage.
+- Inline short lambdas (`\x: int => expression`) with mandatory parameter
+  types, lexical capture, immediate invocation, and compiler-inlined
+  `map`/`filter` table transforms. No closure or function objects are allocated.
+- Compile-time type introspection: `#sizeof`, `#alignof`, `#fields`,
+  `#fieldCount`, `#hasField`, `#fieldType`, `#isManaged`, `#isRecord`,
+  `#isPrimitive`, `#isEnum`, `#variants`, `#variantCount`, and `#hasVariant`.
+  System/environment queries (`#target`, `#architecture`, `#platform`, `#debug`,
+  `#release`) are intentionally not part of the language.
+- Named loops and value blocks: `#name: for/while`, `break #name`,
+  `continue #name`, and `#name: { ... break #name value; }`.
+- Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
+  ranges `table[start..end]`, and lightweight index-selection
+  `table[|> field condition]`.
+- `|> Case` shorthand for enum cases inside switch arms, with the existing
+  duplicate and exhaustiveness checks.
+- New-syntax unit tests, executable integration tests, and a feature-abstraction
+  benchmark suite.
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the

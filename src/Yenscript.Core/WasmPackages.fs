@@ -85,6 +85,7 @@ module WasmPackages =
                       |>> MapType)
                  <|> (keyword "set" >>. between (symbol "<") (symbol ">") typ |>> SetType)
                  <|> (keyword "option" >>. between (symbol "<") (symbol ">") typ |>> OptionType)
+                 <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typ |>> SliceType)
                  <|> (keyword "result"
                       >>. between
                           (symbol "<")

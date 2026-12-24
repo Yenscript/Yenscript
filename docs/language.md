@@ -270,6 +270,7 @@ Precedence from low to high:
 
 | Level | Operators | Associativity |
 | --- | --- | --- |
+| 0 | `\|>` | left |
 | 1 | `\|\|` | left |
 | 2 | `&&` | left |
 | 3 | `==`, `!=` | left |
@@ -806,6 +807,115 @@ Native declarations describe host imports; they are not dynamically loaded code.
 host must link the declared imports and validate opaque handles. See
 [Packages](packages.md) and [Embedding](embedding.md).
 
+## New syntax and abstractions
+
+These forms are lowered to ordinary calls, branches, and Wasm instructions. They do
+not add a runtime, a closure object, or a type descriptor.
+
+### Pipeline `|>`
+
+`left |> stage` places the value of `left` as the first argument of `stage`, so
+`value |> f(a, b)` is equivalent to `f(value, a, b)`. A bare function name and a
+lambda are also accepted as stages. Pipelines are left-associative and have the
+lowest precedence. They do not implicitly unwrap `option`/`result` and do not
+skip stages on a value: the returned type of one stage is simply the argument
+type checked by the next stage. Order of evaluation is left-to-right because the
+desugared call evaluates its arguments in source order.
+
+### Short lambdas and table transforms
+
+`\x: int => x * x` and `\x: int, y: int => x + y` are inline lambdas. Parameter
+types are compulsory (there is no parameter inference). The body is an expression;
+it may read captured locals from the surrounding function, but lambdas are not
+first-class values: a lambda can be called immediately or passed to the table
+transforms `map` and `filter`. A bare lambda value is rejected with `E105`.
+
+- `map(table<T>, \x: T => expression)` returns a new `table<R>` with the mapped
+  values. The table is traversed and appended without a closure/function object.
+- `filter(table<T>, \x: T => bool)` returns a new `table<T>` containing matching
+  elements. Managed elements are retained in the result; record elements are
+  copied into the result table.
+- The transforms apply only when no user function named `map`/`filter` shadows
+  them. A lambda call and both transforms are inlined into loops/expressions; no
+  function value or dynamic dispatch is created. Map over a record table currently
+  rejects a record result type (`E105`).
+
+### Compile-time type queries
+
+The compiler evaluates these expressions during lowering and emits only their
+result constants. Type arguments use ordinary `typeRef` syntax; name arguments can
+be a quoted string or an identifier.
+
+| Intrinsic | Result |
+| --- | --- |
+| `#sizeof(T)` | `int`: flat storage size; a record is `4 × fieldCount`, other non-void types are 4 |
+| `#alignof(T)` | `int`: 4 |
+| `#fields(T)` | `string`: comma-separated record field names |
+| `#fieldCount(T)` | `int`: record field count |
+| `#hasField(T, name)` | `bool`; false when `T` is not a record |
+| `#fieldType(T, name)` | `string`: canonical formatted field type |
+| `#isManaged(T)` | `bool`: whether the current ownership mode manages `T` |
+| `#isRecord(T)` | `bool` |
+| `#isPrimitive(T)` | `bool`: true for `int`, `bool`, and `float` |
+| `#isEnum(T)` | `bool` |
+| `#variants(T)` | `string`: comma-separated enum case names |
+| `#variantCount(T)` | `int` |
+| `#hasVariant(T, name)` | `bool`; false when `T` is not an enum |
+
+Unknown intrinsic names and unknown fields are compile errors (`E106`); record and
+enum type requirements report `E105`. There are deliberately **no**
+`#target()`, `#architecture()`, `#platform()`, `#debug()`, or `#release()`
+queries: the compiler does not expose build-host information to source programs.
+
+### Labeled loops and value blocks
+
+`#name: for (...) { ... }` and `#name: while (...) { ... }` (and `for-in`) name a
+loop. `break #name;` exits that loop, `continue #name;` jumps to its next
+iteration. Labels are resolved statically; an unknown label is `E208`.
+
+`#name: { ... }` is an expression block. `break #name expr;` exits it with `expr`.
+For now the value-block result type is `int`; a different value type, a missing
+value, an unlabeled break inside a value block, and `continue` targeting a value
+block are rejected. A value block must terminate through a matching labeled
+break. Labels compile to ordinary Wasm `br` targets; there are no label objects.
+
+### Indexing, slices, and table selection
+
+`values[i]` is shorthand for `values:Get(i)` and requires an `int` index. For a
+record-table element the existing value-copy semantics of `Get` apply.
+`values[i] = value` is shorthand for `values:Set(i, value)`. Compound assignment
+through `[]` is not currently supported.
+
+`values[start..end]` creates a `slice<T>` for a half-open range
+`[start, end)`. A slice is a 16-byte descriptor containing the source table, start,
+length, and source generation. Creating it checks `0 <= start <= end <= length`.
+Access checks the slice bounds and the current source length, and compares the
+source generation; a reallocation (growth) changes the generation and invalidates
+old slices, so stale access traps instead of reading freed memory. Element writes
+that do not reallocate are visible through the slice. Under automatic ownership
+the slice retains its source table and releases it when the slice is released;
+in manual mode the source lifetime remains the programmer's responsibility.
+
+`slice:Get(i)` copies an element value (records use the existing record-copy rules);
+`slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` is supported
+for unmanaged scalar elements. `slice.Length` is the fixed slice length.
+
+`table[|> condition]` is a selection, distinct from a slice and from the pipeline
+operator. For a `table<Record>`, unqualified field names in `condition` refer to
+the current element (for example `enemies[|> hp > 0]`); outer locals with the same
+name as a field are shadowed by that field. The condition must be `bool`. The
+result is a new `table<int>` of matching zero-based indices, so no elements are
+copied. If element identity is needed, use those indices or use `filter` for a
+value table.
+
+### Switch variant shorthand
+
+Inside a switch arm, `|> Case` is shorthand for the case of the enum type of the
+switch discriminant. It works only for enum discriminants, is checked for
+duplicate cases (`E215`) and exhaustiveness (`E214`), and does not change the
+existing explicit `Mode.Case` syntax. `|> Case` in ordinary expressions is
+rejected; it is not a pipeline stage.
+
 ## Strict diagnostics
 
 The compiler performs AST-level scope and lifetime checks before emitting Wasm:
@@ -887,11 +997,12 @@ package and its line/column in the message; the diagnostic position is reported 
 
 ## Limits and unsupported features
 
-Nesting is limited to 256 levels in both the parser and lowering. Deeply nested
-parentheses, blocks, call arguments, table literals, and `table<...>` types produce
-`E020`; an expression tree that is deep without syntactically nested delimiters (for
-example a chain of hundreds of `+` operators) produces `E206`. A source file may not
-exceed 4 MiB, and host-supplied package text may not exceed 16 MiB in total (`E206`).
+Nesting is limited to 256 levels in the parser; recursive lowering has a lower
+guard of 48 because its frames are larger. Deeply nested parentheses, blocks, call
+arguments, table literals, and `table<...>` types produce `E020`; an expression tree
+that is deep without syntactically nested delimiters (for example a chain of
+hundreds of `+` operators) produces `E206`. A source file may not exceed 4 MiB, and
+host-supplied package text may not exceed 16 MiB in total (`E206`).
 
 Not implemented in the language or current built-in packages:
 
@@ -908,6 +1019,19 @@ Not implemented in the language or current built-in packages:
 - garbage collection (automatic mode uses deterministic reference counting;
   manual mode leaves allocations to the host/instance lifetime);
 - JSON deletion/pretty-printing.
+
+Limitations of the newer abstractions:
+
+- lambdas are inline-only (not first-class values); `map`/`filter` are compiler
+  transforms, with user functions of those names taking precedence;
+- `map` rejects record-valued results; `filter` over record tables copies matching
+  records; `table[|> condition]` returns an index list rather than element values;
+- named value blocks currently return `int` only;
+- `slice<Record>` uses `GetView` for in-place mutation; `slice:Set` covers unmanaged
+  scalar elements only;
+- `table[i] op= value` compound assignment is not supported;
+- no operating-system, architecture, build-mode, or target introspection
+  intrinsics are exposed.
 
 The roadmap records planned language and package work. The embedding host controls
 memory, fuel, and execution time; Yenscript itself cannot interrupt a running function.

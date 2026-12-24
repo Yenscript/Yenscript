@@ -10,6 +10,7 @@ type TypeRef =
     | SetType of elementType: TypeRef
     | OptionType of elementType: TypeRef
     | ResultType of okType: TypeRef * errorType: TypeRef
+    | SliceType of elementType: TypeRef
 
 type Expr = { Kind: ExprKind; Span: SourceSpan }
 
@@ -34,6 +35,14 @@ and ExprKind =
     | SwitchExpression of discriminant: Expr * cases: SwitchCase<Expr> list * defaultArm: Expr option
     /// `Vec2 { x: 1.0, y: 2.0 }` — record construction with named fields.
     | RecordLiteral of name: string * fields: (string * Expr) list
+    /// `\x: int, y: int => expression`; parameter types are mandatory.
+    | Lambda of parameters: (string * TypeRef) list * body: Expr
+    /// Compile-time intrinsic such as `#sizeof(T)` or `#hasField(T, "x")`.
+    | Intrinsic of name: string * typeArgument: TypeRef option * nameArgument: string option
+    /// `|> Variant` shorthand inside a switch arm.
+    | PipeVariant of name: string
+    /// `#label: { statements }`; `break #label value` supplies its value.
+    | LabeledBlock of label: string * body: Statement list
 
 and SwitchCase<'arm> =
     { Values: Expr list
@@ -44,7 +53,7 @@ and InterpolationPart =
     | LiteralPart of string
     | HolePart of Expr
 
-type Statement =
+and Statement =
     { Kind: StatementKind
       Span: SourceSpan }
 
@@ -62,6 +71,12 @@ and StatementKind =
     | For of initializer: Statement * condition: Expr * increment: Statement * body: Statement list
     | Break
     | Continue
+    /// `break #label [value]`; value is required when the label names a block.
+    | BreakLabel of label: string * value: Expr option
+    /// `continue #label`.
+    | ContinueLabel of label: string
+    /// `#label: for/while ...`; labels a loop without adding another AST node.
+    | Labeled of label: string * statement: Statement
     /// `switch (x) { 1 => { ... }, else => { ... } }`; arms are statement blocks.
     | Switch of discriminant: Expr * cases: SwitchCase<Statement list> list * defaultBody: Statement list option
 

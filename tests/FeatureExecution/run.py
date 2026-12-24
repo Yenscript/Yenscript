@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+CASES = [
+    ("success.ys", ["5", "9", "16", "8", "2", "0", "2", "2", "-1", "2", "22", "10", "2"], True),
+    ("slice_invalid.ys", [], False),
+    ("slice_oob.ys", [], False),
+    ("slice_shrink.ys", [], False),
+]
+
+
+def command(path: Path) -> list[str]:
+    return ["dotnet", str(path)] if path.suffix.lower() == ".dll" else [str(path)]
+
+
+def tool_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+    return env
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compiler", default=str(ROOT / "dist" / "yenscriptc.exe"))
+    parser.add_argument("--yenrun", default=os.environ.get("YENRUN", str(ROOT / "dist" / "yenrun.exe")))
+    parser.add_argument("--keep", action="store_true")
+    args = parser.parse_args()
+    compiler = Path(args.compiler)
+    yenrun = Path(args.yenrun)
+    for tool in (compiler, yenrun):
+        if not tool.exists():
+            raise SystemExit(f"missing tool: {tool}")
+    out = Path(tempfile.mkdtemp(prefix="yenscript-features-"))
+    failures = []
+    try:
+        for name, expected, should_succeed in CASES:
+            source = ROOT / "tests" / "FeatureExecution" / name
+            wasm = out / (source.stem + ".wasm")
+            compile_run = subprocess.run(
+                command(compiler) + ["build", str(source), "-o", str(wasm)],
+                env=tool_env(),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            if compile_run.returncode != 0:
+                failures.append(f"{name}: compile failed:\n{compile_run.stderr}")
+                continue
+            run = subprocess.run(
+                command(yenrun)
+                + ["run", str(wasm), "--no-fuel", "--signals-traps", "--max-memory-mib", "128"],
+                env=tool_env(),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+            ok = (run.returncode == 0) == should_succeed and (not should_succeed or lines == expected)
+            print(f"{name}: {'PASS' if ok else 'FAIL'} exit={run.returncode} stdout={lines}")
+            if not ok:
+                failures.append(
+                    f"{name}: expected={expected} success={should_succeed} exit={run.returncode} "
+                    f"stdout={lines}\n{run.stderr}"
+                )
+    finally:
+        if not args.keep:
+            shutil.rmtree(out, ignore_errors=True)
+        else:
+            print(f"artifacts: {out}")
+    if failures:
+        print("\n".join(failures), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
