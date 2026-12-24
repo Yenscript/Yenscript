@@ -1,5 +1,7 @@
 namespace Yenscript.Core
 
+#nowarn "40"
+
 open FParsec
 open Lexer
 
@@ -537,34 +539,13 @@ module Parser =
                          (fun itemName itemType collection loopBody -> itemName, itemType, collection, loopBody)))
             getPosition
             (fun start (itemName, itemType, collection, loopBody) finish ->
-                let sp = span start finish
-                let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
-                let statement (kind: StatementKind): Statement = { Kind = kind; Span = sp }
-                let tableName = "__ys_forin_table_" + string start.Line + "_" + string start.Column
-                let indexName = "__ys_forin_index_" + string start.Line + "_" + string start.Column
-                let tableRef = expr (Name tableName)
-
-                let tableDeclaration =
-                    statement (Constant(tableName, TableType itemType, collection))
-
-                let loop =
-                    statement (
-                        For(
-                            statement (Variable(indexName, NamedType [ "int" ], Some(expr (Integer 0)))),
-                            expr (Binary("<", expr (Name indexName), expr (Member(tableRef, "Length")))),
-                            statement (CompoundAssignment(expr (Name indexName), "+", expr (Integer 1))),
-                            statement (Constant(itemName, itemType, expr (ColonCall(tableRef, "Get", [ expr (Name indexName) ]))))
-                            :: loopBody
-                        )
-                    )
-
-                If(expr (Boolean true), [ tableDeclaration; loop ], []))
+                ForIn(itemName, itemType, collection, loopBody))
 
     let private control =
         (ifStatement |>> (fun statement -> statement.Kind))
         <|> switchStatement
         <|> (keyword "while" >>. pipe2 condition body (fun c b -> While(c, b)))
-        <|> (forIn |>> id)
+        <|> forIn
         <|> (keyword "for"
              >>. symbol "("
              >>. pipe4
@@ -617,14 +598,84 @@ module Parser =
                 <|> expressionStatement
             )
 
-    let private parameter =
+    let private daoOperationOfName (name: string) =
+        let equals (candidate: string) =
+            System.String.Equals(name, candidate, System.StringComparison.OrdinalIgnoreCase)
+
+        if equals "Read" then Read
+        elif equals "Write" then Write
+        elif equals "Append" then Append
+        elif equals "Remove" then Remove
+        elif equals "Resize" then Resize
+        elif equals "Iterate" then Iterate
+        elif equals "ForEach" then ForEach
+        elif equals "Filter" then Filter
+        elif equals "Find" then Find
+        elif equals "Slice" then Slice
+        elif equals "Copy" then Copy
+        else UnknownOperation name
+
+    let private daoOperationRef =
         pipe3
             getPosition
-            (pipe2 (name .>> symbol ":") typeRef (fun n t -> n, t))
+            (pipe2 (name .>> symbol ".") name (fun tableName operationName ->
+                tableName, daoOperationOfName operationName))
             getPosition
-            (fun start (n, t) finish ->
+            (fun start (tableName, operation) finish -> tableName, operation, span start finish)
+
+    let private daoGrouped =
+        pipe3
+            getPosition
+            (pipe3
+                name
+                ((symbol "!!" >>% false) <|> (symbol "!~" >>% true))
+                (between (symbol "{") (symbol "}") (many1 (daoOperationRef .>> symbol ";")))
+                (fun aspectName selection operations -> aspectName, selection, operations))
+            getPosition
+            (fun start (aspectName, selection, operations) _ ->
+                DaoGroup(aspectName, operations, selection))
+
+    let private daoAspectList =
+        between (symbol "[") (symbol "]") (sepBy1 name (symbol ","))
+        |>> DaoAspectList
+
+    let private daoCondition =
+        locatedExpr (keyword "true" >>% Boolean true)
+        <|> locatedExpr (keyword "false" >>% Boolean false)
+        <|> locatedExpr (name |>> Name)
+        <|> nested (between (symbol "(") (symbol ")") expression)
+
+    let private daoPrimary =
+        choice
+            [ attempt daoGrouped
+              daoAspectList
+              (name |>> DaoAspectName) ]
+
+    let rec private daoBinding =
+        daoPrimary
+        >>= fun initial -> daoBindingRest initial
+
+    and private daoBindingRest (left: DaoBinding) =
+        choice
+            [ (symbol "!?" >>. daoCondition >>= fun condition ->
+                  daoBindingRest (DaoConditional(left, condition)))
+              (symbol "!+" >>. name >>= fun aspectName -> daoBindingRest (DaoAdd(left, aspectName)))
+              (symbol "!-" >>. name >>= fun aspectName -> daoBindingRest (DaoRemove(left, aspectName)))
+              (pipe2 getPosition (symbol "!^" >>. name) (fun start target ->
+                  DaoUnionTarget(left, target, { Start = position start; End = position start }))
+               >>= fun binding -> daoBindingRest binding)
+              preturn left ]
+
+    let private parameter =
+        pipe4
+            getPosition
+            (pipe2 (name .>> symbol ":") typeRef (fun n t -> n, t))
+            (opt (symbol "!:" >>. daoBinding))
+            getPosition
+            (fun start (n, t) dao finish ->
                 { Name = n
                   Type = t
+                  Dao = dao
                   Span = span start finish })
 
     let private functionSignature =
@@ -750,6 +801,38 @@ module Parser =
                       Cases = cases
                       Span = span start finish })
 
+    let private daoAdviceKind =
+        choice
+            [ keyword "before" >>% Before
+              keyword "afterReturning" >>% AfterReturning
+              keyword "afterThrowing" >>% AfterThrowing
+              keyword "after" >>% After
+              keyword "around" >>% Around ]
+
+    let private daoAdvice =
+        pipe5
+            getPosition
+            daoAdviceKind
+            (keyword "table" >>. symbol "." >>. name)
+            (between (symbol "{") (symbol "}") (many statement))
+            getPosition
+            (fun start kind operationName body finish ->
+                { AdviceKind = kind
+                  Operation = daoOperationOfName operationName
+                  Body = body
+                  Span = span start finish })
+
+    let internal aspectDeclaration =
+        pipe3
+            getPosition
+            (keyword "aspect" >>. name .>>. between (symbol "{") (symbol "}") (many daoAdvice))
+            getPosition
+            (fun start (name, advices) finish ->
+                Aspect
+                    { Name = name
+                      Advices = advices
+                      Span = span start finish })
+
     let private compilationUnit =
         whitespace >>. opt (attempt ownershipDirective)
         .>>. many (
@@ -760,6 +843,7 @@ module Parser =
             <|> uncheckedArithmeticDirective
             <|> recordDeclaration
             <|> enumDeclaration
+            <|> aspectDeclaration
             <|> functionDeclaration
             <|> (statement |>> Statement)
         )

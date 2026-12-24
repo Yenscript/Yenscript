@@ -14,6 +14,18 @@ CASES = [
     ("slice_invalid.ys", [], False),
     ("slice_oob.ys", [], False),
     ("slice_shrink.ys", [], False),
+    (
+        "daop_success.ys",
+        [
+            "A.before", "A.around-start", "B.before", "B.ret", "B.after", "A.around-end",
+            "A.ret", "A.after", "A.write", "B.write", "A.append", "A.resize", "A.iterate",
+            "1", "3", "2", "A.filter", "A.slice", "6", "A.write", "A.append", "A.write",
+            "A.before", "A.around-start", "C.before", "C.before", "A.around-end", "A.ret",
+            "A.after", "B.before", "B.ret", "B.after", "3", "B.before", "B.ret", "B.after", "22", "11", "11",
+        ],
+        True,
+    ),
+    ("daop_missing_proceed.ys", [], False),
 ]
 
 

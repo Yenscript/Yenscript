@@ -370,7 +370,8 @@ module WasmPackages =
             | TopLevel.ImportNames _
             | TopLevel.Function _
             | TopLevel.Record _
-            | TopLevel.Enum _ -> ()
+            | TopLevel.Enum _
+            | TopLevel.Aspect _ -> ()
             | TopLevel.Statement { Kind = StatementKind.Constant _ } -> ()
             | TopLevel.Statement s ->
                 addDiagnostic "E200" "Module files may only contain declarations and constants" s.Span.Start

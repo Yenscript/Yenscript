@@ -118,6 +118,7 @@ module WasmIrTests =
                sourceMarkerCount initial
                + sourceMarkerCount increment
                + List.sumBy sourceMarkerCount body
+           | ForIn(_, _, _, body) -> 6 + List.sumBy sourceMarkerCount body
            | _ -> 0)
 
     [<Theory>]

@@ -68,6 +68,11 @@ module ScalarReplacement =
                 walkExpr condition
                 walkStatement increment
                 walkBlock body
+            | ForIn(itemName, _, collection, body) ->
+                increment declared itemName
+                walkExpr collection
+                walkBlock body
+            | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 walkExpr discriminant
 
@@ -210,6 +215,11 @@ module ScalarReplacement =
                 walkExpr condition
                 walkStatement increment
                 walkBlock body
+            | ForIn(itemName, _, collection, body) ->
+                increment declared itemName
+                walkExpr collection
+                walkBlock body
+            | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 walkExpr discriminant
 

@@ -50,6 +50,19 @@ module WasmCompiler =
           ElementType: Ty
           CheckGeneration: bool }
 
+    type private DaoResolvedEntry =
+        { Aspect: DaoAspect
+          OperationFilter: Set<DaoOperation> option }
+
+    type private DaoParameterBinding =
+        { Entries: DaoResolvedEntry list }
+
+    type private DaoProceedContext =
+        { ResultType: Ty
+          Code: WasmInstruction list
+          ResultLocal: WasmLocal option
+          FlagLocal: WasmLocal option }
+
     type private LoopTarget =
         { Label: string option
           BreakDepth: int
@@ -458,6 +471,7 @@ module WasmCompiler =
                         | Function _ -> Ok(aliases, imported)
                         | Record _ -> Ok(aliases, imported)
                         | Enum _ -> Ok(aliases, imported)
+                        | Aspect _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
@@ -2105,6 +2119,265 @@ module WasmCompiler =
 
             let pendingLoopLabel: string option ref = ref None
 
+            let daoAspectList =
+                syntax.Members
+                |> List.choose (function
+                    | Aspect aspect -> Some(aspect.Name, aspect)
+                    | _ -> None)
+
+            for (_, group) in daoAspectList |> List.groupBy fst do
+                if group.Length > 1 then
+                    abort
+                        "E235"
+                        ("Duplicate DAOP aspect or contract: " + fst group.[1])
+                        (snd group.[1]).Span.Start
+
+            let daoAspects = daoAspectList |> Map.ofList
+
+            let daoBindings =
+                System.Collections.Generic.Dictionary<string, DaoParameterBinding>(System.StringComparer.Ordinal)
+
+            let mutable daoProceed: DaoProceedContext option = None
+
+            let mutable weaveDaoForward:
+                Map<string, WasmLocal * Ty>
+                    -> Position
+                    -> string
+                    -> DaoOperation
+                    -> Ty
+                    -> WasmInstruction list
+                    -> Ty * WasmInstruction list =
+                fun _ _ _ _ _ _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
+
+            let daoMarkerInfo (name: string) =
+                if not (name.StartsWith("$daop$", System.StringComparison.Ordinal)) then
+                    None
+                else
+                    let rest = name.Substring("$daop$".Length)
+                    let separator = rest.IndexOf('$')
+
+                    if separator <= 0 || separator >= rest.Length - 1 then
+                        None
+                    else
+                        let operationName = rest.Substring(0, separator)
+                        let tableName = rest.Substring(separator + 1)
+
+                        let operation =
+                            match operationName with
+                            | "Read" -> Some Read
+                            | "Write" -> Some Write
+                            | "Append" -> Some Append
+                            | "Resize" -> Some Resize
+                            | "Iterate" -> Some Iterate
+                            | "Filter" -> Some Filter
+                            | "Slice" -> Some Slice
+                            | _ -> None
+
+                        operation |> Option.map (fun operation -> operation, tableName)
+
+            let daoOperationName (operation: DaoOperation) =
+                match operation with
+                | Read -> "Read"
+                | Write -> "Write"
+                | Append -> "Append"
+                | Remove -> "Remove"
+                | Resize -> "Resize"
+                | Iterate -> "Iterate"
+                | ForEach -> "ForEach"
+                | Filter -> "Filter"
+                | Find -> "Find"
+                | Slice -> "Slice"
+                | Copy -> "Copy"
+                | UnknownOperation name -> name
+
+            let daoOperationSupported (operation: DaoOperation) =
+                match operation with
+                | Read
+                | Write
+                | Append
+                | Resize
+                | Iterate
+                | ForEach
+                | Filter
+                | Slice -> true
+                | Remove
+                | Find
+                | Copy
+                | UnknownOperation _ -> false
+
+            let rec daoContainsReturn (statements: Statement list) =
+                let rec expressionHasReturn (expr: Expr) =
+                    match expr.Kind with
+                    | Call(callee, args) ->
+                        expressionHasReturn callee || List.exists expressionHasReturn args
+                    | ColonCall(receiver, _, args) ->
+                        expressionHasReturn receiver || List.exists expressionHasReturn args
+                    | Member(receiver, _) -> expressionHasReturn receiver
+                    | Table elements -> List.exists expressionHasReturn elements
+                    | Binary(_, left, right) -> expressionHasReturn left || expressionHasReturn right
+                    | Unary(_, operand) -> expressionHasReturn operand
+                    | Interpolated parts ->
+                        parts
+                        |> List.exists (function
+                            | HolePart hole -> expressionHasReturn hole
+                            | LiteralPart _ -> false)
+                    | IfExpression(condition, yes, no) ->
+                        expressionHasReturn condition
+                        || expressionHasReturn yes
+                        || expressionHasReturn no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        expressionHasReturn discriminant
+                        || cases
+                           |> List.exists (fun case ->
+                               List.exists expressionHasReturn case.Values
+                               || expressionHasReturn case.Arm)
+                        || defaultArm |> Option.exists expressionHasReturn
+                    | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionHasReturn)
+                    | Lambda(_, body) -> expressionHasReturn body
+                    | LabeledBlock(_, body) -> statementsHaveReturn body
+                    | _ -> false
+
+                and statementsHaveReturn statements' =
+                    statements'
+                    |> List.exists (fun statement ->
+                        match statement.Kind with
+                        | Return _ -> true
+                        | Variable(_, _, initial) -> initial |> Option.exists expressionHasReturn
+                        | StatementKind.Constant(_, _, initial) -> expressionHasReturn initial
+                        | Assignment(target, value)
+                        | CompoundAssignment(target, _, value) ->
+                            expressionHasReturn target || expressionHasReturn value
+                        | ExpressionStatement expr -> expressionHasReturn expr
+                        | If(condition, yes, no) ->
+                            expressionHasReturn condition
+                            || statementsHaveReturn yes
+                            || statementsHaveReturn no
+                        | While(condition, body) ->
+                            expressionHasReturn condition || statementsHaveReturn body
+                        | For(initial, condition, increment, body) ->
+                            statementsHaveReturn [ initial ]
+                            || expressionHasReturn condition
+                            || statementsHaveReturn [ increment ]
+                            || statementsHaveReturn body
+                        | ForIn(_, _, collection, body) ->
+                            expressionHasReturn collection || statementsHaveReturn body
+                        | DaoWrapped(_, _, inner) -> statementsHaveReturn [ inner ]
+                        | Switch(discriminant, cases, defaultBody) ->
+                            expressionHasReturn discriminant
+                            || cases
+                               |> List.exists (fun case ->
+                                   List.exists expressionHasReturn case.Values
+                                   || statementsHaveReturn case.Arm)
+                            || defaultBody |> Option.exists statementsHaveReturn
+                        | Labeled(_, inner) -> statementsHaveReturn [ inner ]
+                        | BreakLabel(_, value) -> value |> Option.exists expressionHasReturn
+                        | Break
+                        | Continue
+                        | ContinueLabel _ -> false)
+
+                statementsHaveReturn statements
+
+            for KeyValue(_, aspect) in daoAspects do
+                for advice in aspect.Advices do
+                    if not (daoOperationSupported advice.Operation) then
+                        abort
+                            "E232"
+                            ("DAOP operation table."
+                             + daoOperationName advice.Operation
+                             + " is not available in Yenscript")
+                            advice.Span.Start
+
+                    if advice.AdviceKind = AfterThrowing then
+                        abort
+                            "E238"
+                            "afterThrowing is not supported: table failures are Wasm traps, which cannot be caught"
+                            advice.Span.Start
+
+                    if daoContainsReturn advice.Body then
+                        abort "E234" "return is not allowed inside DAOP aspect advice" advice.Span.Start
+
+            let rec resolveDaoBinding (parameterName: string) (span: SourceSpan) (binding: DaoBinding) =
+                let getAspect (name: string) (pos: Position) =
+                    match Map.tryFind name daoAspects with
+                    | Some aspect -> aspect
+                    | None -> abort "E231" ("Unknown DAOP aspect or contract: " + name) pos
+
+                match binding with
+                | DaoAspectName name ->
+                    let aspect = getAspect name span.Start
+                    [ { Aspect = aspect
+                        OperationFilter = None } ]
+                | DaoAspectList names ->
+                    names
+                    |> List.map (fun name ->
+                        { Aspect = getAspect name span.Start
+                          OperationFilter = None })
+                | DaoGroup(aspectName, operations, _) ->
+                    let aspect = getAspect aspectName span.Start
+                    let seen = System.Collections.Generic.HashSet<DaoOperation>()
+
+                    for (tableName, operation, operationSpan) in operations do
+                        if tableName <> parameterName then
+                            abort
+                                "E234"
+                                ("DAOP group target must be the bound table parameter '" + parameterName + "'")
+                                operationSpan.Start
+
+                        if not (daoOperationSupported operation) then
+                            abort
+                                "E232"
+                                ("DAOP operation table."
+                                 + daoOperationName operation
+                                 + " is not available in Yenscript")
+                                operationSpan.Start
+
+                        if not (seen.Add operation) then
+                            abort "E235" ("Duplicate DAOP group operation: table." + daoOperationName operation) operationSpan.Start
+
+                    [ { Aspect = aspect
+                        OperationFilter = Some(seen |> Seq.toList |> Set.ofList) } ]
+                | DaoUnionTarget(left, target, targetSpan) ->
+                    if target <> parameterName then
+                        abort
+                            "E234"
+                            ("DAOP union target must be the bound table parameter '" + parameterName + "'")
+                            targetSpan.Start
+
+                    resolveDaoBinding parameterName span left
+                | DaoAdd(left, aspectName) ->
+                    let aspect = getAspect aspectName span.Start
+                    let entries = resolveDaoBinding parameterName span left
+                    entries
+                    @ [ { Aspect = aspect
+                          OperationFilter = None } ]
+                | DaoRemove(left, aspectName) ->
+                    let aspect = getAspect aspectName span.Start
+                    let entries = resolveDaoBinding parameterName span left
+                    let remaining =
+                        entries
+                        |> List.filter (fun entry -> entry.Aspect.Name <> aspect.Name)
+
+                    if remaining.Length = entries.Length then
+                        abort "E237" ("Cannot exclude absent DAOP aspect '" + aspect.Name + "'") span.Start
+
+                    remaining
+                | DaoConditional(left, condition) ->
+                    let entries = resolveDaoBinding parameterName span left
+
+                    match tryConstEval condition with
+                    | Some(CVBool true) -> entries
+                    | Some(CVBool false) -> []
+                    | Some _ ->
+                        abort
+                            "E236"
+                            "DAOP !? condition must be a compile-time bool constant"
+                            condition.Span.Start
+                    | None ->
+                        abort
+                            "E236"
+                            "DAOP !? condition must be a compile-time bool constant"
+                            condition.Span.Start
+
             let mutable compileLabeledBlock:
                 Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
                 fun _ expr ->
@@ -2223,6 +2496,46 @@ module WasmCompiler =
                     | _ -> None
 
                 match expr.Kind with
+                | Call({ Kind = Name marker }, [ inner ]) when (daoMarkerInfo marker).IsSome ->
+                    let operation, tableName = daoMarkerInfo marker |> Option.get
+                    let actual, rawCode = expression locals inner
+                    weaveDaoForward locals expr.Span.Start tableName operation actual rawCode
+                | Call({ Kind = Name name }, []) when
+                    ignoreCaseEquals name "proceed" && daoProceed.IsSome
+                    ->
+                    let context = daoProceed.Value
+
+                    match context.ResultLocal, context.FlagLocal with
+                    | Some resultLocal, Some flagLocal when context.ResultType <> Ty.Void ->
+                        if automatic && isManaged context.ResultType then
+                            let temp = allocateLocal (storageType context.ResultType)
+
+                            let releasePrevious =
+                                [ LocalGet flagLocal
+                                  IfBlock(
+                                      [ LocalGet resultLocal ]
+                                      @ managedReleaseCode context.ResultType expr.Span.Start,
+                                      []
+                                  ) ]
+
+                            let retainedResult =
+                                [ LocalGet temp ]
+                                @ managedRetainCode context.ResultType expr.Span.Start
+                                @ [ LocalSet resultLocal
+                                    i32 1
+                                    LocalSet flagLocal
+                                    LocalGet temp ]
+
+                            context.ResultType,
+                            context.Code @ [ LocalSet temp ] @ releasePrevious @ retainedResult
+                        else
+                            context.ResultType,
+                            context.Code
+                            @ [ LocalSet resultLocal
+                                i32 1
+                                LocalSet flagLocal
+                                LocalGet resultLocal ]
+                    | _ -> context.ResultType, context.Code
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
                 | RecordLiteral(name, fields) ->
@@ -5410,6 +5723,8 @@ module WasmCompiler =
                     statementWritesName name initial
                     || statementWritesName name increment
                     || body |> List.exists (statementWritesName name)
+                | ForIn(_, _, _, body) -> body |> List.exists (statementWritesName name)
+                | DaoWrapped(_, _, inner) -> statementWritesName name inner
                 | Switch(_, cases, defaultBody) ->
                     (cases
                      |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
@@ -5658,6 +5973,57 @@ module WasmCompiler =
                     @ [ ForBlock(conditionCode, bodyCode, stepCode) ]
                     @ forCleanup,
                     finalData
+                | ForIn(itemName, itemType, collection, body) ->
+                    let sp = statement.Span
+                    let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
+                    let stmt (kind: StatementKind): Statement = { Kind = kind; Span = sp }
+                    let tableName =
+                        "__ys_forin_table_"
+                        + string sp.Start.Line
+                        + "_"
+                        + string sp.Start.Column
+
+                    let indexName =
+                        "__ys_forin_index_"
+                        + string sp.Start.Line
+                        + "_"
+                        + string sp.Start.Column
+
+                    let tableRef = expr (Name tableName)
+
+                    let tableDeclaration =
+                        stmt (StatementKind.Constant(tableName, TableType itemType, collection))
+
+                    let loop =
+                        stmt (
+                            StatementKind.For(
+                                stmt (StatementKind.Variable(indexName, NamedType [ "int" ], Some(expr (Integer 0)))),
+                                expr (Binary("<", expr (Name indexName), expr (Member(tableRef, "Length")))),
+                                stmt (StatementKind.CompoundAssignment(expr (Name indexName), "+", expr (Integer 1))),
+                                stmt (
+                                    StatementKind.Constant(
+                                        itemName,
+                                        itemType,
+                                        expr (ColonCall(tableRef, "Get", [ expr (Name indexName) ]))
+                                    )
+                                )
+                                :: body
+                            )
+                        )
+
+                    let synthetic: Statement =
+                        { Kind = StatementKind.If(expr (Boolean true), [ tableDeclaration; loop ], [])
+                          Span = statement.Span }
+                    let synLocals, synOffset, synCode, synData =
+                        statementCompile (locals, offset, data) loops synthetic
+
+                    synLocals, synOffset, code @ synCode, synData
+                | DaoWrapped(tableName, operation, inner) ->
+                    let rawLocals, rawOffset, rawCode, rawData =
+                        statementCore (locals, offset, [], data) loops inner
+
+                    let _, wrapped = weaveDao locals statement.Span.Start tableName operation Ty.Void rawCode
+                    rawLocals, rawOffset, code @ wrapped, rawData
                 | While(condition, body) ->
                     let label = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- None
@@ -6661,6 +7027,150 @@ module WasmCompiler =
                 knownConsts.Value <- savedConsts
                 locals, offset, List.concat (List.rev chunks) @ cleanup, data
 
+            and weaveDao
+                (locals: Map<string, WasmLocal * Ty>)
+                (position: Position)
+                (tableName: string)
+                (operation: DaoOperation)
+                (resultType: Ty)
+                (rawCode: WasmInstruction list)
+                =
+                match daoBindings.TryGetValue tableName with
+                | false, _ -> resultType, rawCode
+                | true, binding ->
+                    let equivalent (left: DaoOperation) (right: DaoOperation) =
+                        left = right
+                        || (left = Iterate && right = ForEach)
+                        || (left = ForEach && right = Iterate)
+
+                    let operationAllowed (filter: Set<DaoOperation> option) =
+                        match filter with
+                        | None -> true
+                        | Some operations ->
+                            operations.Contains operation
+                            || (operation = Iterate && operations.Contains ForEach)
+                            || (operation = ForEach && operations.Contains Iterate)
+
+                    let entries =
+                        binding.Entries
+                        |> List.filter (fun entry ->
+                            operationAllowed entry.OperationFilter
+                            && (entry.Aspect.Advices
+                                |> List.exists (fun advice -> equivalent advice.Operation operation)))
+
+                    if entries.IsEmpty then
+                        resultType, rawCode
+                    else
+                        let compileAdviceBody (body: Statement list) =
+                            let savedConsts = knownConsts.Value
+                            let savedConstCount = constNames.Count
+                            let savedProceed = daoProceed
+                            knownConsts.Value <- globalConsts
+
+                            try
+                                let _, _, bodyCode, _ = block Map.empty 0 [] [] body
+                                bodyCode
+                            finally
+                                knownConsts.Value <- savedConsts
+
+                                if constNames.Count > savedConstCount then
+                                    constNames.RemoveRange(savedConstCount, constNames.Count - savedConstCount)
+
+                                daoProceed <- savedProceed
+
+                        let compileRegular (body: Statement list) =
+                            let savedProceed = daoProceed
+                            daoProceed <- None
+
+                            try
+                                compileAdviceBody body
+                            finally
+                                daoProceed <- savedProceed
+
+                        let compileAround (advice: DaoAdvice) (inner: WasmInstruction list) =
+                            let resultLocal, flagLocal =
+                                if resultType = Ty.Void then
+                                    None, None
+                                else
+                                    Some(allocateLocal (storageType resultType)), Some(allocateLocal ValType.I32)
+
+                            let savedProceed = daoProceed
+
+                            daoProceed <-
+                                Some
+                                    { ResultType = resultType
+                                      Code = inner
+                                      ResultLocal = resultLocal
+                                      FlagLocal = flagLocal }
+
+                            let bodyCode =
+                                try
+                                    compileAdviceBody advice.Body
+                                finally
+                                    daoProceed <- savedProceed
+
+                            let initialize =
+                                match flagLocal with
+                                | Some flag -> [ i32 0; LocalSet flag ]
+                                | None -> []
+
+                            let finish =
+                                match resultLocal, flagLocal with
+                                | Some result, Some flag ->
+                                    [ LocalGet flag
+                                      Numeric(ValType.I32, NumericOp.IsZero)
+                                      IfBlock([ Unreachable ], [])
+                                      LocalGet result ]
+                                | _ -> []
+
+                            initialize @ bodyCode @ finish
+
+                        let weaveAspect (entry: DaoResolvedEntry) (inner: WasmInstruction list) =
+                            let applicable =
+                                entry.Aspect.Advices
+                                |> List.filter (fun advice -> equivalent advice.Operation operation)
+
+                            let ofKind kind =
+                                applicable
+                                |> List.filter (fun advice -> advice.AdviceKind = kind)
+
+                            let before =
+                                ofKind Before
+                                |> List.collect (fun advice -> compileRegular advice.Body)
+
+                            let arounds = ofKind Around
+
+                            let afterReturning =
+                                ofKind AfterReturning
+                                |> List.collect (fun advice -> compileRegular advice.Body)
+
+                            let after =
+                                ofKind After
+                                |> List.collect (fun advice -> compileRegular advice.Body)
+
+                            let withAround =
+                                List.foldBack (fun advice current -> compileAround advice current) arounds inner
+
+                            let layer = before @ withAround
+                            let post = afterReturning @ after
+
+                            if post.IsEmpty then
+                                layer
+                            elif resultType = Ty.Void then
+                                layer @ post
+                            else
+                                let savedResult = allocateLocal (storageType resultType)
+                                layer @ [ LocalSet savedResult ] @ post @ [ LocalGet savedResult ]
+
+                        let mutable current = rawCode
+
+                        for entry in List.rev entries do
+                            current <- weaveAspect entry current
+
+                        resultType, current
+
+            weaveDaoForward <- weaveDao
+
             compileLabeledBlock <-
                 fun locals expr ->
                     match expr.Kind with
@@ -6722,6 +7232,37 @@ module WasmCompiler =
                         abort "E220" ("Variable '" + n + "' shadows an outer declaration") s.Span.Start
                     | _ -> ()
 
+                let daoBoundParameters = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+                for parameter in main.Parameters do
+                    match parameter.Dao with
+                    | Some binding ->
+                        let _, parameterType = parameters.[parameter.Name]
+
+                        match parameterType with
+                        | Ty.Table _ -> ()
+                        | _ ->
+                            abort
+                                "E233"
+                                "A DAOP contract can only be bound to a table<T> parameter"
+                                parameter.Span.Start
+
+                        let entries = resolveDaoBinding parameter.Name parameter.Span binding
+
+                        if not entries.IsEmpty then
+                            daoBindings.[parameter.Name] <- { Entries = entries }
+                            daoBoundParameters.Add parameter.Name |> ignore
+                    | None -> ()
+
+                let rewrittenBody =
+                    if daoBoundParameters.Count = 0 then
+                        main.Body
+                    else
+                        DaoWeaver.rewriteBody
+                            (daoBoundParameters |> Set.ofSeq)
+                            (Map.containsKey "filter" signatures)
+                            main.Body
+
                 let prologue = ResizeArray<WasmInstruction>()
 
                 for parameter in main.Parameters do
@@ -6782,10 +7323,10 @@ module WasmCompiler =
                         | If(_, yes, no) -> returns yes && returns no
                         | _ -> false)
 
-                if returnType <> Ty.Void && not (returns main.Body) then
+                if returnType <> Ty.Void && not (returns rewrittenBody) then
                     abort "E114" "Not all function paths return a value" main.Span.Start
 
-                let _, offset, code, data = block parameters startOffset [] [] main.Body
+                let _, offset, code, data = block parameters startOffset [] [] rewrittenBody
 
                 if recoveredDiagnostics.Count > 0 then
                     abortAll (List.ofSeq recoveredDiagnostics)
@@ -6800,6 +7341,8 @@ module WasmCompiler =
                         | While(_, body) -> assignedList body
                         | For(init, _, incr, body) ->
                             assignedList [ init ] @ assignedList [ incr ] @ assignedList body
+                        | ForIn(_, _, _, body) -> assignedList body
+                        | DaoWrapped(_, _, inner) -> assignedList [ inner ]
                         | Switch(_, cases, defaultBody) ->
                             (cases |> List.collect (fun c -> assignedList c.Arm))
                             @ (defaultBody |> Option.map assignedList |> Option.defaultValue [])
@@ -6823,6 +7366,8 @@ module WasmCompiler =
                             unmodifiedVars [ init ] assigned
                             @ unmodifiedVars [ incr ] assigned
                             @ unmodifiedVars body assigned
+                        | ForIn(_, _, _, body) -> unmodifiedVars body assigned
+                        | DaoWrapped(_, _, inner) -> unmodifiedVars [ inner ] assigned
                         | Switch(_, cases, defaultBody) ->
                             (cases |> List.collect (fun c -> unmodifiedVars c.Arm assigned))
                             @ (defaultBody
@@ -6831,7 +7376,7 @@ module WasmCompiler =
                         | Labeled(_, inner) -> unmodifiedVars [ inner ] assigned
                         | _ -> [])
 
-                let violations = unmodifiedVars main.Body (Set.ofList (assignedList main.Body))
+                let violations = unmodifiedVars rewrittenBody (Set.ofList (assignedList rewrittenBody))
 
                 if not violations.IsEmpty then
                     abortAll violations
@@ -6986,6 +7531,11 @@ module WasmCompiler =
                 || expression condition
                 || checkStatement increment
                 || List.exists checkStatement body
+            | StatementKind.ForIn(_, itemType, collection, body) ->
+                typeRef itemType
+                || expression collection
+                || List.exists checkStatement body
+            | StatementKind.DaoWrapped(_, _, inner) -> checkStatement inner
             | StatementKind.Switch(discriminant, cases, defaultBody) ->
                 expression discriminant
                 || (cases
@@ -7001,6 +7551,9 @@ module WasmCompiler =
                 || List.exists checkStatement f.Body
             | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
             | Enum _ -> false
+            | Aspect aspect ->
+                aspect.Advices
+                |> List.exists (fun advice -> List.exists checkStatement advice.Body)
             | Statement s -> checkStatement s
             | UsingPackage(reference, _, _)
             | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"

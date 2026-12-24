@@ -12,6 +12,27 @@ type TypeRef =
     | ResultType of okType: TypeRef * errorType: TypeRef
     | SliceType of elementType: TypeRef
 
+type DaoOperation =
+    | Read
+    | Write
+    | Append
+    | Remove
+    | Resize
+    | Iterate
+    | ForEach
+    | Filter
+    | Find
+    | Slice
+    | Copy
+    | UnknownOperation of string
+
+type DaoAdviceKind =
+    | Before
+    | After
+    | AfterReturning
+    | AfterThrowing
+    | Around
+
 type Expr = { Kind: ExprKind; Span: SourceSpan }
 
 and ExprKind =
@@ -77,12 +98,38 @@ and StatementKind =
     | ContinueLabel of label: string
     /// `#label: for/while ...`; labels a loop without adding another AST node.
     | Labeled of label: string * statement: Statement
+    /// `for (const item: T in collection) { ... }`; retained as an AST node so
+    /// DAOP can weave the Iterate operation around the whole loop.
+    | ForIn of itemName: string * itemType: TypeRef * collection: Expr * body: Statement list
+    /// Internal DAOP node inserted by the compiler immediately before lowering.
+    | DaoWrapped of tableName: string * operation: DaoOperation * statement: Statement
     /// `switch (x) { 1 => { ... }, else => { ... } }`; arms are statement blocks.
     | Switch of discriminant: Expr * cases: SwitchCase<Statement list> list * defaultBody: Statement list option
 
 type FunctionParameter =
     { Name: string
       Type: TypeRef
+      Dao: DaoBinding option
+      Span: SourceSpan }
+
+and DaoBinding =
+    | DaoAspectName of name: string
+    | DaoAspectList of names: string list
+    | DaoGroup of aspectName: string * operations: (string * DaoOperation * SourceSpan) list * selection: bool
+    | DaoAdd of left: DaoBinding * aspectName: string
+    | DaoRemove of left: DaoBinding * aspectName: string
+    | DaoConditional of left: DaoBinding * condition: Expr
+    | DaoUnionTarget of left: DaoBinding * target: string * span: SourceSpan
+
+and DaoAdvice =
+    { AdviceKind: DaoAdviceKind
+      Operation: DaoOperation
+      Body: Statement list
+      Span: SourceSpan }
+
+and DaoAspect =
+    { Name: string
+      Advices: DaoAdvice list
       Span: SourceSpan }
 
 type FunctionDeclaration =
@@ -111,6 +158,7 @@ type TopLevel =
     | Statement of Statement
     | Record of RecordDeclaration
     | Enum of EnumDeclaration
+    | Aspect of DaoAspect
 
 and RecordDeclaration =
     { Name: string

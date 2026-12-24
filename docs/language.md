@@ -931,6 +931,171 @@ duplicate cases (`E215`) and exhaustiveness (`E214`), and does not change the
 existing explicit `Mode.Case` syntax. `|> Case` in ordinary expressions is
 rejected; it is not a pipeline stage.
 
+## DAOP: data-aspect-oriented programming
+
+DAOP is a table-only, compile-time mechanism. An aspect is a named collection of
+advice rules, and a contract is the same declaration used in a parameter binding.
+Aspect advice is not attached to functions globally: it is woven only into
+operations on the exact `table<T>` parameter that carries a `!:` binding. Other
+tables, aliases, and functions are unaffected.
+
+### Declaration grammar
+
+```text
+aspectDecl  := "aspect" Ident "{" advice* "}"
+advice      := ("before" | "after" | "afterReturning" | "afterThrowing" | "around")
+               "table" "." Operation "{" statement* "}"
+Operation   := "Read" | "Write" | "Append" | "Resize" | "Iterate" | "ForEach"
+             | "Filter" | "Slice" | "Remove" | "Find" | "Copy"
+
+parameter   := Ident ":" typeRef ["!:" daoExpr]
+daoExpr     := daoAtom daoPostfix*
+daoAtom     := Ident
+             | "[" Ident ("," Ident)* "]"
+             | Ident ("!!" | "!~") "{" (Ident "." Operation ";")+ "}"
+daoPostfix  := "!?" condition
+             | "!+" Ident
+             | "!-" Ident
+             | "!^" Ident
+condition   := "true" | "false" | Ident | "(" expression ")"
+```
+
+`daoPostfix` parts are left-associative and apply to the accumulated expression
+on their left. `!?` must be a compile-time `bool` constant (a literal or a
+top-level `const`); runtime conditions are rejected with `E236`. The selector
+target in `!!`/`!~`, and the target of `!^`, must be the name of the parameter
+carrying the binding. Selector entries and `!^` targets name that same parameter;
+there is no top-level global binding form.
+
+Examples:
+
+```yenscript
+aspect Profiler {
+    before table.Iterate { startTimer(); }
+    after table.Iterate { stopTimer(); }
+}
+
+aspect Logger {
+    before table.Write { logWrite(); }
+    afterReturning table.Write { logReturn(); }
+    around table.Append { proceed(); }
+}
+
+fn update(
+    enemies: table<Enemy> !: Profiler !+ Logger
+) {
+    // ordinary table code; no DAOP calls here
+}
+
+fn onlyWrites(
+    enemies: table<Enemy> !: Profiler !! {
+        enemies.Write;
+        enemies.Append;
+    }
+) { }
+
+fn selected(
+    enemies: table<Enemy> !: Profiler !~ { enemies.Read; enemies.Write; }
+) { }
+
+fn unioned(
+    enemies: table<Enemy> !: [Profiler, Logger] !^ enemies
+) { }
+
+fn conditionally(
+    enemies: table<Enemy> !: Profiler !? DebugMode !+ Logger
+) { }
+
+fn withoutLogger(
+    enemies: table<Enemy> !: DefaultContract !- Logger
+) { }
+```
+
+Operator meanings:
+
+* `!:` binds a contract expression to that one `table<T>` parameter.
+* `!!` is the group form: it applies an aspect only to the explicitly listed
+  operations of the bound table.
+* `!~` is the selection form: it selects the listed operations of that aspect.
+  Both forms produce the same explicit operation filter; entries not listed do
+  not run. This keeps the two requested spellings deterministic and free of a
+  hidden global selector.
+* `!^` combines an aspect list into a set for the named target table. Order is
+  preserved left-to-right; the target must match the parameter.
+* `!?` keeps or drops the accumulated binding at compile time. A false condition
+  removes no later `!+` additions.
+* `!+` appends an aspect to the set; it never replaces earlier entries and may
+  intentionally contain the same aspect more than once.
+* `!-` removes every occurrence of the named aspect from the current set.
+  Removing an aspect that is not present is `E237`.
+
+Aspect and contract names live in one top-level aspect namespace. Unknown names
+are `E231`; duplicate names in a group selector are `E235`; a selector target
+that is not the bound parameter is `E234`.
+
+### Woven table operations
+
+Only real Yenscript table operations are mapped:
+
+| DAOP operation | Existing operation |
+| --- | --- |
+| `Read` | `table:Get(i)`, `table:GetView(i)`, and the optimized record-field read over them |
+| `Write` | `table:Set(i, value)` and direct/compound assignment to a table record field |
+| `Append` | `table:Append(value)` |
+| `Resize` | `table:Resize(length)` |
+| `Iterate`, `ForEach` | `for (const item: T in table)` |
+| `Filter` | `table[|> condition]` and the compiler-provided `filter(table, lambda)` transform |
+| `Slice` | `table[start..end]` |
+
+`Read` applies to explicit reads, not to the implicit per-element fetch inside a
+`for-in`; that whole loop is the `Iterate` join point. `ForEach` is an alias for
+that loop operation. `map`, sets, records as standalone targets, ordinary
+variables, and arbitrary functions are never DAOP targets. `Remove`, `Find`, and
+`Copy` do not exist in the Yenscript table API today, so declaring advice for
+them is diagnosed as `E232` rather than inventing fake operations.
+
+### Advice semantics and order
+
+Bindings are ordered left-to-right and become nested layers: the first aspect is
+outermost. For an operation, each aspect runs its `before` advice in declaration
+order, then its `around` chain, then `afterReturning`, then `after`. Multiple
+advice rules of the same kind keep their source order. `before` and
+`afterReturning`/`after` of the first aspect wrap those of later aspects:
+`before` runs outer-to-inner, while `afterReturning`/`after` run inner-to-outer.
+The order is fixed at compile time and has no platform/runtime lookup.
+
+`after` runs after a successful operation. `afterReturning` runs at the same
+success boundary before `after`; the language does not expose the returned value
+to advice because advice bodies take no parameters. Advice bodies cannot read
+the enclosing function's local variables; they may call top-level functions and
+read top-level constants. `return` inside advice is `E234`.
+
+`around` receives a special compile-time `proceed()` expression. Calling it runs
+the wrapped operation (including inner aspects). A void operation may skip
+`proceed()` to suppress the operation; calling it several times runs the inner
+chain several times. For a value-returning operation, the around result is the
+value from the last `proceed()` and at least one `proceed()` must execute; an
+executed path that never proceeds traps deterministically. Around itself adds
+only ordinary Wasm locals and branches, never a function object or closure.
+
+`afterThrowing` is parsed and diagnosed explicitly as `E238`: Yenscript table
+operations fail with Wasm traps, which are not recoverable language
+exceptions, so running advice after a trap would require a hidden runtime or a
+different error model. No misleading fallback is generated.
+
+### Compilation, memory, and overhead
+
+The compiler resolves the contract, inlines the selected advice bodies at the
+join point, and emits ordinary Wasm statements. There is no runtime aspect
+registry, proxy, dynamic contract lookup, or virtual dispatch. An unused aspect
+emits no code; a compile-time false `!?` binding emits no code. Automatic
+ownership scopes are preserved around advice blocks, and the existing table,
+slice, and AOM lifetime rules are not changed. For a managed around result,
+`proceed()` keeps a separate retained reference while the advice body uses its
+own value, so storing or dropping that value cannot invalidate the returned
+record/string. A non-trivial advice body (for
+example logging or calling `tick()`) has its own ordinary cost.
+
 ## Strict diagnostics
 
 The compiler performs AST-level scope and lifetime checks before emitting Wasm:

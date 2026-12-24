@@ -189,6 +189,13 @@ module StrictAnalysis =
                 walkBlock body
                 popScope ()
                 popScope ()
+            | ForIn(itemName, _, collection, body) ->
+                walkExpr collection
+                pushScope ()
+                declare itemName statement.Span false None |> ignore
+                walkBlock body
+                popScope ()
+            | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 walkExpr discriminant
 
@@ -388,6 +395,12 @@ module StrictAnalysis =
                 addExpr condition
                 addStatement increment
                 body |> List.iter addStatement
+            | ForIn(itemName, itemType, collection, body) ->
+                addTypeRef itemType
+                addExpr collection
+                identifiers.Add(itemName) |> ignore
+                body |> List.iter addStatement
+            | DaoWrapped(_, _, inner) -> addStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 addExpr discriminant
 
@@ -420,6 +433,9 @@ module StrictAnalysis =
                 addTypeRef typeRef
                 addExpr initial
             | Statement statement -> addStatement statement
+            | Aspect aspect ->
+                identifiers.Add(aspect.Name) |> ignore
+                aspect.Advices |> List.iter (fun advice -> advice.Body |> List.iter addStatement)
             | OwnershipDirective _
             | UncheckedArithmeticDirective _
             | UsingPackage _

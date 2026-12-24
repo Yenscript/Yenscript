@@ -19,6 +19,7 @@
     <Compile Include="Diagnostic.fs" />
     <Compile Include="Lexer.fs" />
     <Compile Include="Ast.fs" />
+    <Compile Include="DaoWeaver.fs" />
     <Compile Include="StrictAnalysis.fs" />
     <Compile Include="ScalarReplacement.fs" />
     <Compile Include="Types.fs" />

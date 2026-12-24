@@ -1,0 +1,92 @@
+@AutomaticOwnershipManagment;
+@UncheckedArithmetic;
+using package system;
+from system import *;
+record Enemy { hp: int; x: int; }
+const Enabled: bool = true;
+const Disabled: bool = false;
+
+aspect A {
+    before table.Read { console:print("A.before"); }
+    around table.Read { console:print("A.around-start"); proceed(); console:print("A.around-end"); }
+    afterReturning table.Read { console:print("A.ret"); }
+    after table.Read { console:print("A.after"); }
+    before table.Write { console:print("A.write"); }
+    before table.Append { console:print("A.append"); }
+    before table.Resize { console:print("A.resize"); }
+    before table.Iterate { console:print("A.iterate"); }
+    before table.Filter { console:print("A.filter"); }
+    before table.Slice { console:print("A.slice"); }
+}
+
+aspect B {
+    before table.Read { console:print("B.before"); }
+    afterReturning table.Read { console:print("B.ret"); }
+    after table.Read { console:print("B.after"); }
+    before table.Write { console:print("B.write"); }
+}
+
+aspect C {
+    before table.Read { console:print("C.before"); }
+    before table.Write { console:print("C.write"); }
+}
+
+aspect AroundRecord {
+    around table.Read {
+        const copy: Enemy = proceed();
+        console:print(convert:intToString(copy.hp));
+    }
+}
+
+fn pipelineRead(e: table<Enemy> !: A !+ B): int {
+    const hp: int = e:Get(0).hp;
+    e:Get(0).x = 5;
+    e:Append(Enemy { hp: 2, x: 0 });
+    e:Resize(3);
+    for (const item: Enemy in e) { console:print(convert:intToString(item.hp)); }
+    const ids: table<int> = e[|> hp > 0];
+    const part: slice<Enemy> = e[0..2];
+    return hp + ids.Length + part.Length;
+}
+
+fn grouped(e: table<Enemy> !: A !! { e.Write; e.Append; }) {
+    e:Set(0, Enemy { hp: 7, x: 8 });
+    e:Append(Enemy { hp: 9, x: 10 });
+    e:Resize(2);
+}
+
+fn selected(e: table<Enemy> !: A !~ { e.Write; }) {
+    e:Set(0, Enemy { hp: 11, x: 12 });
+    e:Append(Enemy { hp: 13, x: 14 });
+}
+
+fn combined(e: table<Enemy> !: [A, B, C] !^ e !- B !+ C) {
+    const hp: int = e:Get(0).hp;
+}
+
+fn conditional(e: table<Enemy> !: A !? Disabled !+ B !? Enabled) {
+    const hp: int = e:Get(0).hp;
+}
+
+fn onlyBound(a: table<Enemy>, b: table<Enemy> !: B) {
+    const x: int = a:Get(0).hp;
+    const y: int = b:Get(0).hp;
+    console:print(convert:intToString(x + y));
+}
+
+fn managedRead(e: table<Enemy> !: AroundRecord): int {
+    const copy: Enemy = e:Get(0);
+    return copy.hp;
+}
+
+fn main() {
+    const values: table<Enemy> = { Enemy { hp: 1, x: 2 }, Enemy { hp: 3, x: 4 } };
+    console:print(convert:intToString(pipelineRead(values)));
+    grouped(values);
+    selected(values);
+    combined(values);
+    conditional(values);
+    console:print(convert:intToString(values.Length));
+    onlyBound(values, values);
+    console:print(convert:intToString(managedRead(values)));
+}
