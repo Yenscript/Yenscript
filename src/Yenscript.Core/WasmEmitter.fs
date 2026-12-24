@@ -335,6 +335,7 @@ module WasmEmitter =
                     + "\n    "
                     + store
                 | TableGrow elementSize -> "    i32.const " + string elementSize + "\n    call $table_grow"
+                | TableReserve elementSize -> "    i32.const " + string elementSize + "\n    call $table_reserve"
                 | TableResize elementSize -> "    i32.const " + string elementSize + "\n    call $table_resize"
                 | TableFreePayload elementSize ->
                     "    i32.const " + string elementSize + "\n    call $table_free_payload"

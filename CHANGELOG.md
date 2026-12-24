@@ -37,8 +37,10 @@ compiler; see [roadmap.md](roadmap.md).
   Wasm locals, slice parameters cache descriptor fields at function entry,
   descriptor slices store a resolved data pointer, bounds and
   generation checks are merged into one unsigned branch, table length changes bump
-  the generation, and map/filter/selection/table-transform result buffers are
-  pre-sized instead of growing on every element.
+  the generation, local slices over provably non-resizing tables omit the
+  generation check, and map/filter/selection/table-transform result buffers use
+  `table_reserve` plus direct indexed stores instead of growing or zero-filling
+  on every element.
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the

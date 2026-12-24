@@ -47,7 +47,8 @@ module WasmCompiler =
           DataLocal: WasmLocal
           LengthLocal: WasmLocal
           GenerationLocal: WasmLocal
-          ElementType: Ty }
+          ElementType: Ty
+          CheckGeneration: bool }
 
     type private LoopTarget =
         { Label: string option
@@ -1138,6 +1139,7 @@ module WasmCompiler =
             let automatic = ownershipMode = AutomaticOwnership
             let scalarCandidateNames = ScalarReplacement.candidateNames main
             let sliceCandidateNames = ScalarReplacement.sliceCandidateNames main
+            let stableTableNames = ScalarReplacement.stableTableNames main
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
 
@@ -2992,11 +2994,18 @@ module WasmCompiler =
                                        managedRetainCode element expr.Span.Start
                                    else
                                        [])
-                                @ [ LocalSet valueLocal
-                                    TableSetInlineNonNull(resultTable, resultLength, valueLocal, storageType element)
-                                    LocalGet resultLength
-                                    i32 1
-                                    Numeric(ValType.I32, NumericOp.Add)
+                                @ [ LocalSet valueLocal;
+                                    LocalGet resultTable;
+                                    LoadNonNull(ValType.I32, 8);
+                                    LocalGet resultLength;
+                                    i32 4;
+                                    Numeric(ValType.I32, NumericOp.Multiply);
+                                    Numeric(ValType.I32, NumericOp.Add);
+                                    LocalGet valueLocal;
+                                    Store(storageType element, 0);
+                                    LocalGet resultLength;
+                                    i32 1;
+                                    Numeric(ValType.I32, NumericOp.Add);
                                     LocalSet resultLength ]
 
                         let appendSelectedFull = appendSelected
@@ -3021,7 +3030,7 @@ module WasmCompiler =
                             LocalSet resultTable
                             LocalGet resultTable
                             LocalGet sourceLength
-                            TableResize resultElementSize
+                            TableReserve resultElementSize
                             i32 0
                             LocalSet resultLength
                             i32 0
@@ -3068,8 +3077,15 @@ module WasmCompiler =
                         let loopBody =
                             readItem
                             @ ownedBodyCode
-                            @ [ LocalSet valueLocal
-                                TableSetInlineNonNull(resultTable, indexLocal, valueLocal, storageType resultType) ]
+                            @ [ LocalSet valueLocal;
+                                LocalGet resultTable;
+                                LoadNonNull(ValType.I32, 8);
+                                LocalGet indexLocal;
+                                i32 4;
+                                Numeric(ValType.I32, NumericOp.Multiply);
+                                Numeric(ValType.I32, NumericOp.Add);
+                                LocalGet valueLocal;
+                                Store(storageType resultType, 0) ]
                             @ bodyCleanup
 
                         Ty.Table resultType,
@@ -3085,7 +3101,7 @@ module WasmCompiler =
                             LocalSet resultTable
                             LocalGet resultTable
                             LocalGet sourceLength
-                            TableResize 4
+                            TableReserve 4
                             i32 0
                             LocalSet indexLocal
                             WhileBlock(
@@ -3098,6 +3114,9 @@ module WasmCompiler =
                                     Numeric(ValType.I32, NumericOp.Add)
                                     LocalSet indexLocal ]
                             )
+                            LocalGet resultTable
+                            LocalGet sourceLength
+                            Store(ValType.I32, 0)
                             LocalGet resultTable ]
                         @ collectionCleanup
                 | Call({ Kind = Name name }, args) ->
@@ -3352,10 +3371,17 @@ module WasmCompiler =
                               LocalSet itemLocal ]
 
                     let appendIndex =
-                        [ TableSetInlineNonNull(resultTable, resultLength, indexLocal, ValType.I32)
-                          LocalGet resultLength
-                          i32 1
-                          Numeric(ValType.I32, NumericOp.Add)
+                        [ LocalGet resultTable;
+                          LoadNonNull(ValType.I32, 8);
+                          LocalGet resultLength;
+                          i32 4;
+                          Numeric(ValType.I32, NumericOp.Multiply);
+                          Numeric(ValType.I32, NumericOp.Add);
+                          LocalGet indexLocal;
+                          Store(ValType.I32, 0);
+                          LocalGet resultLength;
+                          i32 1;
+                          Numeric(ValType.I32, NumericOp.Add);
                           LocalSet resultLength ]
 
                     Ty.Table Ty.Int,
@@ -3371,7 +3397,7 @@ module WasmCompiler =
                         LocalSet resultTable
                         LocalGet resultTable
                         LocalGet sourceLength
-                        TableResize 4
+                        TableReserve 4
                         i32 0
                         LocalSet resultLength
                         i32 0
@@ -3497,22 +3523,28 @@ module WasmCompiler =
                         if actualIndex <> Ty.Int then
                             abort "E105" "Use slice:Get(int)" expr.Span.Start
 
+                        let validation =
+                            [ LocalGet indexLocal;
+                              LocalGet info.LengthLocal;
+                              Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
+                            @ (if info.CheckGeneration then
+                                   [ LocalGet info.SourceLocal;
+                                     LoadNonNull(ValType.I32, 12);
+                                     LocalGet info.GenerationLocal;
+                                     Numeric(ValType.I32, NumericOp.NotEqual);
+                                     Numeric(ValType.I32, NumericOp.BitwiseOr) ]
+                               else
+                                   [])
+                            @ [ IfBlock([ Unreachable ], []) ]
+
                         indexCode
-                        @ [ LocalSet indexLocal
-                            LocalGet indexLocal
-                            LocalGet info.LengthLocal
-                            Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual)
-                            LocalGet info.SourceLocal
-                            LoadNonNull(ValType.I32, 12)
-                            LocalGet info.GenerationLocal
-                            Numeric(ValType.I32, NumericOp.NotEqual)
-                            Numeric(ValType.I32, NumericOp.BitwiseOr)
-                            IfBlock([ Unreachable ], [])
-                            LocalGet info.DataLocal
-                            LocalGet indexLocal
-                            i32 elementSize
-                            Numeric(ValType.I32, NumericOp.Multiply)
-                            Numeric(ValType.I32, NumericOp.Add)
+                        @ [ LocalSet indexLocal ]
+                        @ validation
+                        @ [ LocalGet info.DataLocal;
+                            LocalGet indexLocal;
+                            i32 elementSize;
+                            Numeric(ValType.I32, NumericOp.Multiply);
+                            Numeric(ValType.I32, NumericOp.Add);
                             LocalSet addressLocal ]
 
                     match info.ElementType, args with
@@ -5962,12 +5994,19 @@ module WasmCompiler =
                                     | Ty.Record rname -> 4 * (recordFields rname initial.Span.Start).Length
                                     | _ -> 4
 
+                                let stableSource =
+                                    match receiver.Kind with
+                                    | Table _ -> true
+                                    | Name sourceName -> stableTableNames.Contains sourceName
+                                    | _ -> false
+
                                 scalarizedSlices.[sourceLocal.Index] <-
                                     { SourceLocal = sourceLocal
                                       DataLocal = dataLocal
                                       LengthLocal = lengthLocal
                                       GenerationLocal = generationLocal
-                                      ElementType = element }
+                                      ElementType = element
+                                      CheckGeneration = not stableSource }
 
                                 let valueCode =
                                     sourceCode
@@ -6701,7 +6740,8 @@ module WasmCompiler =
                                   DataLocal = dataLocal
                                   LengthLocal = lengthLocal
                                   GenerationLocal = generationLocal
-                                  ElementType = element }
+                                  ElementType = element
+                                  CheckGeneration = true }
 
                             prologue.AddRange(
                                 [ LocalGet parameterLocal

@@ -161,3 +161,135 @@ module ScalarReplacement =
     /// Names whose only uses are option/result tag and payload methods.
     let candidateNames (functionDecl: FunctionDeclaration) =
         candidateNamesFor false functionDecl
+
+    /// Local tables whose source descriptor cannot change while a slice over
+    /// them lives in the same function: only read-style accesses or element
+    /// writes are allowed; the table is never passed, aliased, resized, or
+    /// appended to.
+    let stableTableNames (functionDecl: FunctionDeclaration) =
+        let declared = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        let unsafeRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        let allowedRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+
+        let safeMethod (name: string) =
+            ignoreCaseEquals name "Get"
+            || ignoreCaseEquals name "GetView"
+            || ignoreCaseEquals name "Set"
+            || ignoreCaseEquals name "__Slice"
+            || ignoreCaseEquals name "__FilterBy"
+
+        let rec walkBlock (statements: Statement list) =
+            for statement in statements do
+                walkStatement statement
+
+        and walkStatement (statement: Statement) =
+            match statement.Kind with
+            | Variable(name, _, initial) ->
+                increment declared name
+                initial |> Option.iter walkExpr
+            | StatementKind.Constant(name, _, initial) ->
+                increment declared name
+                walkExpr initial
+            | Assignment(target, value) ->
+                walkExpr target
+                walkExpr value
+            | CompoundAssignment(target, _, value) ->
+                walkExpr target
+                walkExpr value
+            | ExpressionStatement expr -> walkExpr expr
+            | Return value -> value |> Option.iter walkExpr
+            | If(condition, yes, no) ->
+                walkExpr condition
+                walkBlock yes
+                walkBlock no
+            | While(condition, body) ->
+                walkExpr condition
+                walkBlock body
+            | For(initial, condition, increment, body) ->
+                walkStatement initial
+                walkExpr condition
+                walkStatement increment
+                walkBlock body
+            | Switch(discriminant, cases, defaultBody) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    walkBlock case.Arm
+
+                defaultBody |> Option.iter walkBlock
+            | Break
+            | Continue -> ()
+            | BreakLabel(_, value) -> value |> Option.iter walkExpr
+            | ContinueLabel _ -> ()
+            | Labeled(_, inner) -> walkStatement inner
+
+        and walkExpr (expr: Expr) =
+            match expr.Kind with
+            | Integer _
+            | Float _
+            | Text _
+            | Boolean _
+            | Null -> ()
+            | Name name -> increment unsafeRefs name
+            | Member({ Kind = Name name }, fieldName) when ignoreCaseEquals fieldName "Length" ->
+                increment allowedRefs name
+            | Member(receiver, _) -> walkExpr receiver
+            | Call(callee, arguments) ->
+                walkExpr callee
+                arguments |> List.iter walkExpr
+            | ColonCall(receiver, methodName, arguments) ->
+                match receiver.Kind with
+                | Name name when safeMethod methodName ->
+                    increment allowedRefs name
+                    arguments |> List.iter walkExpr
+                | _ ->
+                    walkExpr receiver
+                    arguments |> List.iter walkExpr
+            | Table elements -> elements |> List.iter walkExpr
+            | Binary(_, left, right) ->
+                walkExpr left
+                walkExpr right
+            | Unary(_, operand) -> walkExpr operand
+            | Interpolated parts ->
+                for part in parts do
+                    match part with
+                    | LiteralPart _ -> ()
+                    | HolePart hole -> walkExpr hole
+            | IfExpression(condition, thenValue, elseValue) ->
+                walkExpr condition
+                walkExpr thenValue
+                walkExpr elseValue
+            | SwitchExpression(discriminant, cases, defaultArm) ->
+                walkExpr discriminant
+
+                for case in cases do
+                    case.Values |> List.iter walkExpr
+                    walkExpr case.Arm
+
+                defaultArm |> Option.iter walkExpr
+            | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
+            | Lambda(parameters, body) ->
+                for (name, _) in parameters do
+                    increment declared name
+                walkExpr body
+            | Intrinsic _ -> ()
+            | PipeVariant _ -> ()
+            | LabeledBlock(_, body) -> walkBlock body
+
+        for parameter in functionDecl.Parameters do
+            increment declared parameter.Name
+
+        walkBlock functionDecl.Body
+
+        let stable = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+
+        for KeyValue(name, declarationCount) in declared do
+            if declarationCount = 1 then
+                let unsafeCount = match unsafeRefs.TryGetValue name with | true, value -> value | _ -> 0
+                let allowedCount = match allowedRefs.TryGetValue name with | true, value -> value | _ -> 0
+
+                if allowedCount > 0 && unsafeCount = 0 then
+                    stable.Add name |> ignore
+
+        stable

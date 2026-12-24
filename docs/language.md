@@ -906,6 +906,10 @@ created. The source table is still retained/released under automatic ownership.
 Slice-typed function parameters whose uses are limited to the same methods read
 their descriptor fields once into locals at function entry; the descriptor itself
 remains in the ABI for callers.
+When the compiler can prove that a local table is never passed, aliased, appended
+to, or resized in the function, a local slice over it omits the generation compare
+and keeps only the bounds check; source length changes still bump generation for
+all other slices.
 
 `slice:Get(i)` copies an element value (records use the existing record-copy rules);
 `slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` is supported

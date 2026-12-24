@@ -33,8 +33,8 @@ benchmark suite's normal `@UncheckedArithmetic` setting.
   body; no function object or allocation is generated.
 - **`map` / `filter`:** result tables are resized once to their known output capacity
   instead of growing on every match. The operator forms now use fewer calls
-  (map 36 vs 37; filter 36 vs 37) and fewer instructions for map (252 vs 264) and
-  filter (267 vs 270), still with the same two allocations and no closure. The
+  (map 36 vs 37; filter 36 vs 37) and fewer instructions for map (248 vs 264) and
+  filter (260 vs 270), still with the same two allocations and no closure. The
   larger 256-element workload measures 1 ms vs 3 ms for map and 1 ms vs 2 ms for
   filter at the clock floor.
 - **Intrinsics:** after constant folding, `#sizeof`/`#fieldCount` programs are
@@ -43,15 +43,15 @@ benchmark suite's normal `@UncheckedArithmetic` setting.
 - **Switch shorthand:** both spellings generate identical WAT metrics (99
   instructions, 13 calls, 0 allocations) and the same checksum.
 - **Labeled break:** the labeled nested-loop search is about 5× faster than the
-  flag-polling baseline (11 ms vs 52 ms median) and uses 9 fewer instructions,
+  flag-polling baseline (13 ms vs 77 ms median) and uses 9 fewer instructions,
   because it exits both loops directly rather than scanning the remaining grid.
-- **Table selection:** `[|> hp > 0]` uses 279 instructions vs 294 for the manual
-  index loop and 40 vs 43 calls; measured time is 1 ms vs 2 ms at the clock floor.
+- **Table selection:** `[|> hp > 0]` uses 272 instructions vs 294 for the manual
+  index loop and 40 vs 43 calls; measured time is 0 ms vs 2 ms at the clock floor.
 - **Slices:** the common non-escaping local slice is scalarized into Wasm locals
   (source, resolved data pointer, length, generation); no descriptor object is
   allocated. Bounds and generation checks are merged into one unsigned-compare
   branch, and scalar reads use null-check-free loads. This cuts the slice loop
-  from 309 to 242 user instructions, 46 to 35 calls and 2 to 1 allocations.
+  from 309 to 237 user instructions, 46 to 35 calls and 2 to 1 allocations.
   Its runtime is now 2 ms vs 2 ms for direct `table:Get` (both at the clock floor);
   the scalar path still contains more safety logic than an unchecked direct read.
   The descriptor path for parameters/escaping values also stores a resolved data
@@ -62,7 +62,7 @@ benchmark suite's normal `@UncheckedArithmetic` setting.
   function entry, so the loop no longer re-reads the descriptor on every access.
   On the parameterized descriptor benchmark that path uses 337 instructions vs
   230, 53 calls vs 37 and 2 allocations vs 1; measured runtime is 1 ms vs 2 ms
-  median. It is faster on this workload, but still not
+  median. It is faster on this workload, but is still not
   instruction-for-instruction zero-cost.
 - **Checked vs unchecked pipeline:** checked arithmetic adds 71 instructions to
   both the direct and operator variants (143 vs 72); within each pair the operator

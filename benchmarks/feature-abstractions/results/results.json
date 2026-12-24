@@ -1,7 +1,7 @@
 [
   {
     "name": "pipeline_direct",
-    "wat_bytes": 100230,
+    "wat_bytes": 100409,
     "wasm_instructions": 72,
     "calls": 15,
     "allocations": 0,
@@ -9,29 +9,29 @@
     "median_ms": 7,
     "runs_ms": [
       7,
-      7,
-      9
+      6,
+      7
     ],
     "checksum": "6"
   },
   {
     "name": "pipeline_operator",
-    "wat_bytes": 100230,
+    "wat_bytes": 100409,
     "wasm_instructions": 72,
     "calls": 15,
     "allocations": 0,
     "memory_pages": 1,
     "median_ms": 7,
     "runs_ms": [
-      6,
       7,
-      8
+      7,
+      7
     ],
     "checksum": "6"
   },
   {
     "name": "pipeline_direct_checked",
-    "wat_bytes": 102518,
+    "wat_bytes": 102697,
     "wasm_instructions": 143,
     "calls": 15,
     "allocations": 0,
@@ -40,58 +40,58 @@
     "runs_ms": [
       7,
       7,
-      10
+      7
     ],
     "checksum": "6"
   },
   {
     "name": "pipeline_operator_checked",
-    "wat_bytes": 102518,
+    "wat_bytes": 102697,
     "wasm_instructions": 143,
     "calls": 15,
     "allocations": 0,
     "memory_pages": 1,
     "median_ms": 7,
     "runs_ms": [
+      8,
       7,
-      7,
-      10
+      7
     ],
     "checksum": "6"
   },
   {
     "name": "lambda_named",
-    "wat_bytes": 100071,
+    "wat_bytes": 100250,
     "wasm_instructions": 66,
     "calls": 14,
     "allocations": 0,
     "memory_pages": 1,
     "median_ms": 7,
     "runs_ms": [
-      8,
-      6,
-      7
+      7,
+      7,
+      8
     ],
     "checksum": "104118"
   },
   {
     "name": "lambda_inline",
-    "wat_bytes": 99973,
+    "wat_bytes": 100152,
     "wasm_instructions": 63,
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
-      6,
-      6,
-      6
+      7,
+      8,
+      7
     ],
     "checksum": "104118"
   },
   {
     "name": "map_manual",
-    "wat_bytes": 103991,
+    "wat_bytes": 104170,
     "wasm_instructions": 264,
     "calls": 37,
     "allocations": 2,
@@ -106,14 +106,14 @@
   },
   {
     "name": "map_operator",
-    "wat_bytes": 103591,
-    "wasm_instructions": 252,
+    "wat_bytes": 103744,
+    "wasm_instructions": 248,
     "calls": 36,
     "allocations": 2,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      1,
+      0,
       1,
       1
     ],
@@ -121,7 +121,7 @@
   },
   {
     "name": "filter_manual",
-    "wat_bytes": 104081,
+    "wat_bytes": 104260,
     "wasm_instructions": 270,
     "calls": 37,
     "allocations": 2,
@@ -130,28 +130,28 @@
     "runs_ms": [
       2,
       2,
-      3
+      2
     ],
     "checksum": "764000"
   },
   {
     "name": "filter_operator",
-    "wat_bytes": 103846,
-    "wasm_instructions": 267,
+    "wat_bytes": 103943,
+    "wasm_instructions": 260,
     "calls": 36,
     "allocations": 2,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
-      1
+      1,
+      2
     ],
     "checksum": "764000"
   },
   {
     "name": "slice_direct",
-    "wat_bytes": 102381,
+    "wat_bytes": 102560,
     "wasm_instructions": 186,
     "calls": 28,
     "allocations": 1,
@@ -159,44 +159,44 @@
     "median_ms": 2,
     "runs_ms": [
       2,
-      1,
-      2
+      2,
+      3
     ],
     "checksum": "279805"
   },
   {
     "name": "slice_view",
-    "wat_bytes": 103376,
-    "wasm_instructions": 242,
+    "wat_bytes": 103471,
+    "wasm_instructions": 237,
     "calls": 35,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 2,
     "runs_ms": [
       2,
-      1,
+      2,
       2
     ],
     "checksum": "279805"
   },
   {
     "name": "slice_param_direct",
-    "wat_bytes": 103277,
+    "wat_bytes": 103456,
     "wasm_instructions": 230,
     "calls": 37,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 2,
     "runs_ms": [
-      2,
       1,
+      2,
       2
     ],
     "checksum": "279805"
   },
   {
     "name": "slice_param_view",
-    "wat_bytes": 105384,
+    "wat_bytes": 105563,
     "wasm_instructions": 337,
     "calls": 53,
     "allocations": 2,
@@ -211,37 +211,37 @@
   },
   {
     "name": "labeled_flag",
-    "wat_bytes": 101034,
+    "wat_bytes": 101213,
     "wasm_instructions": 123,
     "calls": 14,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 52,
+    "median_ms": 77,
     "runs_ms": [
-      54,
-      50,
-      52
+      63,
+      77,
+      91
     ],
     "checksum": "999898"
   },
   {
     "name": "labeled_break",
-    "wat_bytes": 100865,
+    "wat_bytes": 101044,
     "wasm_instructions": 114,
     "calls": 14,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 11,
+    "median_ms": 13,
     "runs_ms": [
-      11,
-      11,
-      12
+      14,
+      13,
+      13
     ],
     "checksum": "999898"
   },
   {
     "name": "switch_full",
-    "wat_bytes": 100542,
+    "wat_bytes": 100721,
     "wasm_instructions": 99,
     "calls": 13,
     "allocations": 0,
@@ -249,59 +249,59 @@
     "median_ms": 7,
     "runs_ms": [
       7,
-      6,
+      7,
       7
     ],
     "checksum": "999990"
   },
   {
     "name": "switch_shorthand",
-    "wat_bytes": 100542,
+    "wat_bytes": 100721,
     "wasm_instructions": 99,
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 7,
+    "median_ms": 8,
     "runs_ms": [
-      6,
       7,
-      7
+      8,
+      8
     ],
     "checksum": "999990"
   },
   {
     "name": "introspection_literal",
-    "wat_bytes": 99869,
+    "wat_bytes": 100048,
     "wasm_instructions": 58,
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
       7,
-      6,
-      6
+      7,
+      7
     ],
     "checksum": "999943"
   },
   {
     "name": "introspection_intrinsic",
-    "wat_bytes": 99869,
+    "wat_bytes": 100048,
     "wasm_instructions": 58,
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
-      6,
       7,
-      6
+      8,
+      7
     ],
     "checksum": "999943"
   },
   {
     "name": "selection_manual",
-    "wat_bytes": 104459,
+    "wat_bytes": 104638,
     "wasm_instructions": 294,
     "calls": 43,
     "allocations": 3,
@@ -310,21 +310,21 @@
     "runs_ms": [
       2,
       2,
-      1
+      2
     ],
     "checksum": "85000"
   },
   {
     "name": "selection_operator",
-    "wat_bytes": 104095,
-    "wasm_instructions": 279,
+    "wat_bytes": 104192,
+    "wasm_instructions": 272,
     "calls": 40,
     "allocations": 3,
     "memory_pages": 1,
     "median_ms": 0,
     "runs_ms": [
-      1,
       0,
+      1,
       0
     ],
     "checksum": "85000"
