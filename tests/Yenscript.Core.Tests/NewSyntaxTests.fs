@@ -97,6 +97,7 @@ module NewSyntaxTests =
         |> ignore
 
         expectCode "E208" "fn main() { for (var i: int = 0; i < 2; i += 1) { break #missing; } }"
+        expectCode "E112" "fn main() { #same: for (var i: int = 0; i < 2; i += 1) { #same: while (true) { break #same; } } }"
 
     [<Fact>]
     let ``labeled value blocks require int break values`` () =
