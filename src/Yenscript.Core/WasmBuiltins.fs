@@ -53,6 +53,10 @@ module WasmBuiltins =
         (local.set $count (i32.mul (i32.sub (local.get $newLength) (local.get $oldLength)) (local.get $elementSize)))
         (if (i32.gt_u (local.get $count) (i32.const 0))
           (then (memory.fill (local.get $offset) (i32.const 0) (local.get $count))))))
+    (if (i32.ne (local.get $newLength) (local.get $oldLength))
+      (then
+        (i32.store offset=12 (call $nonnull (local.get $table))
+          (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1)))))
     (i32.store (call $nonnull (local.get $table)) (local.get $newLength)))
   (func $table_get (param $p i32) (param $index i32) (result i32)
     (if (i32.eqz (local.get $p)) (then unreachable))

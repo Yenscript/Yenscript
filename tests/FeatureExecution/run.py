@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
-    ("success.ys", ["5", "9", "16", "8", "2", "0", "2", "2", "-1", "2", "22", "10", "2"], True),
+    ("success.ys", ["5", "9", "16", "8", "2", "0", "2", "2", "-1", "2", "3", "22", "10", "2"], True),
     ("slice_invalid.ys", [], False),
     ("slice_oob.ys", [], False),
     ("slice_shrink.ys", [], False),

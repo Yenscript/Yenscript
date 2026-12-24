@@ -33,6 +33,12 @@ compiler; see [roadmap.md](roadmap.md).
   duplicate and exhaustiveness checks.
 - New-syntax unit tests, executable integration tests, and a feature-abstraction
   benchmark suite.
+- Optimized the new abstractions: non-escaping local slices are scalarized into
+  Wasm locals, slice parameters cache descriptor fields at function entry,
+  descriptor slices store a resolved data pointer, bounds and
+  generation checks are merged into one unsigned branch, table length changes bump
+  the generation, and map/filter/selection/table-transform result buffers are
+  pre-sized instead of growing on every element.
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the

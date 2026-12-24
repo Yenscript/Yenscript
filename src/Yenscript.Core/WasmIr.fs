@@ -41,6 +41,9 @@ type NumericOp =
     | GreaterThan
     | LessOrEqual
     | GreaterOrEqual
+    | UnsignedGreaterOrEqual
+    | UnsignedGreaterThan
+    | BitwiseOr
     | IsZero
     | Negate
 

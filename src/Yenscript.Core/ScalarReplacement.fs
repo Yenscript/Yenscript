@@ -10,13 +10,18 @@ module ScalarReplacement =
     let private ignoreCaseEquals (left: string) (right: string) =
         String.Equals(left, right, StringComparison.OrdinalIgnoreCase)
 
-    let private allowedMethod (name: string) =
-        ignoreCaseEquals name "IsSome"
-        || ignoreCaseEquals name "IsNone"
-        || ignoreCaseEquals name "IsOk"
-        || ignoreCaseEquals name "IsErr"
-        || ignoreCaseEquals name "Unwrap"
-        || ignoreCaseEquals name "UnwrapErr"
+    let private allowedMethod (sliceMode: bool) (name: string) =
+        if sliceMode then
+            ignoreCaseEquals name "Get"
+            || ignoreCaseEquals name "GetView"
+            || ignoreCaseEquals name "Set"
+        else
+            ignoreCaseEquals name "IsSome"
+            || ignoreCaseEquals name "IsNone"
+            || ignoreCaseEquals name "IsOk"
+            || ignoreCaseEquals name "IsErr"
+            || ignoreCaseEquals name "Unwrap"
+            || ignoreCaseEquals name "UnwrapErr"
 
     let private increment (counts: Dictionary<string, int>) (name: string) =
         match counts.TryGetValue name with
@@ -26,7 +31,7 @@ module ScalarReplacement =
     /// Names that are declared exactly once and are referenced only as the
     /// receiver of an option/result method call. The lowering still verifies
     /// the declaration type and the direct constructor initializer.
-    let candidateNames (functionDecl: FunctionDeclaration) =
+    let private candidateNamesFor (sliceMode: bool) (functionDecl: FunctionDeclaration) =
         let declared = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         let totalRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         let allowedRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -85,13 +90,17 @@ module ScalarReplacement =
             | Boolean _
             | Null -> ()
             | Name name -> increment totalRefs name
+            | Member({ Kind = Name name }, fieldName) when
+                sliceMode && ignoreCaseEquals fieldName "Length"
+                ->
+                increment allowedRefs name
             | Member(receiver, _) -> walkExpr receiver
             | Call(callee, arguments) ->
                 walkExpr callee
                 arguments |> List.iter walkExpr
             | ColonCall(receiver, methodName, arguments) ->
                 match receiver.Kind with
-                | Name name when allowedMethod methodName ->
+                | Name name when allowedMethod sliceMode methodName ->
                     increment allowedRefs name
                     arguments |> List.iter walkExpr
                 | _ ->
@@ -144,3 +153,11 @@ module ScalarReplacement =
                     candidates.Add name |> ignore
 
         candidates
+
+    /// Names whose only uses are slice methods and `.Length`.
+    let sliceCandidateNames (functionDecl: FunctionDeclaration) =
+        candidateNamesFor true functionDecl
+
+    /// Names whose only uses are option/result tag and payload methods.
+    let candidateNames (functionDecl: FunctionDeclaration) =
+        candidateNamesFor false functionDecl

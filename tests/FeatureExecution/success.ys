@@ -5,6 +5,11 @@ from system import *;
 record Enemy { hp: int; x: int; }
 enum Mode { Idle; Run; Stop; }
 fn add(a: int, b: int): int { return a + b; }
+fn sumSlice(part: slice<int>): int {
+    var total: int = 0;
+    for (var i: int = 0; i < part.Length; i += 1) { total = (total + part:Get(i)) % 1000003; }
+    return total;
+}
 fn main() {
     console:print(convert:intToString(2 |> add(3)));
     const values: table<int> = {1, 2, 3, 4};
@@ -21,6 +26,7 @@ fn main() {
     console:print(convert:intToString(part[1].hp));
     const temporary: slice<int> = {1, 2, 3}[0..2];
     console:print(convert:intToString(temporary:Get(1)));
+    console:print(convert:intToString(sumSlice(temporary)));
     var found: int = 0;
     #search: for (var i: int = 0; i < 5; i += 1) {
         for (var j: int = 0; j < 5; j += 1) {

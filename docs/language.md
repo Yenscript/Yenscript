@@ -888,14 +888,24 @@ record-table element the existing value-copy semantics of `Get` apply.
 through `[]` is not currently supported.
 
 `values[start..end]` creates a `slice<T>` for a half-open range
-`[start, end)`. A slice is a 16-byte descriptor containing the source table, start,
-length, and source generation. Creating it checks `0 <= start <= end <= length`.
-Access checks the slice bounds and the current source length, and compares the
-source generation; a reallocation (growth) changes the generation and invalidates
-old slices, so stale access traps instead of reading freed memory. Element writes
+`[start, end)`. A slice is a 16-byte descriptor containing the source table, a
+resolved data pointer, the length, and the source generation. Creating it checks
+`0 <= start <= end <= length` with unsigned range checks.
+Access checks the slice bounds and compares the source generation; a reallocation
+(growth) changes the generation and invalidates old slices, and any table length
+change also bumps the generation, so stale
+access traps instead of reading freed memory. Element writes
 that do not reallocate are visible through the slice. Under automatic ownership
 the slice retains its source table and releases it when the slice is released;
 in manual mode the source lifetime remains the programmer's responsibility.
+
+As with `option`/`result`, a non-escaping local `const` slice initialized directly
+from `table[start..end]` and used only through `Get`/`GetView`/`Set`/`Length` is
+scalarized into Wasm locals: no descriptor object or managed allocation is
+created. The source table is still retained/released under automatic ownership.
+Slice-typed function parameters whose uses are limited to the same methods read
+their descriptor fields once into locals at function entry; the descriptor itself
+remains in the ABI for callers.
 
 `slice:Get(i)` copies an element value (records use the existing record-copy rules);
 `slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` is supported

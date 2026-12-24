@@ -42,6 +42,13 @@ module WasmCompiler =
           SuccessType: Ty
           ErrorType: Ty option }
 
+    type private ScalarizedSlice =
+        { SourceLocal: WasmLocal
+          DataLocal: WasmLocal
+          LengthLocal: WasmLocal
+          GenerationLocal: WasmLocal
+          ElementType: Ty }
+
     type private LoopTarget =
         { Label: string option
           BreakDepth: int
@@ -1130,7 +1137,9 @@ module WasmCompiler =
         |> Result.bind (fun (aliases, imported) ->
             let automatic = ownershipMode = AutomaticOwnership
             let scalarCandidateNames = ScalarReplacement.candidateNames main
+            let sliceCandidateNames = ScalarReplacement.sliceCandidateNames main
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
+            let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
 
             let isManagedNative (ty: Ty) =
                 match ty with
@@ -2539,6 +2548,15 @@ module WasmCompiler =
                         match findSignature hostSignatures reference (typ + ".static." + name) with
                         | Some(index, _, ret) -> ret, [ HostFunctionCall index ]
                         | _ -> abort "E106" ("Unknown static member: " + name) expr.Span.Start
+                | Member({ Kind = Name n }, name) when
+                    ignoreCaseEquals name "Length"
+                    && (match Map.tryFind n locals with
+                        | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
+                        | None -> false)
+                    ->
+                    let (placeholderLocal: WasmLocal), _ = Map.find n locals
+                    let info = scalarizedSlices.[placeholderLocal.Index]
+                    Ty.Int, [ LocalGet info.LengthLocal ]
                 | Member(receiver, name) when ignoreCaseEquals name "Length" ->
                     let t, code = expression locals receiver
 
@@ -2931,21 +2949,6 @@ module WasmCompiler =
                             | _ -> 4
 
                         let appendSelected =
-                            let growAndAddress =
-                                [ LocalGet resultTable
-                                  Load(ValType.I32, 0)
-                                  LocalSet resultLength
-                                  LocalGet resultTable
-                                  LocalGet resultLength
-                                  i32 1
-                                  Numeric(ValType.I32, NumericOp.Add)
-                                  TableGrow resultElementSize
-                                  LocalGet resultTable
-                                  LocalGet resultLength
-                                  i32 1
-                                  Numeric(ValType.I32, NumericOp.Add)
-                                  Store(ValType.I32, 0) ]
-
                             match element with
                             | Ty.Record rname ->
                                 let addressLocal = allocateLocal ValType.I32
@@ -2969,29 +2972,32 @@ module WasmCompiler =
                                             LocalGet tmp
                                             Store(field.Storage, field.Offset) ])
 
-                                growAndAddress
-                                @ [ LocalGet resultTable
-                                    Load(ValType.I32, 8)
-                                    LocalGet resultLength
-                                    i32 resultElementSize
-                                    Numeric(ValType.I32, NumericOp.Multiply)
-                                    Numeric(ValType.I32, NumericOp.Add)
-                                    LocalSet addressLocal ]
+                                [ LocalGet resultTable;
+                                  LoadNonNull(ValType.I32, 8);
+                                  LocalGet resultLength;
+                                  i32 resultElementSize;
+                                  Numeric(ValType.I32, NumericOp.Multiply);
+                                  Numeric(ValType.I32, NumericOp.Add);
+                                  LocalSet addressLocal ]
                                 @ fieldOps
+                                @ [ LocalGet resultLength
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet resultLength ]
                             | _ ->
                                 let valueLocal = allocateLocal (storageType element)
 
-                                growAndAddress
-                                @ [ LocalGet itemLocal ]
+                                [ LocalGet itemLocal ]
                                 @ (if automatic && isManaged element then
                                        managedRetainCode element expr.Span.Start
                                    else
                                        [])
                                 @ [ LocalSet valueLocal
-                                    LocalGet resultTable
+                                    TableSetInlineNonNull(resultTable, resultLength, valueLocal, storageType element)
                                     LocalGet resultLength
-                                    LocalGet valueLocal
-                                    TableSet (storageType element) ]
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet resultLength ]
 
                         let appendSelectedFull = appendSelected
 
@@ -3013,6 +3019,11 @@ module WasmCompiler =
                              else
                                  NewTable(resultTableTemp, storageType element, []))
                             LocalSet resultTable
+                            LocalGet resultTable
+                            LocalGet sourceLength
+                            TableResize resultElementSize
+                            i32 0
+                            LocalSet resultLength
                             i32 0
                             LocalSet indexLocal
                             WhileBlock(
@@ -3025,6 +3036,9 @@ module WasmCompiler =
                                     Numeric(ValType.I32, NumericOp.Add)
                                     LocalSet indexLocal ]
                             )
+                            LocalGet resultTable
+                            LocalGet resultLength
+                            Store(ValType.I32, 0)
                             LocalGet resultTable ]
                         @ collectionCleanup
                     else
@@ -3049,33 +3063,13 @@ module WasmCompiler =
                         let resultTable = allocateLocal ValType.I32
                         let resultTableTemp = allocateLocal ValType.I32
                         let sourceLength = allocateLocal ValType.I32
-                        let resultLength = allocateLocal ValType.I32
                         let valueLocal = allocateLocal (storageType resultType)
-
-                        let appendValue =
-                            [ LocalGet resultTable
-                              Load(ValType.I32, 0)
-                              LocalSet resultLength
-                              LocalGet resultTable
-                              LocalGet resultLength
-                              i32 1
-                              Numeric(ValType.I32, NumericOp.Add)
-                              TableGrow 4
-                              LocalGet resultTable
-                              LocalGet resultLength
-                              i32 1
-                              Numeric(ValType.I32, NumericOp.Add)
-                              Store(ValType.I32, 0)
-                              LocalGet resultTable
-                              LocalGet resultLength
-                              LocalGet valueLocal
-                              TableSet (storageType resultType) ]
 
                         let loopBody =
                             readItem
                             @ ownedBodyCode
-                            @ [ LocalSet valueLocal ]
-                            @ appendValue
+                            @ [ LocalSet valueLocal
+                                TableSetInlineNonNull(resultTable, indexLocal, valueLocal, storageType resultType) ]
                             @ bodyCleanup
 
                         Ty.Table resultType,
@@ -3089,6 +3083,9 @@ module WasmCompiler =
                              else
                                  NewTable(resultTableTemp, storageType resultType, []))
                             LocalSet resultTable
+                            LocalGet resultTable
+                            LocalGet sourceLength
+                            TableResize 4
                             i32 0
                             LocalSet indexLocal
                             WhileBlock(
@@ -3355,23 +3352,11 @@ module WasmCompiler =
                               LocalSet itemLocal ]
 
                     let appendIndex =
-                        [ LocalGet resultTable
-                          Load(ValType.I32, 0)
-                          LocalSet resultLength
-                          LocalGet resultTable
+                        [ TableSetInlineNonNull(resultTable, resultLength, indexLocal, ValType.I32)
                           LocalGet resultLength
                           i32 1
                           Numeric(ValType.I32, NumericOp.Add)
-                          TableGrow 4
-                          LocalGet resultTable
-                          LocalGet resultLength
-                          i32 1
-                          Numeric(ValType.I32, NumericOp.Add)
-                          Store(ValType.I32, 0)
-                          LocalGet resultTable
-                          LocalGet resultLength
-                          LocalGet indexLocal
-                          TableSet ValType.I32 ]
+                          LocalSet resultLength ]
 
                     Ty.Table Ty.Int,
                     collectionRawCode
@@ -3384,6 +3369,11 @@ module WasmCompiler =
                          else
                              NewTable(resultTableTemp, ValType.I32, []))
                         LocalSet resultTable
+                        LocalGet resultTable
+                        LocalGet sourceLength
+                        TableResize 4
+                        i32 0
+                        LocalSet resultLength
                         i32 0
                         LocalSet indexLocal
                         WhileBlock(
@@ -3400,6 +3390,9 @@ module WasmCompiler =
                                 Numeric(ValType.I32, NumericOp.Add)
                                 LocalSet indexLocal ]
                         )
+                        LocalGet resultTable
+                        LocalGet resultLength
+                        Store(ValType.I32, 0)
                         LocalGet resultTable ]
                     @ collectionCleanup
                 | ColonCall(receiver, methodName, [ startArg; endArg ]) when
@@ -3420,6 +3413,7 @@ module WasmCompiler =
                     let startLocal = allocateLocal ValType.I32
                     let endLocal = allocateLocal ValType.I32
                     let lengthLocal = allocateLocal ValType.I32
+                    let dataLocal = allocateLocal ValType.I32
                     let sourceLengthLocal = allocateLocal ValType.I32
                     let descriptorTemp = allocateLocal ValType.I32
 
@@ -3439,24 +3433,25 @@ module WasmCompiler =
                         [ LocalGet sourceLocal
                           Load(ValType.I32, 0)
                           LocalSet sourceLengthLocal
+                          LocalGet startLocal
+                          LocalGet endLocal
+                          Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
+                          IfBlock([ Unreachable ], [])
                           LocalGet endLocal
                           LocalGet sourceLengthLocal
-                          Numeric(ValType.I32, NumericOp.GreaterThan)
-                          IfBlock([ Unreachable ], [])
-                          LocalGet startLocal
-                          LocalGet endLocal
-                          Numeric(ValType.I32, NumericOp.GreaterThan)
-                          IfBlock([ Unreachable ], [])
-                          LocalGet startLocal
-                          i32 0
-                          Numeric(ValType.I32, NumericOp.LessThan)
+                          Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
                           IfBlock([ Unreachable ], []) ]
 
                     let descriptor =
                         [ ValType.I32, [ LocalGet sourceLocal ]
-                          ValType.I32, [ LocalGet startLocal ]
+                          ValType.I32, [ LocalGet dataLocal ]
                           ValType.I32, [ LocalGet lengthLocal ]
                           ValType.I32, [ LocalGet sourceLocal; Load(ValType.I32, 12) ] ]
+
+                    let elementSize =
+                        match element with
+                        | Ty.Record rname -> 4 * (recordFields rname receiver.Span.Start).Length
+                        | _ -> 4
 
                     Ty.Slice element,
                     ownedSourceCode
@@ -3470,10 +3465,106 @@ module WasmCompiler =
                         LocalGet startLocal
                         Numeric(ValType.I32, NumericOp.Subtract)
                         LocalSet lengthLocal
+                        LocalGet sourceLocal
+                        Load(ValType.I32, 8)
+                        LocalGet startLocal
+                        i32 elementSize
+                        Numeric(ValType.I32, NumericOp.Multiply)
+                        Numeric(ValType.I32, NumericOp.Add)
+                        LocalSet dataLocal
                         (if automatic then
                              NewManagedRecord(descriptorTemp, descriptor)
                          else
                              NewRecord(descriptorTemp, descriptor)) ]
+                | ColonCall({ Kind = Name n }, methodName, args) when
+                    (match Map.tryFind n locals with
+                     | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
+                     | None -> false)
+                    ->
+                    let (placeholderLocal: WasmLocal), _ = Map.find n locals
+                    let info = scalarizedSlices.[placeholderLocal.Index]
+                    let indexLocal = allocateLocal ValType.I32
+                    let addressLocal = allocateLocal ValType.I32
+
+                    let elementSize =
+                        match info.ElementType with
+                        | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
+                        | _ -> 4
+
+                    let prepare (indexArg: Expr) =
+                        let actualIndex, indexCode = expression locals indexArg
+
+                        if actualIndex <> Ty.Int then
+                            abort "E105" "Use slice:Get(int)" expr.Span.Start
+
+                        indexCode
+                        @ [ LocalSet indexLocal
+                            LocalGet indexLocal
+                            LocalGet info.LengthLocal
+                            Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual)
+                            LocalGet info.SourceLocal
+                            LoadNonNull(ValType.I32, 12)
+                            LocalGet info.GenerationLocal
+                            Numeric(ValType.I32, NumericOp.NotEqual)
+                            Numeric(ValType.I32, NumericOp.BitwiseOr)
+                            IfBlock([ Unreachable ], [])
+                            LocalGet info.DataLocal
+                            LocalGet indexLocal
+                            i32 elementSize
+                            Numeric(ValType.I32, NumericOp.Multiply)
+                            Numeric(ValType.I32, NumericOp.Add)
+                            LocalSet addressLocal ]
+
+                    match info.ElementType, args with
+                    | Ty.Record rname, [ indexArg ] when ignoreCaseEquals methodName "Get" ->
+                        Ty.Record rname,
+                        prepare indexArg
+                        @ (if automatic then
+                               copyRecordShallow rname [ LocalGet addressLocal ] expr.Span.Start
+                           else
+                               copyRecord rname [ LocalGet addressLocal ] expr.Span.Start)
+                    | _, [ indexArg ] when ignoreCaseEquals methodName "Get" ->
+                        let valueCode =
+                            prepare indexArg
+                            @ [ LocalGet addressLocal; LoadNonNull(storageType info.ElementType, 0) ]
+
+                        info.ElementType,
+                        valueCode
+                        @ (if automatic && isManaged info.ElementType then
+                               managedRetainCode info.ElementType expr.Span.Start
+                           else
+                               [])
+                    | Ty.Record rname, [ indexArg ] when ignoreCaseEquals methodName "GetView" ->
+                        Ty.Record rname, prepare indexArg @ [ LocalGet addressLocal ]
+                    | _, [ indexArg; valueArg ] when
+                        ignoreCaseEquals methodName "Set"
+                        && (match info.ElementType with
+                            | Ty.Record _ -> false
+                            | _ when automatic && isManaged info.ElementType -> false
+                            | _ -> true)
+                        ->
+                        let actualValue, valueCode = expression locals valueArg
+
+                        if not (compatible info.ElementType actualValue) then
+                            abort
+                                "E105"
+                                ("Expected " + format info.ElementType + ", got " + format actualValue)
+                                valueArg.Span.Start
+
+                        let valueLocal = allocateLocal (storageType info.ElementType)
+
+                        Ty.Void,
+                        prepare indexArg
+                        @ valueCode
+                        @ [ LocalSet valueLocal
+                            LocalGet addressLocal
+                            LocalGet valueLocal
+                            Store(storageType info.ElementType, 0) ]
+                    | _ ->
+                        abort
+                            "E105"
+                            "Use slice:Get(index), slice:Set(index, value), or slice:GetView(index)"
+                            expr.Span.Start
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some(local, _) -> scalarizedValues.ContainsKey local.Index
@@ -3568,8 +3659,6 @@ module WasmCompiler =
                         let sliceLocal = allocateLocal ValType.I32
                         let indexLocal = allocateLocal ValType.I32
                         let sourceLocal = allocateLocal ValType.I32
-                        let startLocal = allocateLocal ValType.I32
-                        let sourceLengthLocal = allocateLocal ValType.I32
                         let addressLocal = allocateLocal ValType.I32
                         let elementSize =
                             match element with
@@ -3591,37 +3680,22 @@ module WasmCompiler =
 
                         let boundsAndAddress =
                             [ LocalGet sliceLocal
-                              Load(ValType.I32, 0)
+                              LoadNonNull(ValType.I32, 0)
                               LocalSet sourceLocal
-                              LocalGet sourceLocal
-                              Load(ValType.I32, 12)
+                              LocalGet indexLocal
                               LocalGet sliceLocal
-                              Load(ValType.I32, 12)
+                              LoadNonNull(ValType.I32, 8)
+                              Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual)
+                              LocalGet sourceLocal
+                              LoadNonNull(ValType.I32, 12)
+                              LocalGet sliceLocal
+                              LoadNonNull(ValType.I32, 12)
                               Numeric(ValType.I32, NumericOp.NotEqual)
+                              Numeric(ValType.I32, NumericOp.BitwiseOr)
                               IfBlock([ Unreachable ], [])
-                              LocalGet sourceLocal
-                              Load(ValType.I32, 0)
-                              LocalSet sourceLengthLocal
-                              LocalGet indexLocal
-                              i32 0
-                              Numeric(ValType.I32, NumericOp.LessThan)
-                              IfBlock([ Unreachable ], [])
-                              LocalGet indexLocal
                               LocalGet sliceLocal
-                              Load(ValType.I32, 8)
-                              Numeric(ValType.I32, NumericOp.GreaterOrEqual)
-                              IfBlock([ Unreachable ], [])
-                              LocalGet startLocal
+                              LoadNonNull(ValType.I32, 4)
                               LocalGet indexLocal
-                              Numeric(ValType.I32, NumericOp.Add)
-                              LocalGet sourceLengthLocal
-                              Numeric(ValType.I32, NumericOp.GreaterOrEqual)
-                              IfBlock([ Unreachable ], [])
-                              LocalGet sourceLocal
-                              Load(ValType.I32, 8)
-                              LocalGet startLocal
-                              LocalGet indexLocal
-                              Numeric(ValType.I32, NumericOp.Add)
                               i32 elementSize
                               Numeric(ValType.I32, NumericOp.Multiply)
                               Numeric(ValType.I32, NumericOp.Add)
@@ -3634,7 +3708,7 @@ module WasmCompiler =
                                 abort "E105" "Use slice:Get(int)" expr.Span.Start
 
                             value
-                            @ [ LocalSet sliceLocal; LocalGet sliceLocal; Load(ValType.I32, 4); LocalSet startLocal ]
+                            @ [ LocalSet sliceLocal ]
                             @ index
                             @ [ LocalSet indexLocal ]
                             @ boundsAndAddress
@@ -3650,7 +3724,8 @@ module WasmCompiler =
                             @ releaseReceiver ()
                         | _, [ indexArg ] when ignoreCaseEquals name "Get" ->
                             let valueCode =
-                                prepare indexArg @ [ LocalGet addressLocal; Load(storageType element, 0) ]
+                                prepare indexArg
+                                @ [ LocalGet addressLocal; LoadNonNull(storageType element, 0) ]
 
                             element,
                             valueCode
@@ -5831,6 +5906,104 @@ module WasmCompiler =
                                 else
                                     None
                             | _ -> None
+                        elif sliceCandidateNames.Contains n then
+                            match t, initial.Kind with
+                            | Ty.Slice declaredElement, ColonCall(receiver, methodName, [ startArg; endArg ]) when
+                                ignoreCaseEquals methodName "__Slice"
+                                ->
+                                let sourceType, sourceRawCode = expression locals receiver
+
+                                let element =
+                                    match sourceType with
+                                    | Ty.Table sourceElement ->
+                                        if
+                                            sourceElement <> Ty.Unknown
+                                            && not (compatible declaredElement sourceElement)
+                                        then
+                                            abort
+                                                "E105"
+                                                ("Expected table<" + format declaredElement + ">, got " + format sourceType)
+                                                initial.Span.Start
+
+                                        sourceElement
+                                    | _ ->
+                                        abort
+                                            "E105"
+                                            ("A slice requires a table, got " + format sourceType)
+                                            initial.Span.Start
+
+                                let element =
+                                    if element = Ty.Unknown then declaredElement else element
+
+                                let sourceLocal = allocateLocal ValType.I32
+                                let dataLocal = allocateLocal ValType.I32
+                                let lengthLocal = allocateLocal ValType.I32
+                                let generationLocal = allocateLocal ValType.I32
+                                let startLocal = allocateLocal ValType.I32
+                                let endLocal = allocateLocal ValType.I32
+                                let sourceLengthLocal = allocateLocal ValType.I32
+                                let startType, startCode = expression locals startArg
+                                let endType, endCode = expression locals endArg
+
+                                if startType <> Ty.Int || endType <> Ty.Int then
+                                    abort "E105" "Slice bounds must be int" initial.Span.Start
+
+                                let sourceCode =
+                                    if automatic then
+                                        managedValueCode locals receiver sourceType sourceRawCode
+                                    else
+                                        sourceRawCode
+
+                                if automatic then
+                                    addManagedLocal sourceLocal sourceType
+
+                                let elementSize =
+                                    match element with
+                                    | Ty.Record rname -> 4 * (recordFields rname initial.Span.Start).Length
+                                    | _ -> 4
+
+                                scalarizedSlices.[sourceLocal.Index] <-
+                                    { SourceLocal = sourceLocal
+                                      DataLocal = dataLocal
+                                      LengthLocal = lengthLocal
+                                      GenerationLocal = generationLocal
+                                      ElementType = element }
+
+                                let valueCode =
+                                    sourceCode
+                                    @ [ LocalSet sourceLocal
+                                        LocalGet sourceLocal
+                                        Load(ValType.I32, 0)
+                                        LocalSet sourceLengthLocal ]
+                                    @ startCode
+                                    @ [ LocalSet startLocal ]
+                                    @ endCode
+                                    @ [ LocalSet endLocal
+                                        LocalGet startLocal
+                                        LocalGet endLocal
+                                        Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
+                                        IfBlock([ Unreachable ], [])
+                                        LocalGet endLocal
+                                        LocalGet sourceLengthLocal
+                                        Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
+                                        IfBlock([ Unreachable ], [])
+                                        LocalGet endLocal
+                                        LocalGet startLocal
+                                        Numeric(ValType.I32, NumericOp.Subtract)
+                                        LocalSet lengthLocal
+                                        LocalGet sourceLocal
+                                        Load(ValType.I32, 8)
+                                        LocalGet startLocal
+                                        i32 elementSize
+                                        Numeric(ValType.I32, NumericOp.Multiply)
+                                        Numeric(ValType.I32, NumericOp.Add)
+                                        LocalSet dataLocal
+                                        LocalGet sourceLocal
+                                        Load(ValType.I32, 12)
+                                        LocalSet generationLocal ]
+
+                                Some(Map.add n (sourceLocal, t) locals, valueCode)
+                            | _ -> None
                         else
                             None
 
@@ -6511,6 +6684,40 @@ module WasmCompiler =
                     | _ -> ()
 
                 let prologue = ResizeArray<WasmInstruction>()
+
+                for parameter in main.Parameters do
+                    if sliceCandidateNames.Contains parameter.Name then
+                        let parameterLocal, parameterType = parameters.[parameter.Name]
+
+                        match parameterType with
+                        | Ty.Slice element ->
+                            let sourceLocal = allocateLocal ValType.I32
+                            let dataLocal = allocateLocal ValType.I32
+                            let lengthLocal = allocateLocal ValType.I32
+                            let generationLocal = allocateLocal ValType.I32
+
+                            scalarizedSlices.[parameterLocal.Index] <-
+                                { SourceLocal = sourceLocal
+                                  DataLocal = dataLocal
+                                  LengthLocal = lengthLocal
+                                  GenerationLocal = generationLocal
+                                  ElementType = element }
+
+                            prologue.AddRange(
+                                [ LocalGet parameterLocal
+                                  LoadNonNull(ValType.I32, 0)
+                                  LocalSet sourceLocal
+                                  LocalGet parameterLocal
+                                  LoadNonNull(ValType.I32, 4)
+                                  LocalSet dataLocal
+                                  LocalGet parameterLocal
+                                  LoadNonNull(ValType.I32, 8)
+                                  LocalSet lengthLocal
+                                  LocalGet parameterLocal
+                                  LoadNonNull(ValType.I32, 12)
+                                  LocalSet generationLocal ]
+                            )
+                        | _ -> ()
 
                 if automatic then
                     pushManagedScope ()

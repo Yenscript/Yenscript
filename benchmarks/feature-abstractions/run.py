@@ -182,6 +182,33 @@ fn main() {
     console:print(convert:intToString(os:monotonicMillis() - start) + " " + convert:intToString(total));
 }
 """)
+    p["slice_param_direct"] = source(slice_prelude + """fn consume(values: table<int>): int {
+    var total: int = 0;
+    for (var i: int = 0; i < values.Length; i += 1) { total = (total + values:Get(i)) % 1000003; }
+    return total;
+}
+fn main() {
+    const values: table<int> = makeValues();
+    var total: int = 0;
+    const start: int = os:monotonicMillis();
+    for (var round: int = 0; round < 2000; round += 1) { total = (total + consume(values)) % 1000003; }
+    console:print(convert:intToString(os:monotonicMillis() - start) + " " + convert:intToString(total));
+}
+""")
+    p["slice_param_view"] = source(slice_prelude + """fn consume(part: slice<int>): int {
+    var total: int = 0;
+    for (var i: int = 0; i < part.Length; i += 1) { total = (total + part:Get(i)) % 1000003; }
+    return total;
+}
+fn main() {
+    const values: table<int> = makeValues();
+    const part: slice<int> = values[0..256];
+    var total: int = 0;
+    const start: int = os:monotonicMillis();
+    for (var round: int = 0; round < 2000; round += 1) { total = (total + consume(part)) % 1000003; }
+    console:print(convert:intToString(os:monotonicMillis() - start) + " " + convert:intToString(total));
+}
+""")
     label_prelude = """fn flagged(): int {
     var found: int = 0;
     var stop: bool = false;
