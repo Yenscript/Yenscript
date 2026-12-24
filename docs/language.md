@@ -1070,6 +1070,11 @@ to advice because advice bodies take no parameters. Advice bodies cannot read
 the enclosing function's local variables; they may call top-level functions and
 read top-level constants. `return` inside advice is `E234`.
 
+Advice wraps the operation as a whole expression, including evaluation of its
+index/value arguments: `before` runs before argument evaluation, and an `around`
+that does not call `proceed()` skips that evaluation as well. This is the
+deterministic evaluation contract; there is no hidden thunk object.
+
 `around` receives a special compile-time `proceed()` expression. Calling it runs
 the wrapped operation (including inner aspects). A void operation may skip
 `proceed()` to suppress the operation; calling it several times runs the inner
