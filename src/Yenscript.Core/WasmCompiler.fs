@@ -3030,7 +3030,7 @@ module WasmCompiler =
                             LocalSet resultTable
                             LocalGet resultTable
                             LocalGet sourceLength
-                            TableReserve resultElementSize
+                            TableGrow resultElementSize
                             i32 0
                             LocalSet resultLength
                             i32 0
@@ -3101,7 +3101,7 @@ module WasmCompiler =
                             LocalSet resultTable
                             LocalGet resultTable
                             LocalGet sourceLength
-                            TableReserve 4
+                            TableGrow 4
                             i32 0
                             LocalSet indexLocal
                             WhileBlock(
@@ -3397,7 +3397,7 @@ module WasmCompiler =
                         LocalSet resultTable
                         LocalGet resultTable
                         LocalGet sourceLength
-                        TableReserve 4
+                        TableGrow 4
                         i32 0
                         LocalSet resultLength
                         i32 0

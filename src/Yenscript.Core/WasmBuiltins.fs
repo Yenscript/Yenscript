@@ -39,8 +39,6 @@ module WasmBuiltins =
     (i32.store offset=8 (call $nonnull (local.get $table)) (local.get $newPayload))
     (i32.store offset=12 (call $nonnull (local.get $table))
       (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
-  (func $table_reserve (param $table i32) (param $capacity i32) (param $elementSize i32)
-    (call $table_grow (local.get $table) (local.get $capacity) (local.get $elementSize)))
   (func $table_resize (param $table i32) (param $newLength i32) (param $elementSize i32)
     (local $oldLength i32) (local $capacity i32) (local $payload i32) (local $offset i32) (local $count i32)
     (if (i32.lt_s (local.get $newLength) (i32.const 0)) (then unreachable))
