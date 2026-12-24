@@ -872,6 +872,7 @@ queries: the compiler does not expose build-host information to source programs.
 `#name: for (...) { ... }` and `#name: while (...) { ... }` (and `for-in`) name a
 loop. `break #name;` exits that loop, `continue #name;` jumps to its next
 iteration. Labels are resolved statically; an unknown label is `E208`.
+Duplicate labels in the same lexical nesting are rejected (`E112`).
 
 `#name: { ... }` is an expression block. `break #name expr;` exits it with `expr`.
 For now the value-block result type is `int`; a different value type, a missing

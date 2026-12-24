@@ -5478,6 +5478,13 @@ module WasmCompiler =
                     let label = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- None
 
+                    if
+                        match label with
+                        | Some name -> loops |> List.exists (fun target -> target.Label = Some name)
+                        | None -> false
+                    then
+                        abort "E112" "Duplicate loop label in the same scope" statement.Span.Start
+
                     if automatic then
                         pushManagedScope ()
 
@@ -5547,6 +5554,13 @@ module WasmCompiler =
                 | While(condition, body) ->
                     let label = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- None
+
+                    if
+                        match label with
+                        | Some name -> loops |> List.exists (fun target -> target.Label = Some name)
+                        | None -> false
+                    then
+                        abort "E112" "Duplicate loop label in the same scope" statement.Span.Start
 
                     let t, conditionCode = expression locals condition
 
