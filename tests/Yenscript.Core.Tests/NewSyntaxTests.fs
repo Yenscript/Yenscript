@@ -1,0 +1,154 @@
+namespace Yenscript.Core.Tests
+
+open Xunit
+open Yenscript.Core
+
+module NewSyntaxTests =
+    let private compileOk source =
+        match WasmCompiler.compile source with
+        | Ok wat -> wat
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+    let private expectCode code source =
+        match WasmCompiler.compile source with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = code)
+        | Ok _ -> failwith ("expected " + code)
+
+    [<Fact>]
+    let ``pipeline forwards the previous result as first argument`` () =
+        let wat =
+            compileOk
+                "fn add(a: int, b: int): int { return a + b; } fn twice(x: int): int { return x * 2; } fn main() { const value: int = 2 |> add(3) |> twice(); }"
+
+        Assert.Contains("$f0_add", wat)
+        Assert.Contains("$f1_twice", wat)
+
+    [<Fact>]
+    let ``pipeline checks stage argument types`` () =
+        expectCode
+            "E105"
+            "fn add(a: int, b: int): int { return a + b; } fn main() { const value: int = 2 |> add(\"bad\"); }"
+
+    [<Fact>]
+    let ``short lambdas are inline calls and can capture outer values`` () =
+        let wat =
+            compileOk
+                "fn main() { const k: int = 5; const a: int = 2 |> (\\x: int => x * k); const b: int = (\\x: int, y: int => x + y)(2, 3); }"
+
+        Assert.DoesNotContain("$lambda", wat)
+
+    [<Fact>]
+    let ``lambda parameters require explicit types`` () =
+        expectCode "E020" "fn main() { const a: int = (\\x => x)(1); }"
+
+    [<Fact>]
+    let ``lambda must be consumed statically`` () =
+        expectCode "E105" "fn main() { const f: int = \\x: int => x; }"
+
+    [<Fact>]
+    let ``map and filter compile through inline table loops`` () =
+        let wat =
+            compileOk
+                "fn main() { const values: table<int> = {1, 2, 3}; const squares: table<int> = values |> map(\\x: int => x * x) |> filter(\\x: int => x > 2); }"
+
+        Assert.DoesNotContain("$lambda", wat)
+
+    [<Fact>]
+    let ``filter predicate type is checked`` () =
+        expectCode
+            "E105"
+            "fn main() { const values: table<int> = {1, 2, 3}; const bad: table<int> = values |> filter(\\x: int => x); }"
+
+    [<Fact>]
+    let ``compile-time type queries are constant expressions`` () =
+        let wat =
+            compileOk
+                "record Enemy { hp: int; speed: int; } enum Mode { Idle; Run; } fn main() { const size: int = #sizeof(Enemy); const fields: int = #fieldCount(Enemy); const hasHp: bool = #hasField(Enemy, \"hp\"); const fieldType: string = #fieldType(Enemy, \"hp\"); const record: bool = #isRecord(Enemy); const primitive: bool = #isPrimitive(int); const enumType: bool = #isEnum(Mode); const count: int = #variantCount(Mode); const hasRun: bool = #hasVariant(Mode, \"Run\"); const names: string = #variants(Mode); }"
+
+        Assert.Contains("i32.const 8", wat)
+        Assert.DoesNotContain("#sizeof", wat)
+
+    [<Fact>]
+    let ``type query rejects unknown fields and missing enum variants`` () =
+        expectCode
+            "E106"
+            "record Enemy { hp: int; } fn main() { const x: string = #fieldType(Enemy, \"missing\"); }"
+
+        expectCode
+            "E105"
+            "fn main() { const x: string = #variants(int); }"
+
+        expectCode
+            "E106"
+            "fn main() { const x: int = #doesNotExist(int); }"
+
+    [<Fact>]
+    let ``system dependent intrinsics are not part of the language`` () =
+        expectCode "E106" "fn main() { const x: string = #target(); }"
+        expectCode "E106" "fn main() { const x: string = #architecture(); }"
+        expectCode "E106" "fn main() { const x: string = #platform(); }"
+        expectCode "E106" "fn main() { const x: bool = #debug(); }"
+        expectCode "E106" "fn main() { const x: bool = #release(); }"
+
+    [<Fact>]
+    let ``labeled loops compile and unknown labels are rejected`` () =
+        compileOk
+            "fn main() { var total: int = 0; #outer: for (var i: int = 0; i < 10; i += 1) { for (var j: int = 0; j < 10; j += 1) { if (i + j == 7) { total = i; break #outer; } } } }"
+        |> ignore
+
+        expectCode "E208" "fn main() { for (var i: int = 0; i < 2; i += 1) { break #missing; } }"
+
+    [<Fact>]
+    let ``labeled value blocks require int break values`` () =
+        compileOk
+            "fn main() { const value: int = #answer: { if (true) { break #answer 10; } break #answer -1; }; }"
+        |> ignore
+
+        expectCode "E105" "fn main() { const value: int = #answer: { break #answer \"no\"; }; }"
+        expectCode "E105" "fn main() { const value: int = #answer: { break #answer; }; }"
+        expectCode "E105" "fn main() { #loop: for (var i: int = 0; i < 2; i += 1) { break #loop 1; } }"
+        expectCode "E208" "fn main() { const value: int = #answer: { continue #answer; }; }"
+
+    [<Fact>]
+    let ``table indexing and slices compile with static checks`` () =
+        let wat =
+            compileOk
+                "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 10 } }; const enemy: Enemy = enemies[0]; const part: slice<Enemy> = enemies[0..1]; const hp: int = part[0].hp; const count: int = part.Length; enemies[0] = Enemy { hp: 3 }; }"
+
+        Assert.Contains("$f0_main", wat)
+
+        expectCode "E106" "fn main() { const value: int = 1[0]; }"
+        expectCode "E105" "fn main() { const values: table<int> = {1}; const x: int = values[\"bad\"]; }"
+        expectCode "E105" "fn main() { const x: slice<int> = 1[0..1]; }"
+
+    [<Fact>]
+    let ``table selection requires a record field condition and yields indices`` () =
+        let wat =
+            compileOk
+                "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 10 }, Enemy { hp: -1 } }; const selected: table<int> = enemies[|> hp > 0]; for (const index: int in selected) { const hp: int = enemies[index].hp; } }"
+
+        Assert.Contains("$f0_main", wat)
+
+        expectCode "E105" "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 1 } }; const x: table<int> = enemies[|> hp]; }"
+
+    [<Fact>]
+    let ``switch variant shorthand keeps duplicate and exhaustiveness checks`` () =
+        compileOk
+            "enum Mode { Idle; Run; } fn f(mode: Mode): int { return switch (mode) { |> Idle => 1, |> Run => 2 }; } fn main() { const x: int = f(Mode.Run); }"
+        |> ignore
+
+        expectCode
+            "E215"
+            "enum Mode { Idle; Run; } fn f(mode: Mode): int { return switch (mode) { |> Idle => 1, |> Idle => 2 }; } fn main() {}"
+
+        expectCode
+            "E214"
+            "enum Mode { Idle; Run; } fn f(mode: Mode): int { return switch (mode) { |> Idle => 1 }; } fn main() {}"
+
+        expectCode
+            "E105"
+            "fn f(value: int): int { return switch (value) { |> Run => 1 }; } fn main() {}"
+
+        expectCode
+            "E106"
+            "enum Mode { Idle; } fn f(mode: Mode): int { return switch (mode) { |> Missing => 1 }; } fn main() {}"
