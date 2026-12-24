@@ -15,6 +15,7 @@
     <Compile Include="WasmCompilerTests.fs" />
     <Compile Include="NewSyntaxTests.fs" />
     <Compile Include="DaoTests.fs" />
+    <Compile Include="ValidationRulesTests.fs" />
     <Compile Include="WasmPackageTests.fs" />
     <Compile Include="WasmIrTests.fs" />
     <Compile Include="LimitTests.fs" />

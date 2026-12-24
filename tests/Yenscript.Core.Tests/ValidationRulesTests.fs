@@ -1,0 +1,118 @@
+namespace Yenscript.Core.Tests
+
+open Xunit
+open Yenscript.Core
+
+module ValidationRulesTests =
+    let private compileOk source =
+        match WasmCompiler.compile source with
+        | Ok wat -> wat
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+    let private expectCode code source =
+        match WasmCompiler.compile source with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = code)
+        | Ok _ -> failwith ("expected " + code)
+
+    [<Fact>]
+    let ``E021 rejects empty aspects and advice bodies`` () =
+        expectCode "E021" "aspect Empty { } fn main() { }"
+        expectCode "E021" "aspect Empty { before table.Read { } } fn main() { }"
+
+    [<Fact>]
+    let ``E115 rejects direct float equality and permits NaN self comparison`` () =
+        expectCode "E115" "fn main() { const x: float = 1.0; const y: float = 1.0; const z: bool = x == y; }"
+        compileOk "fn main() { const x: float = 1.0; const z: bool = x != x; }" |> ignore
+
+    [<Fact>]
+    let ``E117 rejects option and result wrapper equality`` () =
+        expectCode
+            "E117"
+            "fn main() { const a: option<int> = some(1); const b: option<int> = some(1); const z: bool = a == b; }"
+
+        expectCode
+            "E117"
+            "fn main() { const a: result<int, int> = ok(1); const b: result<int, int> = ok(1); const z: bool = a != b; }"
+
+    [<Fact>]
+    let ``E118 rejects float for-loop counters`` () =
+        expectCode
+            "E118"
+            "fn main() { for (var i: float = 0.0; i < 10.0; i += 1.0) { } }"
+
+    [<Fact>]
+    let ``E226 requires a dominating option or result check before unwrap`` () =
+        expectCode
+            "E226"
+            "fn f(x: option<int>): int { return x:Unwrap(); } fn main() { }"
+
+        compileOk
+            "fn f(x: option<int>): int { if (x:IsSome()) { return x:Unwrap(); } return 0; } fn main() { }"
+        |> ignore
+
+    [<Fact>]
+    let ``E227 requires a prior non-zero divisor check`` () =
+        expectCode
+            "E227"
+            "fn f(a: int, b: int): int { return a / b; } fn main() { }"
+
+        compileOk
+            "fn f(a: int, b: int): int { if (b != 0) { return a / b; } return 0; } fn main() { }"
+        |> ignore
+
+    [<Fact>]
+    let ``E228 rejects a redundant else on an exhaustive switch`` () =
+        let sourceWithoutElse =
+            """
+enum Mode { A; B; }
+fn main() { const m: Mode = Mode.A; switch (m) { Mode.A => { } Mode.B => { } %s } }
+"""
+        expectCode "E228" (sourceWithoutElse.Replace("%s", "else => { }"))
+        compileOk (sourceWithoutElse.Replace("%s", "")) |> ignore
+
+    [<Fact>]
+    let ``E229 rejects string allocation inside a manual ownership loop`` () =
+        let source =
+            """
+fn main() {
+    for (var i: int = 0; i < 10; i += 1) {
+        const s: string = "a" + "b";
+    }
+}
+"""
+        expectCode "E229" ("@ManualOwnershipManagment;\n" + source)
+        compileOk ("@AutomaticOwnershipManagment;\n" + source) |> ignore
+
+    [<Fact>]
+    let ``E242 rejects an unnamed constant-false !? condition`` () =
+        let source =
+            """
+aspect A { before table.Read { const marker: int = 0; } }
+fn f(t: table<int> !: A !? (1 > 2)) { }
+fn main() { }
+"""
+        expectCode "E242" source
+
+    [<Fact>]
+    let ``E246 rejects aspect call as a function and E239 rejects contract stripping`` () =
+        expectCode
+            "E246"
+            "aspect A { before table.Read { const marker: int = 0; } } fn f(t: table<int> !: A) { } fn main() { A(); }"
+
+        expectCode
+            "E239"
+            "aspect A { before table.Read { const marker: int = 0; } } fn helper(t: table<int>) { } fn f(t: table<int> !: A) { helper(t); } fn main() { }"
+
+    [<Fact>]
+    let ``E251 rejects ignored pure builtin results`` () =
+        expectCode
+            "E251"
+            "using package math; from math import *; fn main() { math:sqrt(4.0); }"
+
+    [<Fact>]
+    let ``E252 rejects a non-main while true without exit`` () =
+        expectCode
+            "E252"
+            "fn helper() { while (true) { } } fn main() { }"
+
+        compileOk "fn helper() { while (true) { break; } } fn main() { }" |> ignore

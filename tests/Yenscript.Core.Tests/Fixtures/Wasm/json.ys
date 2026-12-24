@@ -12,7 +12,7 @@ fn main() {
     console:print(convert:intToString(values.Length));
     console:print(convert:intToString(values:At(0):AsInt()));
 
-    if (values:At(1):AsFloat() == 2.5) { console:print("float"); }
+    if (values:At(1):AsFloat() > 2.4 && values:At(1):AsFloat() < 2.6) { console:print("float"); }
     if (values:At(2):AsBool()) { console:print("bool"); }
     if (values:At(3):IsNull()) { console:print("null"); }
     if (doc:Get("nested"):Get("ok"):AsBool() == false) { console:print("nested"); }

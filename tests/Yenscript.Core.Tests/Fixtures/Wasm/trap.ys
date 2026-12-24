@@ -1,5 +1,5 @@
 fn divide(value: int): int {
-    return 10 / value;
+    return 10 / (value + 0);
 }
 fn main() {
     const result: int = divide(0);

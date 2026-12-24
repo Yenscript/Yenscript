@@ -1113,24 +1113,49 @@ example logging or calling `tick()`) has its own ordinary cost.
 
 Additional DAOP safety checks:
 
-* `E233`: a `table.Write` advice body may not perform another table write (same
-  table recursion through weaving).
-* `E239`: advice bodies are stateless — `var` declarations are rejected; use
-  `const` locals and top-level pure functions.
-* `E240`: an aspect name cannot be called as an ordinary function.
-* `E241`: every declared aspect must be referenced by at least one `!:` contract.
-* `E242`: in `@ManualOwnershipManagment`, advice on hot `Read`/`Write` operations
-  must not contain direct allocation-producing constructs (`+` string
-  concatenation, interpolation, table/record literals, `table:Append`,
-  `table:Resize`, slice/filter transforms). Automatic ownership mode allows them.
+* `E021`: an aspect or advice body must not be empty.
+* `E116`: an aspect declared `for table<T>` may not bind to a different table
+  element type.
+* `E230`: every declared aspect must be referenced by at least one `!:` contract.
+* `E239`: passing a contracted table parameter to a helper requires an explicit
+  `!:` contract on the helper parameter.
+* `E240`: a `table.Write`/`table.Append` advice body may not perform another
+  direct write/append (recursive weaving).
+* `E241`: advice for `table.Iterate`/`table.Slice` may not call `Append`/`Resize`
+  on a table during iteration/slicing.
+* `E242`: a constant-false `!?` condition must be a named debug flag; a
+  compound dead condition such as `1 > 2` is rejected.
 * `E243`: for a value-returning operation (`Read`, `Filter`, etc.), every path
   through `around` must call `proceed()`; an `if`/`else` is proven branch by
   branch, like `E114`. A runtime flag remains as a second safety net.
-* `E244`: passing a table parameter that has a `!:` contract to another function
-  requires the helper parameter to have its own explicit `!:` contract. Silent
-  contract stripping is rejected.
 * `E245`: `!:` may only be attached to a `table<T>` parameter; binding to a
   non-table type is invalid.
+* `E246`: an aspect name cannot be called as an ordinary function.
+* `E247`: advice bodies are stateless — `var` declarations are rejected; use
+  `const` locals and top-level pure functions.
+* `E248`: in `@ManualOwnershipManagment`, advice on hot `Read`/`Write` operations
+  must not contain direct allocation-producing constructs (`+` string
+  concatenation, interpolation, table/record literals, `table:Append`,
+  `table:Resize`, slice/filter transforms). Automatic ownership mode allows them.
+
+Additional static safety checks outside DAOP:
+
+* `E115`: direct float `==`/`!=` is rejected (except an allowed `x != x` NaN
+  check); use `math:approxEqual`.
+* `E117`: equality of `option<T>`/`result<T, E>` wrappers is rejected; unwrap the
+  payload first.
+* `E118`: a `for` counter must be `int`, never `float`.
+* `E226`: `Unwrap`/`UnwrapErr` requires a dominating `IsSome`/`IsOk`/`IsErr`
+  branch check.
+* `E227`: integer division/modulo by a variable requires a dominating
+  `if (b != 0)` check (non-zero constants are accepted).
+* `E228`: an `else` arm on an exhaustive `enum`/`bool` switch is unreachable.
+* `E229`: in manual ownership mode, loops reject direct string allocation and
+  table `Append`/`Resize`.
+* `E251`: ignoring the result of known pure builtins (`sqrt`, `byteLength`,
+  `vec2Add`) is rejected.
+* `E252`: `while (true)` in a non-`main` function must contain a `break` or
+  `return`.
 
 ## Strict diagnostics
 

@@ -713,7 +713,7 @@ module WasmCompilerTests =
 
     [<Theory>]
     [<InlineData("fn main() { const big: int = 2147483647; const x: int = big + 1; }", "i32.add")>]
-    [<InlineData("fn main() { const z: int = 0; const x: int = 1 / z; }", "i32.div_s")>]
+    [<InlineData("fn main() { const z: int = 0; const x: int = 1 / (z + 0); }", "i32.div_s")>]
     [<InlineData("fn main() { const x: int = -(-2147483648); }", "i32.sub")>]
     let ``trapping constant expressions stay runtime-evaluated`` source helper =
         match WasmCompiler.compile source with

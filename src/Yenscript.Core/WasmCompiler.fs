@@ -2070,8 +2070,10 @@ module WasmCompiler =
                     | "-" -> Some(CVFloat(x - y))
                     | "*" -> Some(CVFloat(x * y))
                     | "/" -> Some(CVFloat(x / y))
-                    | "==" -> Some(CVBool(x = y))
-                    | "!=" -> Some(CVBool(x <> y))
+                    // Keep float equality out of constant folding so the
+                    // E115 direct-comparison check still sees the expression.
+                    | "=="
+                    | "!=" -> None
                     | "<" -> Some(CVBool(x < y))
                     | ">" -> Some(CVBool(x > y))
                     | "<=" -> Some(CVBool(x <= y))
@@ -2120,6 +2122,9 @@ module WasmCompiler =
 
             let pendingLoopLabel: string option ref = ref None
 
+            let optionSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+            let divisorSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
             let daoAspectList =
                 syntax.Members
                 |> List.choose (function
@@ -2141,6 +2146,122 @@ module WasmCompiler =
                     | Function functionDecl -> Some(functionDecl.Name, functionDecl)
                     | _ -> None)
                 |> Map.ofList
+
+            let isIgnoredPureBuiltin (expr: Expr) =
+                let pureName (name: string) =
+                    let lowered = name.ToLowerInvariant()
+                    lowered = "sqrt" || lowered = "bytelength" || lowered = "vec2add"
+
+                match expr.Kind with
+                | Call({ Kind = Name name }, _) when pureName name && not (Map.containsKey name signatures) -> true
+                | ColonCall({ Kind = Name _ }, name, _) when pureName name -> true
+                | _ -> false
+
+            let rec loopBreaksOut (statements: Statement list) =
+                statements
+                |> List.exists (fun statement ->
+                    match statement.Kind with
+                    | Break
+                    | BreakLabel _ -> true
+                    | If(_, yes, no) -> loopBreaksOut yes || loopBreaksOut no
+                    | Switch(_, cases, defaultBody) ->
+                        (cases |> List.exists (fun case -> loopBreaksOut case.Arm))
+                        || (defaultBody |> Option.exists loopBreaksOut)
+                    | Labeled(_, inner) -> loopBreaksOut [ inner ]
+                    | DaoWrapped(_, _, inner) -> loopBreaksOut [ inner ]
+                    | While _
+                    | For _
+                    | ForIn _ -> false
+                    | _ -> false)
+
+            let rec loopAllocationPosition (statements: Statement list) =
+                let rec isStringish (expr: Expr) =
+                    match expr.Kind with
+                    | Text _ -> true
+                    | Interpolated _ -> true
+                    | Binary("+", left, right) ->
+                        isStringish left || isStringish right
+                    | _ -> false
+
+                let rec expr (value: Expr) =
+                    match value.Kind with
+                    | Interpolated _ -> Some value.Span.Start
+                    | Binary("+", left, right) when isStringish left || isStringish right ->
+                        Some value.Span.Start
+                    | ColonCall(receiver, methodName, args) when
+                        ignoreCaseEquals methodName "Append"
+                        || ignoreCaseEquals methodName "Resize"
+                        ->
+                        Some value.Span.Start
+                    | Member(receiver, _) -> expr receiver
+                    | Call(callee, args) ->
+                        expr callee
+                        |> Option.orElseWith (fun () -> args |> List.tryPick expr)
+                    | ColonCall(receiver, _, args) ->
+                        expr receiver
+                        |> Option.orElseWith (fun () -> args |> List.tryPick expr)
+                    | Table elements -> elements |> List.tryPick expr
+                    | Binary(_, left, right) -> expr left |> Option.orElseWith (fun () -> expr right)
+                    | Unary(_, operand) -> expr operand
+                    | IfExpression(condition, yes, no) ->
+                        expr condition
+                        |> Option.orElseWith (fun () -> expr yes)
+                        |> Option.orElseWith (fun () -> expr no)
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        expr discriminant
+                        |> Option.orElseWith (fun () ->
+                            cases
+                            |> List.tryPick (fun case ->
+                                case.Values
+                                |> List.tryPick expr
+                                |> Option.orElseWith (fun () -> expr case.Arm)))
+                        |> Option.orElseWith (fun () -> defaultArm |> Option.bind expr)
+                    | RecordLiteral(_, fields) ->
+                        fields |> List.tryPick (fun (_, fieldValue) -> expr fieldValue)
+                    | Lambda(_, body) -> expr body
+                    | LabeledBlock(_, body) -> statements' body
+                    | _ -> None
+
+                and statement (item: Statement) =
+                    match item.Kind with
+                    | Variable(_, _, initial) -> initial |> Option.bind expr
+                    | StatementKind.Constant(_, _, initial) -> expr initial
+                    | Assignment(target, value)
+                    | CompoundAssignment(target, _, value) ->
+                        expr target |> Option.orElseWith (fun () -> expr value)
+                    | ExpressionStatement value -> expr value
+                    | Return value -> value |> Option.bind expr
+                    | If(condition, yes, no) ->
+                        expr condition
+                        |> Option.orElseWith (fun () -> statements' yes)
+                        |> Option.orElseWith (fun () -> statements' no)
+                    | While(condition, body) ->
+                        expr condition |> Option.orElseWith (fun () -> statements' body)
+                    | For(initial, condition, increment, body) ->
+                        statement initial
+                        |> Option.orElseWith (fun () -> expr condition)
+                        |> Option.orElseWith (fun () -> statement increment)
+                        |> Option.orElseWith (fun () -> statements' body)
+                    | ForIn(_, _, collection, body) ->
+                        expr collection |> Option.orElseWith (fun () -> statements' body)
+                    | DaoWrapped(_, _, inner) -> statement inner
+                    | Switch(discriminant, cases, defaultBody) ->
+                        expr discriminant
+                        |> Option.orElseWith (fun () ->
+                            cases
+                            |> List.tryPick (fun case ->
+                                case.Values
+                                |> List.tryPick expr
+                                |> Option.orElseWith (fun () -> statements' case.Arm)))
+                        |> Option.orElseWith (fun () -> defaultBody |> Option.bind statements')
+                    | Labeled(_, inner) -> statement inner
+                    | BreakLabel(_, value) -> value |> Option.bind expr
+                    | _ -> None
+
+                and statements' (items: Statement list) =
+                    items |> List.tryPick statement
+
+                statements' statements
 
             let usedDaoAspectNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
 
@@ -2166,6 +2287,14 @@ module WasmCompiler =
                 | _ -> ()
 
             for KeyValue(name, aspect) in daoAspects do
+                if aspect.Advices.IsEmpty then
+                    abort "E021" "A DAOP aspect must contain at least one advice block" aspect.Span.Start
+
+                match aspect.Advices |> List.tryFind (fun advice -> advice.Body.IsEmpty) with
+                | Some emptyAdvice ->
+                    abort "E021" "A DAOP advice block must not be empty" emptyAdvice.Span.Start
+                | None -> ()
+
                 if Map.containsKey name signatures then
                     abort
                         "E235"
@@ -2174,7 +2303,7 @@ module WasmCompiler =
 
                 if not (usedDaoAspectNames.Contains name) then
                     abort
-                        "E241"
+                        "E230"
                         ("DAOP aspect '" + name + "' is never applied by a !: contract")
                         aspect.Span.Start
 
@@ -2325,6 +2454,7 @@ module WasmCompiler =
                 let mutable variablePosition: Position option = None
                 let mutable allocationPosition: Position option = None
                 let mutable writePosition: Position option = None
+                let mutable resizePosition: Position option = None
 
                 let markAllocation (position: Position) =
                     if allocationPosition.IsNone then
@@ -2341,9 +2471,13 @@ module WasmCompiler =
                         walkExpression callee
                         args |> List.iter walkExpression
                     | ColonCall(receiver, methodName, args) ->
-                        if ignoreCaseEquals methodName "Set" then
+                        if ignoreCaseEquals methodName "Set" || ignoreCaseEquals methodName "Append" then
                             if writePosition.IsNone then
                                 writePosition <- Some expr.Span.Start
+
+                        if ignoreCaseEquals methodName "Append" || ignoreCaseEquals methodName "Resize" then
+                            if resizePosition.IsNone then
+                                resizePosition <- Some expr.Span.Start
 
                         if
                             ignoreCaseEquals methodName "Append"
@@ -2445,7 +2579,7 @@ module WasmCompiler =
                         walkStatement item
 
                 walkStatements statements
-                variablePosition, allocationPosition, writePosition
+                variablePosition, allocationPosition, writePosition, resizePosition
 
             let rec daoGuaranteedProceedExpression (expr: Expr) =
                 match expr.Kind with
@@ -2526,7 +2660,7 @@ module WasmCompiler =
                     | Ty.Table _ -> ()
                     | _ ->
                         abort
-                            "E230"
+                            "E116"
                             "A DAOP aspect target must be table<T>"
                             aspect.Span.Start
                 | None -> ()
@@ -2546,22 +2680,38 @@ module WasmCompiler =
                             "afterThrowing is not supported: table failures are Wasm traps, which cannot be caught"
                             advice.Span.Start
 
-                    let mutableVariable, _, writePosition = daoFindStateOrAllocation advice.Body
+                    let mutableVariable, _, writePosition, resizePosition =
+                        daoFindStateOrAllocation advice.Body
 
                     if mutableVariable.IsSome then
                         abort
-                            "E239"
+                            "E247"
                             "DAOP aspect advice must be stateless: use const, not var"
                             mutableVariable.Value
 
                     if
                         writePosition.IsSome
-                        && (aspect.Advices |> List.exists (fun item -> item.Operation = Write))
+                        && (aspect.Advices
+                            |> List.exists (fun item ->
+                                item.Operation = Write || item.Operation = Append))
                     then
                         abort
-                            "E233"
+                            "E240"
                             "DAOP Write advice must not write to a table recursively"
                             writePosition.Value
+
+                    if
+                        resizePosition.IsSome
+                        && (aspect.Advices
+                            |> List.exists (fun item ->
+                                item.Operation = Iterate
+                                || item.Operation = ForEach
+                                || item.Operation = Slice))
+                    then
+                        abort
+                            "E241"
+                            "Aspect advice for Iterate or Slice must not Append/Resize a table"
+                            resizePosition.Value
 
                     if daoContainsReturn advice.Body then
                         abort "E234" "return is not allowed inside DAOP aspect advice" advice.Span.Start
@@ -2581,14 +2731,14 @@ module WasmCompiler =
                             | Ty.Table targetElement when targetElement = parameterElement -> aspect
                             | Ty.Table targetElement ->
                                 abort
-                                    "E230"
+                                    "E116"
                                     ("DAOP aspect target table<"
                                      + format targetElement
                                      + "> is incompatible with table<"
                                      + format parameterElement
                                      + ">")
                                     pos
-                            | _ -> abort "E230" "A DAOP aspect target must be table<T>" aspect.Span.Start
+                            | _ -> abort "E116" "A DAOP aspect target must be table<T>" aspect.Span.Start
                         | _ -> aspect
                     | None -> abort "E231" ("Unknown DAOP aspect or contract: " + name) pos
 
@@ -2660,7 +2810,15 @@ module WasmCompiler =
 
                     match tryConstEval condition with
                     | Some(CVBool true) -> entries
-                    | Some(CVBool false) -> []
+                    | Some(CVBool false) ->
+                        match condition.Kind with
+                        | Name _ -> []
+                        | Unary("!", { Kind = Name _ }) -> []
+                        | _ ->
+                            abort
+                                "E242"
+                                "A constant-false DAOP !? condition must be a named debug flag, not a compound dead expression"
+                                condition.Span.Start
                     | Some _ -> abort "E236" "DAOP !? condition must be bool" condition.Span.Start
                     | None ->
                         entries
@@ -3420,7 +3578,7 @@ module WasmCompiler =
                 | LabeledBlock _ ->
                     compileLabeledBlock locals expr
                 | PipeVariant _ ->
-                    abort "E216" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
+                    abort "E022" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
                 | Lambda _ ->
                     abort
                         "E105"
@@ -3732,7 +3890,7 @@ module WasmCompiler =
 
                     if daoAspects.ContainsKey name then
                         abort
-                            "E240"
+                            "E246"
                             ("DAOP aspect '" + name + "' cannot be called as a function; bind it with !:")
                             expr.Span.Start
 
@@ -3811,7 +3969,7 @@ module WasmCompiler =
 
                                 if not destinationHasContract then
                                     abort
-                                        "E244"
+                                        "E239"
                                         ("DAOP contract on '" + argumentName
                                          + "' would be stripped when calling '" + name + "'")
                                         arg.Span.Start
@@ -5319,6 +5477,15 @@ module WasmCompiler =
                             @ releaseReceiver ()
                             @ [ LocalGet boolLocal ]
                         | name, [] when ignoreCaseEquals name "Unwrap" ->
+                            (match receiver.Kind with
+                             | Name optionName when optionSafeNames.Contains optionName -> ()
+                             | _ when owner.IsSome -> ()
+                             | _ ->
+                                 abort
+                                     "E226"
+                                     "option:Unwrap() requires a dominating x:IsSome() check"
+                                     expr.Span.Start)
+
                             payload,
                             value
                             @ [ LocalSet optionLocal
@@ -5378,6 +5545,15 @@ module WasmCompiler =
                             @ releaseReceiver ()
                             @ [ LocalGet boolLocal ]
                         | name, [] when ignoreCaseEquals name "Unwrap" ->
+                            (match receiver.Kind with
+                             | Name resultName when optionSafeNames.Contains resultName -> ()
+                             | _ when owner.IsSome -> ()
+                             | _ ->
+                                 abort
+                                     "E226"
+                                     "result:Unwrap() requires a dominating x:IsOk() check"
+                                     expr.Span.Start)
+
                             okType,
                             value
                             @ [ LocalSet resultObjectLocal
@@ -5390,6 +5566,15 @@ module WasmCompiler =
                             @ releaseReceiver ()
                             @ [ LocalGet resultLocal ]
                         | name, [] when ignoreCaseEquals name "UnwrapErr" ->
+                            (match receiver.Kind with
+                             | Name resultName when optionSafeNames.Contains resultName -> ()
+                             | _ when owner.IsSome -> ()
+                             | _ ->
+                                 abort
+                                     "E226"
+                                     "result:UnwrapErr() requires a dominating x:IsErr() check"
+                                     expr.Span.Start)
+
                             let errorLocal = allocateLocal (storageType errorType)
 
                             errorType,
@@ -5487,6 +5672,47 @@ module WasmCompiler =
                     let lt, lc = expression locals left
                     let rt, rc = expression locals right
                     require lt rt
+
+                    if owner.IsNone && (op = "==" || op = "!=") && lt = Ty.Float then
+                        let isNaNCheck =
+                            op = "!="
+                            && (match left.Kind, right.Kind with
+                                | Name a, Name b -> a = b
+                                | _ -> false)
+
+                        if not isNaNCheck then
+                            abort
+                                "E115"
+                                "Direct float equality is forbidden; use math:approxEqual(a, b, eps), except for x != x NaN checks"
+                                expr.Span.Start
+
+                    if
+                        owner.IsNone
+                        && (op = "==" || op = "!=")
+                        && (match lt with
+                            | Ty.Option _
+                            | Ty.Result _ -> true
+                            | _ -> false)
+                    then
+                        abort
+                            "E117"
+                            "Compare option/result payloads only after unwrapping, not the wrappers"
+                            expr.Span.Start
+
+                    if owner.IsNone && (op = "/" || op = "%") && lt = Ty.Int then
+                        match right.Kind with
+                        | Name divisor ->
+                            let constantNonZero =
+                                match tryConstEval right with
+                                | Some(CVInt value) -> value <> 0
+                                | _ -> false
+
+                            if not constantNonZero && not (divisorSafeNames.Contains divisor) then
+                                abort
+                                    "E227"
+                                    "Integer division requires an explicit prior check that the divisor is non-zero"
+                                    right.Span.Start
+                        | _ -> ()
 
                     if lt = Ty.String then
                         match op with
@@ -5940,6 +6166,9 @@ module WasmCompiler =
                 if not hasDefault && not exhaustive then
                     abort "E214" "switch requires an else arm" position
 
+                if owner.IsNone && hasDefault && exhaustive then
+                    abort "E228" "The else arm is unreachable because the switch is exhaustive" position
+
                 discType, discTemp, discOwnedCode, matches, exhaustive
 
             // Allocation is compilation-local; block scopes can reuse names, never indices.
@@ -6122,6 +6351,12 @@ module WasmCompiler =
 
                     locals, offset, code @ value @ cleanup @ [ FunctionReturn(Some(storageType returnType)) ], data
                 | ExpressionStatement({ Kind = Call _ } as expr) ->
+                    if owner.IsNone && isIgnoredPureBuiltin expr then
+                        abort
+                            "E251"
+                            "Result of a pure built-in function must be used or explicitly assigned"
+                            expr.Span.Start
+
                     let actual, value =
                         if automatic then
                             managedExpression locals expr
@@ -6170,8 +6405,37 @@ module WasmCompiler =
                         | Some(CVBool false) -> loops
                         | _ -> nestedLoops
 
-                    let _, nextOffset, yesCode, yesData = block locals offset data yesLoops yes
+                    let savedOptionNames = optionSafeNames |> Seq.toArray
+                    let savedDivisorNames = divisorSafeNames |> Seq.toArray
 
+                    let restoreGuardNames () =
+                        optionSafeNames.Clear()
+                        optionSafeNames.UnionWith(savedOptionNames)
+                        divisorSafeNames.Clear()
+                        divisorSafeNames.UnionWith(savedDivisorNames)
+
+                    let addPositiveGuards () =
+                        match condition.Kind with
+                        | Binary("!=", { Kind = Name divisor }, { Kind = Integer 0 })
+                        | Binary("!=", { Kind = Integer 0 }, { Kind = Name divisor }) ->
+                            divisorSafeNames.Add divisor |> ignore
+                        | ColonCall({ Kind = Name optionName }, methodName, []) when
+                            ignoreCaseEquals methodName "IsSome"
+                            || ignoreCaseEquals methodName "IsOk"
+                            || ignoreCaseEquals methodName "IsErr"
+                            ->
+                            optionSafeNames.Add optionName |> ignore
+                        | _ -> ()
+
+                    addPositiveGuards ()
+
+                    let yesResult =
+                        try
+                            block locals offset data yesLoops yes
+                        finally
+                            restoreGuardNames ()
+
+                    let _, nextOffset, yesCode, yesData = yesResult
                     let _, finalOffset, noCode, finalData =
                         block locals nextOffset yesData noLoops no
 
@@ -6217,6 +6481,25 @@ module WasmCompiler =
 
                     locals, finalOffset, code @ discCode @ [ LocalSet discTemp ] @ chainCode, finalData
                 | For(initial, condition, increment, body) ->
+                    (match initial.Kind with
+                     | Variable(_, counterType, _)
+                     | StatementKind.Constant(_, counterType, _) ->
+                         if owner.IsNone && primitive initial.Span.Start counterType = Ty.Float then
+                             abort
+                                 "E118"
+                                 "A for-loop counter must be int, not float"
+                                 initial.Span.Start
+                     | _ -> ())
+
+                    if not automatic && owner.IsNone then
+                        match loopAllocationPosition body with
+                        | Some position ->
+                            abort
+                                "E229"
+                                "A loop in manual ownership mode must not perform string or table allocation"
+                                position
+                        | None -> ()
+
                     let label = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- None
 
@@ -6294,6 +6577,15 @@ module WasmCompiler =
                     @ forCleanup,
                     finalData
                 | ForIn(itemName, itemType, collection, body) ->
+                    if not automatic && owner.IsNone then
+                        match loopAllocationPosition body with
+                        | Some position ->
+                            abort
+                                "E229"
+                                "A loop in manual ownership mode must not perform string or table allocation"
+                                position
+                        | None -> ()
+
                     let sp = statement.Span
                     let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
                     let stmt (kind: StatementKind): Statement = { Kind = kind; Span = sp }
@@ -6359,6 +6651,26 @@ module WasmCompiler =
 
                     if t <> Ty.Bool then
                         abort "E105" "while condition must be bool" condition.Span.Start
+
+                    if not automatic && owner.IsNone then
+                        match loopAllocationPosition body with
+                        | Some position ->
+                            abort
+                                "E229"
+                                "A loop in manual ownership mode must not perform string or table allocation"
+                                position
+                        | None -> ()
+
+                    if
+                        tryConstEval condition = Some(CVBool true)
+                        && owner.IsNone
+                        && main.Name <> "main"
+                        && not (loopBreaksOut body || daoContainsReturn body)
+                    then
+                        abort
+                            "E252"
+                            "while (true) in a non-main function must contain a break or return"
+                            statement.Span.Start
 
                     let cleanupDepth = managedScopes.Count
 
@@ -7276,6 +7588,12 @@ module WasmCompiler =
                         else
                             locals, offset, code @ value @ [ LocalSet index ], data
                 | ExpressionStatement({ Kind = ColonCall _ } as expr) ->
+                    if owner.IsNone && isIgnoredPureBuiltin expr then
+                        abort
+                            "E251"
+                            "Result of a pure built-in function must be used or explicitly assigned"
+                            expr.Span.Start
+
                     let actual, value =
                         if automatic then
                             managedExpression locals expr
@@ -7462,11 +7780,11 @@ module WasmCompiler =
                                 && (operation = Read || operation = Write)
                             then
                                 for advice in applicable do
-                                    let _, allocation, _ = daoFindStateOrAllocation advice.Body
+                                    let _, allocation, _, _ = daoFindStateOrAllocation advice.Body
 
                                     if allocation.IsSome then
                                         abort
-                                            "E242"
+                                            "E248"
                                             "DAOP advice for a hot Read/Write operation in manual ownership mode must not allocate"
                                             allocation.Value
 

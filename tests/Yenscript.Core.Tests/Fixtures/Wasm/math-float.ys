@@ -4,15 +4,15 @@ using package math;
 from math import *;
 
 fn main() {
-    if (math:sqrt(9.0) == 3.0) { console:print("sqrt"); }
-    if (math:floor(2.9) == 2.0) { console:print("floor"); }
-    if (math:ceil(2.1) == 3.0) { console:print("ceil"); }
-    if (math:trunc(-2.9) == -2.0) { console:print("trunc"); }
-    if (math:round(2.5) == 2.0 && math:round(3.5) == 4.0) { console:print("round"); }
-    if (math:fabs(-3.5) == 3.5) { console:print("fabs"); }
-    if (math:fmin(1.0, 2.0) == 1.0 && math:fmax(1.0, 2.0) == 2.0) { console:print("minmax"); }
-    if (math:fclamp(5.0, 0.0, 1.0) == 1.0) { console:print("clamp"); }
-    if (math:copysign(2.0, -1.0) == -2.0) { console:print("copysign"); }
+    if (math:approxEqual(math:sqrt(9.0), 3.0, 0.0001)) { console:print("sqrt"); }
+    if (math:approxEqual(math:floor(2.9), 2.0, 0.0001)) { console:print("floor"); }
+    if (math:approxEqual(math:ceil(2.1), 3.0, 0.0001)) { console:print("ceil"); }
+    if (math:approxEqual(math:trunc(-2.9), -2.0, 0.0001)) { console:print("trunc"); }
+    if (math:approxEqual(math:round(2.5), 2.0, 0.0001) && math:approxEqual(math:round(3.5), 4.0, 0.0001)) { console:print("round"); }
+    if (math:approxEqual(math:fabs(-3.5), 3.5, 0.0001)) { console:print("fabs"); }
+    if (math:approxEqual(math:fmin(1.0, 2.0), 1.0, 0.0001) && math:approxEqual(math:fmax(1.0, 2.0), 2.0, 0.0001)) { console:print("minmax"); }
+    if (math:approxEqual(math:fclamp(5.0, 0.0, 1.0), 1.0, 0.0001)) { console:print("clamp"); }
+    if (math:approxEqual(math:copysign(2.0, -1.0), -2.0, 0.0001)) { console:print("copysign"); }
     if (math:pi() > 3.14 && math:pi() < 3.15) { console:print("pi"); }
     if (math:e() > 2.71 && math:e() < 2.72) { console:print("e"); }
 }

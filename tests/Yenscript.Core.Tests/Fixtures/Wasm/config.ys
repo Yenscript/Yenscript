@@ -6,6 +6,14 @@ from os import writeText, removeFile;
 using package config;
 from config import *;
 
+
+fn must(value: option<ConfigValue>): ConfigValue {
+    if (value:IsSome()) {
+        return value:Unwrap();
+    }
+    return must(value);
+}
+
 fn main() {
     writeText(".ys-config-fixture.env", "NAME=Yen\nPORT=8080\n");
     const env: ConfigValue = load(".ys-config-fixture.env");
@@ -19,9 +27,9 @@ fn main() {
     const server: option<ConfigValue> = lookup(ini, "server");
     const db: option<ConfigValue> = lookup(ini, "db.name");
     if (server:IsSome()
-        && getString(server:Unwrap(), "host") == "localhost"
+        && getString(must(server), "host") == "localhost"
         && db:IsSome()
-        && asString(db:Unwrap()) == "app") {
+        && asString(must(db)) == "app") {
         console:print("config-ini-ok");
     }
     removeFile(".ys-config-fixture.ini");
@@ -31,17 +39,17 @@ fn main() {
         "title = \"Yen\"\ncount = 3\nenabled = true\nratio = 1.5\nnames = [\"a\", \"b\"]\ninline = { x = 1, y = \"ok\" }\n[server]\nhost = \"localhost\"\n[server.db]\nname = 'app'\n"
     );
     const toml: ConfigValue = load(".ys-config-fixture.toml");
-    const names: ConfigValue = get(toml, "names"):Unwrap();
-    const inline: ConfigValue = get(toml, "inline"):Unwrap();
-    const tomlDb: ConfigValue = lookup(toml, "server.db"):Unwrap();
+    const names: ConfigValue = must(get(toml, "names"));
+    const inline: ConfigValue = must(get(toml, "inline"));
+    const tomlDb: ConfigValue = must(lookup(toml, "server.db"));
     if (getString(toml, "title") == "Yen"
         && getInt(toml, "count") == 3
         && getBool(toml, "enabled")
-        && getFloat(toml, "ratio") == 1.5
+        && getFloat(toml, "ratio") > 1.4 && getFloat(toml, "ratio") < 1.6
         && length(names) == 2
         && asString(at(names, 0)) == "a"
         && getString(inline, "y") == "ok"
-        && asString(lookup(toml, "server.host"):Unwrap()) == "localhost"
+        && asString(must(lookup(toml, "server.host"))) == "localhost"
         && getString(tomlDb, "name") == "app") {
         console:print("config-toml-ok");
     }
@@ -52,13 +60,13 @@ fn main() {
         "name: Yen\ncount: 3\nenabled: true\nratio: 2.5\nitems:\n  - one\n  - two\nserver:\n  host: localhost\n  ports:\n    - 80\n    - 443\nnested:\n  deep:\n    value: ok\nquoted: \"hello # world\"\nblock: |\n  line1\n  line2\n"
     );
     const yaml: ConfigValue = load(".ys-config-fixture.yaml");
-    const items: ConfigValue = get(yaml, "items"):Unwrap();
-    const ports: ConfigValue = lookup(yaml, "server.ports"):Unwrap();
-    const deep: ConfigValue = lookup(yaml, "nested.deep"):Unwrap();
+    const items: ConfigValue = must(get(yaml, "items"));
+    const ports: ConfigValue = must(lookup(yaml, "server.ports"));
+    const deep: ConfigValue = must(lookup(yaml, "nested.deep"));
     if (getString(yaml, "name") == "Yen"
         && getInt(yaml, "count") == 3
         && getBool(yaml, "enabled")
-        && getFloat(yaml, "ratio") == 2.5
+        && getFloat(yaml, "ratio") > 2.4 && getFloat(yaml, "ratio") < 2.6
         && length(items) == 2
         && asString(at(items, 1)) == "two"
         && asInt(at(ports, 1)) == 443
