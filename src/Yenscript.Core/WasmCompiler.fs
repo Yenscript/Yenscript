@@ -2135,6 +2135,49 @@ module WasmCompiler =
 
             let daoAspects = daoAspectList |> Map.ofList
 
+            let functionDeclarations =
+                syntax.Members
+                |> List.choose (function
+                    | Function functionDecl -> Some(functionDecl.Name, functionDecl)
+                    | _ -> None)
+                |> Map.ofList
+
+            let usedDaoAspectNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+            let rec collectDaoBindingNames (binding: DaoBinding) =
+                match binding with
+                | DaoAspectName name
+                | DaoAspectList [ name ] -> usedDaoAspectNames.Add name |> ignore
+                | DaoAspectList names ->
+                    names |> List.iter (fun name -> usedDaoAspectNames.Add name |> ignore)
+                | DaoGroup(aspectName, _, _) -> usedDaoAspectNames.Add aspectName |> ignore
+                | DaoAdd(left, aspectName) ->
+                    collectDaoBindingNames left
+                    usedDaoAspectNames.Add aspectName |> ignore
+                | DaoRemove(left, _)
+                | DaoConditional(left, _)
+                | DaoUnionTarget(left, _, _) -> collectDaoBindingNames left
+
+            for memberSyntax in syntax.Members do
+                match memberSyntax with
+                | Function functionDecl ->
+                    for parameter in functionDecl.Parameters do
+                        parameter.Dao |> Option.iter collectDaoBindingNames
+                | _ -> ()
+
+            for KeyValue(name, aspect) in daoAspects do
+                if Map.containsKey name signatures then
+                    abort
+                        "E235"
+                        ("DAOP aspect name conflicts with function: " + name)
+                        aspect.Span.Start
+
+                if not (usedDaoAspectNames.Contains name) then
+                    abort
+                        "E241"
+                        ("DAOP aspect '" + name + "' is never applied by a !: contract")
+                        aspect.Span.Start
+
             let daoBindings =
                 System.Collections.Generic.Dictionary<string, DaoParameterBinding>(System.StringComparer.Ordinal)
 
@@ -2278,7 +2321,216 @@ module WasmCompiler =
 
                 statementsHaveReturn statements
 
+            let daoFindStateOrAllocation (statements: Statement list) =
+                let mutable variablePosition: Position option = None
+                let mutable allocationPosition: Position option = None
+                let mutable writePosition: Position option = None
+
+                let markAllocation (position: Position) =
+                    if allocationPosition.IsNone then
+                        allocationPosition <- Some position
+
+                let rec walkExpression (expr: Expr) =
+                    match expr.Kind with
+                    | Call(callee, args) ->
+                        (match callee.Kind with
+                         | Name name when ignoreCaseEquals name "map" || ignoreCaseEquals name "filter" ->
+                             markAllocation expr.Span.Start
+                         | _ -> ())
+
+                        walkExpression callee
+                        args |> List.iter walkExpression
+                    | ColonCall(receiver, methodName, args) ->
+                        if ignoreCaseEquals methodName "Set" then
+                            if writePosition.IsNone then
+                                writePosition <- Some expr.Span.Start
+
+                        if
+                            ignoreCaseEquals methodName "Append"
+                            || ignoreCaseEquals methodName "Resize"
+                            || ignoreCaseEquals methodName "__Slice"
+                            || ignoreCaseEquals methodName "__FilterBy"
+                        then
+                            markAllocation expr.Span.Start
+
+                        walkExpression receiver
+                        args |> List.iter walkExpression
+                    | Member(receiver, _) -> walkExpression receiver
+                    | Table elements ->
+                        markAllocation expr.Span.Start
+                        elements |> List.iter walkExpression
+                    | Binary("+", left, right) ->
+                        markAllocation expr.Span.Start
+                        walkExpression left
+                        walkExpression right
+                    | Binary(_, left, right) ->
+                        walkExpression left
+                        walkExpression right
+                    | Unary(_, operand) -> walkExpression operand
+                    | Interpolated parts ->
+                        markAllocation expr.Span.Start
+
+                        for part in parts do
+                            match part with
+                            | LiteralPart _ -> ()
+                            | HolePart hole -> walkExpression hole
+                    | IfExpression(condition, yes, no) ->
+                        walkExpression condition
+                        walkExpression yes
+                        walkExpression no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        walkExpression discriminant
+
+                        for case in cases do
+                            case.Values |> List.iter walkExpression
+                            walkExpression case.Arm
+
+                        defaultArm |> Option.iter walkExpression
+                    | RecordLiteral(_, fields) ->
+                        markAllocation expr.Span.Start
+                        fields |> List.iter (fun (_, value) -> walkExpression value)
+                    | Lambda(_, body) -> walkExpression body
+                    | LabeledBlock(_, body) -> walkStatements body
+                    | _ -> ()
+
+                and walkStatement (statement: Statement) =
+                    match statement.Kind with
+                    | Variable(_, _, initial) ->
+                        if variablePosition.IsNone then
+                            variablePosition <- Some statement.Span.Start
+
+                        initial |> Option.iter walkExpression
+                    | StatementKind.Constant(_, _, initial) -> walkExpression initial
+                    | Assignment(target, value)
+                    | CompoundAssignment(target, _, value) ->
+                        if writePosition.IsNone then
+                            writePosition <- Some statement.Span.Start
+
+                        walkExpression target
+                        walkExpression value
+                    | ExpressionStatement expr -> walkExpression expr
+                    | Return value -> value |> Option.iter walkExpression
+                    | If(condition, yes, no) ->
+                        walkExpression condition
+                        walkStatements yes
+                        walkStatements no
+                    | While(condition, body) ->
+                        walkExpression condition
+                        walkStatements body
+                    | For(initial, condition, increment, body) ->
+                        walkStatement initial
+                        walkExpression condition
+                        walkStatement increment
+                        walkStatements body
+                    | ForIn(_, _, collection, body) ->
+                        walkExpression collection
+                        walkStatements body
+                    | DaoWrapped(_, _, inner) -> walkStatement inner
+                    | Switch(discriminant, cases, defaultBody) ->
+                        walkExpression discriminant
+
+                        for case in cases do
+                            case.Values |> List.iter walkExpression
+                            walkStatements case.Arm
+
+                        defaultBody |> Option.iter walkStatements
+                    | Labeled(_, inner) -> walkStatement inner
+                    | BreakLabel(_, value) -> value |> Option.iter walkExpression
+                    | Break
+                    | Continue
+                    | ContinueLabel _ -> ()
+
+                and walkStatements (items: Statement list) =
+                    for item in items do
+                        walkStatement item
+
+                walkStatements statements
+                variablePosition, allocationPosition, writePosition
+
+            let rec daoGuaranteedProceedExpression (expr: Expr) =
+                match expr.Kind with
+                | Call({ Kind = Name name }, []) when ignoreCaseEquals name "proceed" -> true
+                | Call(callee, args) ->
+                    daoGuaranteedProceedExpression callee
+                    || args |> List.exists daoGuaranteedProceedExpression
+                | ColonCall(receiver, _, args) ->
+                    daoGuaranteedProceedExpression receiver
+                    || args |> List.exists daoGuaranteedProceedExpression
+                | Member(receiver, _) -> daoGuaranteedProceedExpression receiver
+                | Table elements -> elements |> List.exists daoGuaranteedProceedExpression
+                | Binary(_, left, right) ->
+                    daoGuaranteedProceedExpression left
+                    || daoGuaranteedProceedExpression right
+                | Unary(_, operand) -> daoGuaranteedProceedExpression operand
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> daoGuaranteedProceedExpression hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, yes, no) ->
+                    daoGuaranteedProceedExpression condition
+                    || (daoGuaranteedProceedExpression yes
+                        && daoGuaranteedProceedExpression no)
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    daoGuaranteedProceedExpression discriminant
+                    || (defaultArm.IsSome
+                        && (cases
+                            |> List.forall (fun case ->
+                               List.exists daoGuaranteedProceedExpression case.Values
+                               || daoGuaranteedProceedExpression case.Arm)))
+                | RecordLiteral(_, fields) ->
+                    fields
+                    |> List.exists (fun (_, value) -> daoGuaranteedProceedExpression value)
+                | LabeledBlock(_, body) -> daoGuaranteedProceedStatements body
+                | _ -> false
+
+            and daoGuaranteedProceedStatement (statement: Statement) =
+                match statement.Kind with
+                | Variable(_, _, initial) -> initial |> Option.exists daoGuaranteedProceedExpression
+                | StatementKind.Constant(_, _, initial) -> daoGuaranteedProceedExpression initial
+                | Assignment(target, value)
+                | CompoundAssignment(target, _, value) ->
+                    daoGuaranteedProceedExpression target
+                    || daoGuaranteedProceedExpression value
+                | ExpressionStatement expr -> daoGuaranteedProceedExpression expr
+                | If(condition, yes, no) ->
+                    daoGuaranteedProceedExpression condition
+                    || (daoGuaranteedProceedStatements yes && daoGuaranteedProceedStatements no)
+                | While(condition, _) -> daoGuaranteedProceedExpression condition
+                | For(initial, condition, _, _) ->
+                    daoGuaranteedProceedStatement initial
+                    || daoGuaranteedProceedExpression condition
+                | ForIn(_, _, collection, _) -> daoGuaranteedProceedExpression collection
+                | Switch(discriminant, cases, defaultBody) ->
+                    daoGuaranteedProceedExpression discriminant
+                    || (defaultBody.IsSome
+                        && (cases
+                            |> List.forall (fun case ->
+                               case.Values |> List.exists daoGuaranteedProceedExpression
+                               || daoGuaranteedProceedStatements case.Arm)))
+                | DaoWrapped(_, _, inner) -> daoGuaranteedProceedStatement inner
+                | Labeled(_, inner) -> daoGuaranteedProceedStatement inner
+                | BreakLabel(_, value) -> value |> Option.exists daoGuaranteedProceedExpression
+                | Return _
+                | Break
+                | Continue
+                | ContinueLabel _ -> false
+
+            and daoGuaranteedProceedStatements (statements: Statement list) =
+                statements |> List.exists daoGuaranteedProceedStatement
+
             for KeyValue(_, aspect) in daoAspects do
+                match aspect.TargetType with
+                | Some targetType ->
+                    match primitive aspect.Span.Start targetType with
+                    | Ty.Table _ -> ()
+                    | _ ->
+                        abort
+                            "E230"
+                            "A DAOP aspect target must be table<T>"
+                            aspect.Span.Start
+                | None -> ()
+
                 for advice in aspect.Advices do
                     if not (daoOperationSupported advice.Operation) then
                         abort
@@ -2294,13 +2546,50 @@ module WasmCompiler =
                             "afterThrowing is not supported: table failures are Wasm traps, which cannot be caught"
                             advice.Span.Start
 
+                    let mutableVariable, _, writePosition = daoFindStateOrAllocation advice.Body
+
+                    if mutableVariable.IsSome then
+                        abort
+                            "E239"
+                            "DAOP aspect advice must be stateless: use const, not var"
+                            mutableVariable.Value
+
+                    if
+                        writePosition.IsSome
+                        && (aspect.Advices |> List.exists (fun item -> item.Operation = Write))
+                    then
+                        abort
+                            "E233"
+                            "DAOP Write advice must not write to a table recursively"
+                            writePosition.Value
+
                     if daoContainsReturn advice.Body then
                         abort "E234" "return is not allowed inside DAOP aspect advice" advice.Span.Start
 
-            let rec resolveDaoBinding (parameterName: string) (span: SourceSpan) (binding: DaoBinding) =
+            let rec resolveDaoBinding
+                (parameterName: string)
+                (parameterType: Ty)
+                (span: SourceSpan)
+                (binding: DaoBinding)
+                =
                 let getAspect (name: string) (pos: Position) =
                     match Map.tryFind name daoAspects with
-                    | Some aspect -> aspect
+                    | Some aspect ->
+                        match aspect.TargetType, parameterType with
+                        | Some targetTypeRef, Ty.Table parameterElement ->
+                            match primitive aspect.Span.Start targetTypeRef with
+                            | Ty.Table targetElement when targetElement = parameterElement -> aspect
+                            | Ty.Table targetElement ->
+                                abort
+                                    "E230"
+                                    ("DAOP aspect target table<"
+                                     + format targetElement
+                                     + "> is incompatible with table<"
+                                     + format parameterElement
+                                     + ">")
+                                    pos
+                            | _ -> abort "E230" "A DAOP aspect target must be table<T>" aspect.Span.Start
+                        | _ -> aspect
                     | None -> abort "E231" ("Unknown DAOP aspect or contract: " + name) pos
 
                 match binding with
@@ -2347,17 +2636,17 @@ module WasmCompiler =
                             ("DAOP union target must be the bound table parameter '" + parameterName + "'")
                             targetSpan.Start
 
-                    resolveDaoBinding parameterName span left
+                    resolveDaoBinding parameterName parameterType span left
                 | DaoAdd(left, aspectName) ->
                     let aspect = getAspect aspectName span.Start
-                    let entries = resolveDaoBinding parameterName span left
+                    let entries = resolveDaoBinding parameterName parameterType span left
                     entries
                     @ [ { Aspect = aspect
                           OperationFilter = None
                           Conditions = [] } ]
                 | DaoRemove(left, aspectName) ->
                     let aspect = getAspect aspectName span.Start
-                    let entries = resolveDaoBinding parameterName span left
+                    let entries = resolveDaoBinding parameterName parameterType span left
                     let remaining =
                         entries
                         |> List.filter (fun entry -> entry.Aspect.Name <> aspect.Name)
@@ -2367,7 +2656,7 @@ module WasmCompiler =
 
                     remaining
                 | DaoConditional(left, condition) ->
-                    let entries = resolveDaoBinding parameterName span left
+                    let entries = resolveDaoBinding parameterName parameterType span left
 
                     match tryConstEval condition with
                     | Some(CVBool true) -> entries
@@ -2535,6 +2824,11 @@ module WasmCompiler =
                                 i32 1
                                 LocalSet flagLocal
                                 LocalGet resultLocal ]
+                    | Some resultLocal, None when context.ResultType <> Ty.Void ->
+                        context.ResultType,
+                        context.Code
+                        @ [ LocalSet resultLocal
+                            LocalGet resultLocal ]
                     | _ -> context.ResultType, context.Code
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
@@ -3436,6 +3730,12 @@ module WasmCompiler =
                     if Map.containsKey name locals then
                         abort "E108" "A local value is not callable" expr.Span.Start
 
+                    if daoAspects.ContainsKey name then
+                        abort
+                            "E240"
+                            ("DAOP aspect '" + name + "' cannot be called as a function; bind it with !:")
+                            expr.Span.Start
+
                     let makeTagged (tag: int) (payloadType: Ty) (payloadCode: WasmInstruction list) =
                         let temp = allocateLocal ValType.I32
                         let fields =
@@ -3496,6 +3796,26 @@ module WasmCompiler =
                     | Some(instruction, parameters, ret) ->
                         if List.length args <> List.length parameters then
                             abort "E110" "Function argument count mismatch" expr.Span.Start
+
+                        let helperDecl = Map.tryFind name functionDeclarations
+
+                        args
+                        |> List.iteri (fun index arg ->
+                            match arg.Kind with
+                            | Name argumentName when daoBindings.ContainsKey argumentName ->
+                                let destinationHasContract =
+                                    match helperDecl with
+                                    | Some declaration when index < declaration.Parameters.Length ->
+                                        declaration.Parameters.[index].Dao.IsSome
+                                    | _ -> false
+
+                                if not destinationHasContract then
+                                    abort
+                                        "E244"
+                                        ("DAOP contract on '" + argumentName
+                                         + "' would be stripped when calling '" + name + "'")
+                                        arg.Span.Start
+                            | _ -> ())
 
                         let arguments, cleanup = argumentsCode locals args parameters
                         ret, arguments @ [ instruction ] @ cleanup
@@ -7091,8 +7411,10 @@ module WasmCompiler =
                             let resultLocal, flagLocal =
                                 if resultType = Ty.Void then
                                     None, None
-                                else
+                                elif automatic && isManaged resultType then
                                     Some(allocateLocal (storageType resultType)), Some(allocateLocal ValType.I32)
+                                else
+                                    Some(allocateLocal (storageType resultType)), None
 
                             let savedProceed = daoProceed
 
@@ -7121,6 +7443,7 @@ module WasmCompiler =
                                       Numeric(ValType.I32, NumericOp.IsZero)
                                       IfBlock([ Unreachable ], [])
                                       LocalGet result ]
+                                | Some result, None -> [ LocalGet result ]
                                 | _ -> []
 
                             initialize @ bodyCode @ finish
@@ -7133,6 +7456,27 @@ module WasmCompiler =
                             let ofKind kind =
                                 applicable
                                 |> List.filter (fun advice -> advice.AdviceKind = kind)
+
+                            if
+                                not automatic
+                                && (operation = Read || operation = Write)
+                            then
+                                for advice in applicable do
+                                    let _, allocation, _ = daoFindStateOrAllocation advice.Body
+
+                                    if allocation.IsSome then
+                                        abort
+                                            "E242"
+                                            "DAOP advice for a hot Read/Write operation in manual ownership mode must not allocate"
+                                            allocation.Value
+
+                            if resultType <> Ty.Void then
+                                for advice in ofKind Around do
+                                    if not (daoGuaranteedProceedStatements advice.Body) then
+                                        abort
+                                            "E243"
+                                            "every around path for a value-returning DAOP operation must call proceed()"
+                                            advice.Span.Start
 
                             let before =
                                 ofKind Before
@@ -7263,11 +7607,12 @@ module WasmCompiler =
                         | Ty.Table _ -> ()
                         | _ ->
                             abort
-                                "E233"
+                                "E245"
                                 "A DAOP contract can only be bound to a table<T> parameter"
                                 parameter.Span.Start
 
-                        let entries = resolveDaoBinding parameter.Name parameter.Span binding
+                        let entries =
+                            resolveDaoBinding parameter.Name parameterType parameter.Span binding
 
                         if not entries.IsEmpty then
                             daoBindings.[parameter.Name] <- { Entries = entries }

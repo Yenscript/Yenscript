@@ -26,7 +26,6 @@ CASES = [
         ],
         True,
     ),
-    ("daop_missing_proceed.ys", [], False),
 ]
 
 

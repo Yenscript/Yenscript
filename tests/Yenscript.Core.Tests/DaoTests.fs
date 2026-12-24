@@ -16,6 +16,7 @@ module DaoTests =
 
     let private aspects =
         """
+fn marker() { }
 aspect A {
     before table.Read { marker(); }
     after table.Write { marker(); }
@@ -23,6 +24,9 @@ aspect A {
 }
 aspect B { before table.Read { marker(); } }
 aspect C { before table.Read { marker(); } }
+fn useA(t: table<int> !: A) { const x: int = t:Get(0); }
+fn useB(t: table<int> !: B) { const x: int = t:Get(0); }
+fn useC(t: table<int> !: C) { const x: int = t:Get(0); }
 fn main() { }
 """
 
@@ -33,7 +37,6 @@ fn main() { }
                 aspects
                 + """
 const Enabled: bool = true;
-fn marker() { }
 fn bound(t: table<int> !: A !+ B !- B !? Enabled) { const x: int = t:Get(0); }
 fn grouped(t: table<int> !: A !! { t.Read; t.Write; }) { t:Set(0, 2); }
 fn selected(t: table<int> !: A !~ { t.Write; }) { t:Set(0, 2); }
@@ -44,18 +47,12 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         Assert.DoesNotContain("$daop$", wat)
 
     [<Fact>]
-    let ``unused aspect adds no code`` () =
-        let plain = compileOk "fn marker() { } fn main() { }"
-
-        let withAspect =
-            compileOk
-                "aspect Unused { before table.Read { marker(); } } fn marker() { } fn main() { }"
-
-        Assert.Equal(plain, withAspect)
+    let ``unused aspect is rejected with E241`` () =
+        expectCode "E241" "aspect Unused { before table.Read { } } fn main() { }"
 
     [<Fact>]
     let ``contract binding requires a table parameter`` () =
-        expectCode "E233" (aspects + "fn f(x: int !: A) { }")
+        expectCode "E245" (aspects + "fn f(x: int !: A) { }")
 
     [<Fact>]
     let ``unknown aspect and unsupported operations are diagnosed`` () =
@@ -84,7 +81,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         let runtimeWat =
             compileOk(
                 aspects
-                + "fn marker() { } fn f(t: table<int> !: A !? (t.Length > 0)) { const x: int = t:Get(0); }"
+                + "fn f(t: table<int> !: A !? (t.Length > 0)) { const x: int = t:Get(0); }"
             )
 
         Assert.DoesNotContain("$daop$", runtimeWat)
@@ -108,7 +105,97 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         let wat =
             compileOk(
                 aspects
-                + "fn marker() { } fn f(a: table<int>, b: table<int> !: B) { const x: int = a:Get(0); const y: int = b:Get(0); }"
+                + "fn f(a: table<int>, b: table<int> !: B) { const x: int = a:Get(0); const y: int = b:Get(0); }"
             )
 
         Assert.DoesNotContain("$daop$", wat)
+
+    [<Fact>]
+    let ``E230 rejects an incompatible table element type`` () =
+        let invalid =
+            """
+record Enemy { hp: int; }
+record Player { hp: int; }
+aspect EnemyAspect for table<Enemy> { before table.Read { } }
+fn use(t: table<Player> !: EnemyAspect) { const x: int = t:Get(0).hp; }
+fn main() { }
+"""
+
+        expectCode "E230" invalid
+
+        let valid =
+            invalid.Replace("fn use(t: table<Player> !: EnemyAspect) { const x: int = t:Get(0).hp; }", "fn use(t: table<Enemy> !: EnemyAspect) { const x: int = t:Get(0).hp; }")
+
+        compileOk valid |> ignore
+
+    [<Fact>]
+    let ``E233 rejects a recursive table write in Write advice`` () =
+        expectCode
+            "E233"
+            "aspect R { before table.Write { t:Set(0, 1); } } fn f(t: table<int> !: R) { t:Set(0, 2); } fn main() { }"
+
+    [<Fact>]
+    let ``E239 rejects mutable state in aspect advice`` () =
+        expectCode
+            "E239"
+            "aspect R { before table.Read { var x: int = 0; } } fn f(t: table<int> !: R) { } fn main() { }"
+
+    [<Fact>]
+    let ``E240 rejects calling an aspect as a function`` () =
+        expectCode
+            "E240"
+            "aspect R { before table.Read { } } fn f(t: table<int> !: R) { } fn main() { R(); }"
+
+    [<Fact>]
+    let ``E242 rejects allocations in manual hot Read and Write advice`` () =
+        let body =
+            """
+aspect R { before table.Read { const s: string = "a" + "b"; } }
+fn f(t: table<int> !: R) { const x: int = t:Get(0); }
+fn main() { }
+"""
+
+        expectCode "E242" ("@ManualOwnershipManagment;\n" + body)
+        compileOk ("@AutomaticOwnershipManagment;\n" + body) |> ignore
+
+    [<Fact>]
+    let ``E243 requires proceed on every around branch`` () =
+        let bad =
+            """
+aspect R { around table.Read { if (true) { proceed(); } } }
+fn f(t: table<int> !: R): int { return t:Get(0); }
+fn main() { }
+"""
+
+        expectCode "E243" bad
+
+        let good =
+            """
+aspect R { around table.Read { if (true) { proceed(); } else { proceed(); } } }
+fn f(t: table<int> !: R): int { return t:Get(0); }
+fn main() { }
+"""
+
+        compileOk good |> ignore
+
+    [<Fact>]
+    let ``E244 rejects silent contract stripping when forwarding a table`` () =
+        let unboundHelper =
+            """
+aspect R { before table.Read { } }
+fn helper(t: table<int>) { }
+fn f(t: table<int> !: R) { helper(t); }
+fn main() { }
+"""
+
+        expectCode "E244" unboundHelper
+
+        let boundHelper =
+            """
+aspect R { before table.Read { } }
+fn helper(t: table<int> !: R) { const x: int = t:Get(0); }
+fn f(t: table<int> !: R) { helper(t); }
+fn main() { }
+"""
+
+        compileOk boundHelper |> ignore

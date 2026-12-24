@@ -129,6 +129,7 @@ and DaoAdvice =
 
 and DaoAspect =
     { Name: string
+      TargetType: TypeRef option
       Advices: DaoAdvice list
       Span: SourceSpan }
 

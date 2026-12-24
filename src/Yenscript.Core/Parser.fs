@@ -825,11 +825,14 @@ module Parser =
     let internal aspectDeclaration =
         pipe3
             getPosition
-            (keyword "aspect" >>. name .>>. between (symbol "{") (symbol "}") (many daoAdvice))
+            (keyword "aspect"
+             >>. ((name .>>. opt (keyword "for" >>. typeRef))
+                  .>>. between (symbol "{") (symbol "}") (many daoAdvice)))
             getPosition
-            (fun start (name, advices) finish ->
+            (fun start ((name, targetType), advices) finish ->
                 Aspect
                     { Name = name
+                      TargetType = targetType
                       Advices = advices
                       Span = span start finish })
 

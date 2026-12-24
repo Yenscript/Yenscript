@@ -22,14 +22,13 @@ runtime aspect system.
 | `write_direct` / `write_before` | before `table.Write` |
 | `iterate_direct` / `iterate_before` | before `table.Iterate` |
 | `filter_direct` / `filter_around` | around `table.Filter` selection |
-| `read_direct` / `aspect_unused` | declared but never bound aspect |
 
 `results/results.md` is the generated machine-readable table. Instruction, call
 and allocation counts cover generated user functions, not runtime builtins.
 Measurements use the compiler's process-internal `monotonicMillis` clock; its
 1 ms resolution is why tiny variants often show the same time.
 
-The unused and compile-time-false variants have the same instruction, call and
-allocation counts as the direct program. Their WAT byte count can differ by a
-few bytes only because each generated file embeds its own source file name; the
-unit test compiles the same source path and checks exact WAT equality.
+The compile-time-false variant has the same instruction, call and allocation
+counts as the direct program. Its WAT byte count can differ by a few bytes only
+because each generated file embeds its own source file name. A declared aspect
+that is never bound is now rejected by `E241` instead of being benchmarked.

@@ -166,11 +166,6 @@ fn main() {
         + ENEMIES
         + filter_body.replace("@BINDING@", " !: A")
     )
-    p["aspect_unused"] = source(
-        "aspect Unused { before table.Read { } }\n"
-        + VALUES
-        + read_body.replace("@BINDING@", "")
-    )
     return p
 
 

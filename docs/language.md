@@ -942,7 +942,7 @@ tables, aliases, and functions are unaffected.
 ### Declaration grammar
 
 ```text
-aspectDecl  := "aspect" Ident "{" advice* "}"
+aspectDecl  := "aspect" Ident ["for" typeRef] "{" advice* "}"
 advice      := ("before" | "after" | "afterReturning" | "afterThrowing" | "around")
                "table" "." Operation "{" statement* "}"
 Operation   := "Read" | "Write" | "Append" | "Resize" | "Iterate" | "ForEach"
@@ -970,6 +970,10 @@ condition is `E236`. The selector target in `!!`/`!~`, and the target of `!^`,
 must be the name of the parameter
 carrying the binding. Selector entries and `!^` targets name that same parameter;
 there is no top-level global binding form.
+
+An optional `for table<T>` clause declares the element schema the aspect is
+written for. Binding such an aspect to a table with a different element type is
+`E230`; an aspect without `for` is schema-generic.
 
 Examples:
 
@@ -1098,13 +1102,35 @@ different error model. No misleading fallback is generated.
 The compiler resolves the contract, inlines the selected advice bodies at the
 join point, and emits ordinary Wasm statements. There is no runtime aspect
 registry, proxy, dynamic contract lookup, or virtual dispatch. An unused aspect
-emits no code; a compile-time false `!?` binding emits no code. Automatic
+is rejected by `E241` instead of remaining dead code; a compile-time false `!?`
+binding emits no code. Automatic
 ownership scopes are preserved around advice blocks, and the existing table,
 slice, and AOM lifetime rules are not changed. For a managed around result,
 `proceed()` keeps a separate retained reference while the advice body uses its
 own value, so storing or dropping that value cannot invalidate the returned
 record/string. A non-trivial advice body (for
 example logging or calling `tick()`) has its own ordinary cost.
+
+Additional DAOP safety checks:
+
+* `E233`: a `table.Write` advice body may not perform another table write (same
+  table recursion through weaving).
+* `E239`: advice bodies are stateless — `var` declarations are rejected; use
+  `const` locals and top-level pure functions.
+* `E240`: an aspect name cannot be called as an ordinary function.
+* `E241`: every declared aspect must be referenced by at least one `!:` contract.
+* `E242`: in `@ManualOwnershipManagment`, advice on hot `Read`/`Write` operations
+  must not contain direct allocation-producing constructs (`+` string
+  concatenation, interpolation, table/record literals, `table:Append`,
+  `table:Resize`, slice/filter transforms). Automatic ownership mode allows them.
+* `E243`: for a value-returning operation (`Read`, `Filter`, etc.), every path
+  through `around` must call `proceed()`; an `if`/`else` is proven branch by
+  branch, like `E114`. A runtime flag remains as a second safety net.
+* `E244`: passing a table parameter that has a `!:` contract to another function
+  requires the helper parameter to have its own explicit `!:` contract. Silent
+  contract stripping is rejected.
+* `E245`: `!:` may only be attached to a `table<T>` parameter; binding to a
+  non-table type is invalid.
 
 ## Strict diagnostics
 
