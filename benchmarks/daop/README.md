@@ -17,6 +17,7 @@ runtime aspect system.
 | `read_direct` / `read_around` | around `table.Read` with `proceed()` |
 | `read_direct` / `read_before_around` | both before and around advice |
 | `read_direct` / `read_conditional_off` | `!? DebugMode` with `DebugMode = false` |
+| `read_direct` / `read_runtime_condition` | `!? (values.Length > 0)` evaluated at each Read |
 | `append_direct` / `append_before` | before `table.Append` |
 | `write_direct` / `write_before` | before `table.Write` |
 | `iterate_direct` / `iterate_before` | before `table.Iterate` |

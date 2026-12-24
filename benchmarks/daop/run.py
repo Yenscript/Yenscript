@@ -83,6 +83,12 @@ fn main() {
         + VALUES
         + read_body.replace("@BINDING@", " !: A !? DebugMode")
     )
+    p["read_runtime_condition"] = source(
+        "fn tick(): int { return 1; }\n"
+        "aspect A { before table.Read { tick(); } }\n"
+        + VALUES
+        + read_body.replace("@BINDING@", " !: A !? (values.Length > 0)")
+    )
     append_body = """fn fill(values: table<int>@BINDING@) {
     for (var i: int = 0; i < 20000; i += 1) { values:Append(i); }
 }

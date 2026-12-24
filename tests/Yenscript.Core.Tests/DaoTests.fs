@@ -70,7 +70,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         expectCode "E235" (aspects + "aspect A { }")
 
     [<Fact>]
-    let ``conditional applies only to compile-time bool constants`` () =
+    let ``conditional checks bool type and supports runtime conditions`` () =
         expectCode "E236" (aspects + "const NotBool: int = 1; fn f(t: table<int> !: A !? NotBool) { }")
 
         let wat =
@@ -80,6 +80,14 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
             )
 
         Assert.DoesNotContain("$daop$", wat)
+
+        let runtimeWat =
+            compileOk(
+                aspects
+                + "fn marker() { } fn f(t: table<int> !: A !? (t.Length > 0)) { const x: int = t:Get(0); }"
+            )
+
+        Assert.DoesNotContain("$daop$", runtimeWat)
 
     [<Fact>]
     let ``excluding an absent aspect is diagnosed`` () =

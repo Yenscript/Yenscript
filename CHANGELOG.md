@@ -35,8 +35,9 @@ compiler; see [roadmap.md](roadmap.md).
   `aspect` declarations, `table<T> !: Contract` bindings, compile-time woven
   `before`/`after`/`afterReturning`/`around` advice with `proceed()`, and the
   `!:` `!!` `!~` `!^` `!?` `!+` `!-` operator family. Contracts are restricted to
-  explicit table parameters; unused aspects emit no code, conditions are
-  compile-time constants, and there is no runtime aspect registry. Add DAOP
+  explicit table parameters; unused aspects emit no code, `!?` supports folded
+  compile-time constants and statically woven runtime bool conditions, and there
+  is no runtime aspect registry. Add DAOP
   diagnostics, tests, and benchmarks. `afterThrowing` is rejected with `E238`
   because existing table failures are non-recoverable Wasm traps.
 - New-syntax unit tests, executable integration tests, and a feature-abstraction

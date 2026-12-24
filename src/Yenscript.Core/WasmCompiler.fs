@@ -52,7 +52,8 @@ module WasmCompiler =
 
     type private DaoResolvedEntry =
         { Aspect: DaoAspect
-          OperationFilter: Set<DaoOperation> option }
+          OperationFilter: Set<DaoOperation> option
+          Conditions: Expr list }
 
     type private DaoParameterBinding =
         { Entries: DaoResolvedEntry list }
@@ -2306,12 +2307,14 @@ module WasmCompiler =
                 | DaoAspectName name ->
                     let aspect = getAspect name span.Start
                     [ { Aspect = aspect
-                        OperationFilter = None } ]
+                        OperationFilter = None
+                        Conditions = [] } ]
                 | DaoAspectList names ->
                     names
                     |> List.map (fun name ->
                         { Aspect = getAspect name span.Start
-                          OperationFilter = None })
+                          OperationFilter = None
+                          Conditions = [] })
                 | DaoGroup(aspectName, operations, _) ->
                     let aspect = getAspect aspectName span.Start
                     let seen = System.Collections.Generic.HashSet<DaoOperation>()
@@ -2335,7 +2338,8 @@ module WasmCompiler =
                             abort "E235" ("Duplicate DAOP group operation: table." + daoOperationName operation) operationSpan.Start
 
                     [ { Aspect = aspect
-                        OperationFilter = Some(seen |> Seq.toList |> Set.ofList) } ]
+                        OperationFilter = Some(seen |> Seq.toList |> Set.ofList)
+                        Conditions = [] } ]
                 | DaoUnionTarget(left, target, targetSpan) ->
                     if target <> parameterName then
                         abort
@@ -2349,7 +2353,8 @@ module WasmCompiler =
                     let entries = resolveDaoBinding parameterName span left
                     entries
                     @ [ { Aspect = aspect
-                          OperationFilter = None } ]
+                          OperationFilter = None
+                          Conditions = [] } ]
                 | DaoRemove(left, aspectName) ->
                     let aspect = getAspect aspectName span.Start
                     let entries = resolveDaoBinding parameterName span left
@@ -2367,16 +2372,11 @@ module WasmCompiler =
                     match tryConstEval condition with
                     | Some(CVBool true) -> entries
                     | Some(CVBool false) -> []
-                    | Some _ ->
-                        abort
-                            "E236"
-                            "DAOP !? condition must be a compile-time bool constant"
-                            condition.Span.Start
+                    | Some _ -> abort "E236" "DAOP !? condition must be bool" condition.Span.Start
                     | None ->
-                        abort
-                            "E236"
-                            "DAOP !? condition must be a compile-time bool constant"
-                            condition.Span.Start
+                        entries
+                        |> List.map (fun entry ->
+                            { entry with Conditions = entry.Conditions @ [ condition ] })
 
             let mutable compileLabeledBlock:
                 Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
@@ -7154,13 +7154,33 @@ module WasmCompiler =
                             let layer = before @ withAround
                             let post = afterReturning @ after
 
-                            if post.IsEmpty then
-                                layer
-                            elif resultType = Ty.Void then
-                                layer @ post
+                            let layered =
+                                if post.IsEmpty then
+                                    layer
+                                elif resultType = Ty.Void then
+                                    layer @ post
+                                else
+                                    let savedResult = allocateLocal (storageType resultType)
+                                    layer @ [ LocalSet savedResult ] @ post @ [ LocalGet savedResult ]
+
+                            if entry.Conditions.IsEmpty then
+                                layered
                             else
-                                let savedResult = allocateLocal (storageType resultType)
-                                layer @ [ LocalSet savedResult ] @ post @ [ LocalGet savedResult ]
+                                let combined =
+                                    entry.Conditions
+                                    |> List.reduce (fun left right ->
+                                        ({ Kind = Binary("&&", left, right)
+                                           Span = left.Span } : Expr))
+
+                                let conditionType, conditionCode = expression locals combined
+
+                                if conditionType <> Ty.Bool then
+                                    abort "E236" "DAOP !? condition must be bool" combined.Span.Start
+
+                                if resultType = Ty.Void then
+                                    conditionCode @ [ IfBlock(layered, inner) ]
+                                else
+                                    conditionCode @ [ IfValue(storageType resultType, layered, inner) ]
 
                         let mutable current = rawCode
 

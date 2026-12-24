@@ -9,8 +9,8 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      2,
-      0
+      1,
+      1
     ],
     "checksum": "639904"
   },
@@ -25,7 +25,7 @@
     "runs_ms": [
       1,
       1,
-      1
+      2
     ],
     "checksum": "639904"
   },
@@ -54,7 +54,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      1,
+      2,
       1
     ],
     "checksum": "639904"
@@ -66,11 +66,26 @@
     "calls": 37,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 2,
+    "median_ms": 1,
     "runs_ms": [
-      2,
       1,
-      2
+      2,
+      1
+    ],
+    "checksum": "639904"
+  },
+  {
+    "name": "read_runtime_condition",
+    "wat_bytes": 103689,
+    "wasm_instructions": 256,
+    "calls": 39,
+    "allocations": 1,
+    "memory_pages": 1,
+    "median_ms": 1,
+    "runs_ms": [
+      1,
+      2,
+      1
     ],
     "checksum": "639904"
   },
@@ -84,7 +99,7 @@
     "median_ms": 0,
     "runs_ms": [
       0,
-      1,
+      0,
       0
     ],
     "checksum": "20000"
@@ -99,7 +114,7 @@
     "median_ms": 0,
     "runs_ms": [
       0,
-      1,
+      0,
       0
     ],
     "checksum": "20000"
@@ -114,8 +129,8 @@
     "median_ms": 0,
     "runs_ms": [
       0,
-      1,
-      0
+      0,
+      1
     ],
     "checksum": "1254"
   },
@@ -126,11 +141,11 @@
     "calls": 35,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 0,
+    "median_ms": 1,
     "runs_ms": [
-      0,
-      0,
-      0
+      1,
+      1,
+      1
     ],
     "checksum": "1254"
   },
@@ -143,9 +158,9 @@
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
+      2,
       1,
-      1,
-      2
+      1
     ],
     "checksum": "639904"
   },
@@ -171,25 +186,25 @@
     "calls": 48,
     "allocations": 3,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 0,
     "runs_ms": [
       1,
-      1,
-      1
+      0,
+      0
     ],
     "checksum": "170000"
   },
   {
     "name": "filter_around",
-    "wat_bytes": 105091,
-    "wasm_instructions": 324,
-    "calls": 51,
+    "wat_bytes": 105423,
+    "wasm_instructions": 342,
+    "calls": 55,
     "allocations": 3,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
+      1,
       1
     ],
     "checksum": "170000"
@@ -205,7 +220,7 @@
     "runs_ms": [
       1,
       1,
-      1
+      2
     ],
     "checksum": "639904"
   }

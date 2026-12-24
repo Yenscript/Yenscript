@@ -961,9 +961,13 @@ condition   := "true" | "false" | Ident | "(" expression ")"
 ```
 
 `daoPostfix` parts are left-associative and apply to the accumulated expression
-on their left. `!?` must be a compile-time `bool` constant (a literal or a
-top-level `const`); runtime conditions are rejected with `E236`. The selector
-target in `!!`/`!~`, and the target of `!^`, must be the name of the parameter
+on their left. `!?` requires a `bool` expression: a compile-time constant is
+folded and removes or keeps the accumulated binding immediately; any other
+expression is evaluated once at the operation point, and a false result passes
+control to the same operation without that aspect layer. It is not a dynamic
+registry: the aspect list and its order are still fully static. A non-bool
+condition is `E236`. The selector target in `!!`/`!~`, and the target of `!^`,
+must be the name of the parameter
 carrying the binding. Selector entries and `!^` targets name that same parameter;
 there is no top-level global binding form.
 
@@ -1022,8 +1026,9 @@ Operator meanings:
   hidden global selector.
 * `!^` combines an aspect list into a set for the named target table. Order is
   preserved left-to-right; the target must match the parameter.
-* `!?` keeps or drops the accumulated binding at compile time. A false condition
-  removes no later `!+` additions.
+* `!?` keeps or drops the accumulated binding. A compile-time false condition
+  removes no later `!+` additions; a runtime condition skips only the layers
+  accumulated on its left and leaves later additions unconditional.
 * `!+` appends an aspect to the set; it never replaces earlier entries and may
   intentionally contain the same aspect more than once.
 * `!-` removes every occurrence of the named aspect from the current set.

@@ -79,6 +79,14 @@ fn managedRead(e: table<Enemy> !: AroundRecord): int {
     return copy.hp;
 }
 
+fn runtimeFalse(e: table<Enemy> !: B !? (e.Length > 100)): int {
+    return e:Get(0).hp;
+}
+
+fn runtimeTrue(e: table<Enemy> !: B !? (e.Length > 0)): int {
+    return e:Get(0).hp;
+}
+
 fn main() {
     const values: table<Enemy> = { Enemy { hp: 1, x: 2 }, Enemy { hp: 3, x: 4 } };
     console:print(convert:intToString(pipelineRead(values)));
@@ -89,4 +97,6 @@ fn main() {
     console:print(convert:intToString(values.Length));
     onlyBound(values, values);
     console:print(convert:intToString(managedRead(values)));
+    console:print(convert:intToString(runtimeFalse(values)));
+    console:print(convert:intToString(runtimeTrue(values)));
 }
