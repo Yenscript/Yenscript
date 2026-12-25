@@ -2521,15 +2521,15 @@ module WasmCompiler =
             let mutable daoProceed: DaoProceedContext option = None
 
             let mutable weaveDaoForward:
-                Map<string, WasmLocal * Ty>
-                    -> Position
-                    -> string
-                    -> DaoOperation
-                    -> Ty
-                    -> WasmInstruction list
-                    -> WasmInstruction list option
+                (Map<string, WasmLocal * Ty>
+                 * Position
+                 * string
+                 * DaoOperation
+                 * Ty
+                 * WasmInstruction list
+                 * WasmInstruction list option)
                     -> Ty * WasmInstruction list =
-                fun _ _ _ _ _ _ _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
+                fun _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
 
             let daoMarkerInfo (name: string) =
                 if not (name.StartsWith("$daop$", System.StringComparison.Ordinal)) then
@@ -3235,7 +3235,7 @@ module WasmCompiler =
                         | _ -> None
 
                     let actual, rawCode = expression locals inner
-                    weaveDaoForward locals expr.Span.Start tableName operation actual rawCode precheck
+                    weaveDaoForward (locals, expr.Span.Start, tableName, operation, actual, rawCode, precheck)
                 | Call({ Kind = Name name }, []) when
                     ignoreCaseEquals name "proceed" && daoProceed.IsSome
                     ->
@@ -8432,7 +8432,9 @@ module WasmCompiler =
 
                         resultType, current
 
-            weaveDaoForward <- weaveDao
+            weaveDaoForward <-
+                fun (locals, position, tableName, operation, resultType, rawCode, precheck) ->
+                    weaveDao locals position tableName operation resultType rawCode precheck
 
             compileLabeledBlock <-
                 fun locals expr ->
