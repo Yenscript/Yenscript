@@ -6,11 +6,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
-      6,
       7,
-      6
+      6,
+      7
     ],
     "checksum": "6"
   },
@@ -21,11 +21,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
       7,
       6,
-      6
+      7
     ],
     "checksum": "6"
   },
@@ -36,11 +36,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
       7,
-      6,
-      6
+      7,
+      7
     ],
     "checksum": "6"
   },
@@ -53,9 +53,9 @@
     "memory_pages": 1,
     "median_ms": 7,
     "runs_ms": [
+      6,
       7,
-      7,
-      6
+      7
     ],
     "checksum": "6"
   },
@@ -81,11 +81,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
       7,
-      6,
-      6
+      9,
+      7
     ],
     "checksum": "104118"
   },
@@ -96,11 +96,11 @@
     "calls": 37,
     "allocations": 2,
     "memory_pages": 1,
-    "median_ms": 3,
+    "median_ms": 5,
     "runs_ms": [
       3,
-      2,
-      3
+      5,
+      6
     ],
     "checksum": "561610"
   },
@@ -114,8 +114,8 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
-      1
+      1,
+      0
     ],
     "checksum": "561610"
   },
@@ -144,7 +144,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      1,
+      0,
       1
     ],
     "checksum": "764000"
@@ -156,10 +156,10 @@
     "calls": 28,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 2,
     "runs_ms": [
-      1,
-      1,
+      2,
+      2,
       2
     ],
     "checksum": "279805"
@@ -171,11 +171,11 @@
     "calls": 35,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 2,
+    "median_ms": 1,
     "runs_ms": [
       1,
       2,
-      2
+      1
     ],
     "checksum": "279805"
   },
@@ -190,22 +190,22 @@
     "runs_ms": [
       2,
       2,
-      1
+      2
     ],
     "checksum": "279805"
   },
   {
     "name": "slice_param_view",
-    "wat_bytes": 107830,
-    "wasm_instructions": 271,
-    "calls": 50,
+    "wat_bytes": 107254,
+    "wasm_instructions": 217,
+    "calls": 35,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 2,
     "runs_ms": [
-      2,
       1,
-      1
+      2,
+      2
     ],
     "checksum": "279805"
   },
@@ -218,9 +218,9 @@
     "memory_pages": 1,
     "median_ms": 55,
     "runs_ms": [
-      51,
       55,
-      59
+      55,
+      56
     ],
     "checksum": "999898"
   },
@@ -234,8 +234,8 @@
     "median_ms": 11,
     "runs_ms": [
       11,
-      11,
-      12
+      12,
+      11
     ],
     "checksum": "999898"
   },
@@ -249,8 +249,8 @@
     "median_ms": 6,
     "runs_ms": [
       6,
-      7,
-      6
+      6,
+      7
     ],
     "checksum": "999990"
   },
@@ -263,9 +263,9 @@
     "memory_pages": 1,
     "median_ms": 6,
     "runs_ms": [
-      7,
       6,
-      6
+      6,
+      7
     ],
     "checksum": "999990"
   },
@@ -276,11 +276,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
-      6,
       7,
-      6
+      7,
+      7
     ],
     "checksum": "999943"
   },
@@ -291,11 +291,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 6,
+    "median_ms": 7,
     "runs_ms": [
       7,
-      6,
-      6
+      7,
+      7
     ],
     "checksum": "999943"
   },
@@ -306,11 +306,11 @@
     "calls": 43,
     "allocations": 3,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 2,
     "runs_ms": [
       2,
-      1,
-      1
+      2,
+      2
     ],
     "checksum": "85000"
   },
@@ -323,8 +323,8 @@
     "memory_pages": 1,
     "median_ms": 0,
     "runs_ms": [
-      1,
       0,
+      1,
       0
     ],
     "checksum": "85000"

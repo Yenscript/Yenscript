@@ -656,6 +656,16 @@ module WasmBuiltins =
     (i32.store offset=8 (local.get $ptr) (local.get $length))
     (i32.store offset=12 (local.get $ptr) (i32.load offset=12 (local.get $source)))
     (local.get $ptr))
+  (func $slice_release (param $ptr i32) (param $elementSize i32)
+    (local $source i32)
+    (if (call $managed_dec (local.get $ptr))
+      (then
+        (local.set $source (i32.load (call $nonnull (local.get $ptr))))
+        (if (call $managed_dec (local.get $source))
+          (then
+            (call $table_free_payload (local.get $source) (local.get $elementSize))
+            (call $managed_free (local.get $source))))
+        (call $managed_free (local.get $ptr)))))
 """
 
     let appendFunction =

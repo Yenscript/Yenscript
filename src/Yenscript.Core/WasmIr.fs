@@ -109,6 +109,7 @@ type WasmInstruction =
     | TableCopyPayload of elementSize: int
     | SliceCreateAuto of elementSize: int
     | SliceCreateManual of elementSize: int
+    | SliceRelease of elementSize: int
     | TableResize of elementSize: int
     | TableFreePayload of elementSize: int
     | IfBlock of WasmInstruction list * WasmInstruction list

@@ -69,7 +69,8 @@ compiler; see [roadmap.md](roadmap.md).
   accesses omit bounds/generation checks.
 - Slice descriptor materialization moved to optional `$slice_create_auto` /
   `$slice_create_manual` runtime helpers; user-function instruction count and
-  caller descriptor code drop while preserving AOM ownership handling.
+  caller descriptor code drop while preserving AOM ownership handling;
+  primitive-element slices release through `$slice_release`.
 - Added a CFG-aware IR common-subexpression pass for repeated pure numeric binary
   operations on unchanged locals/constants (propagated into structured branches
   with intersection and into loop bodies), and extended simple single-return

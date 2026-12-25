@@ -1390,6 +1390,17 @@ module WasmCompiler =
                 | Ty.String ->
                     let ptr = allocateLocal ValType.I32
                     [ LocalSet ptr; LocalGet ptr; ManagedRelease ]
+                | Ty.Slice element when not (isManaged element) ->
+                    let ptr = allocateLocal ValType.I32
+
+                    let elementSize =
+                        match element with
+                        | Ty.Record rname -> 4 * (recordFields rname position).Length
+                        | _ -> 4
+
+                    [ LocalSet ptr
+                      LocalGet ptr
+                      SliceRelease elementSize ]
                 | Ty.Slice element ->
                     let ptr = allocateLocal ValType.I32
                     let count = allocateLocal ValType.I32

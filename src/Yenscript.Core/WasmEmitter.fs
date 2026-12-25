@@ -111,7 +111,8 @@ module WasmEmitter =
                 | TableRemove _
                 | TableCopyPayload _
                 | SliceCreateAuto _
-                | SliceCreateManual _ -> true
+                | SliceCreateManual _
+                | SliceRelease _ -> true
                 | IfValue(_, yes, no)
                 | IfBlock(yes, no) -> usesTableExtras yes || usesTableExtras no
                 | WhileBlock(condition, body) -> usesTableExtras condition || usesTableExtras body
@@ -361,6 +362,7 @@ module WasmEmitter =
                 | TableCopyPayload elementSize -> "    i32.const " + string elementSize + "\n    call $table_copy_payload"
                 | SliceCreateAuto elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_auto"
                 | SliceCreateManual elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_manual"
+                | SliceRelease elementSize -> "    i32.const " + string elementSize + "\n    call $slice_release"
                 | TableResize elementSize -> "    i32.const " + string elementSize + "\n    call $table_resize"
                 | TableFreePayload elementSize ->
                     "    i32.const " + string elementSize + "\n    call $table_free_payload"
