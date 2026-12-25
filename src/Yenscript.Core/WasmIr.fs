@@ -107,6 +107,8 @@ type WasmInstruction =
     | TableGrow of elementSize: int
     | TableRemove of elementSize: int
     | TableCopyPayload of elementSize: int
+    | SliceCreateAuto of elementSize: int
+    | SliceCreateManual of elementSize: int
     | TableResize of elementSize: int
     | TableFreePayload of elementSize: int
     | IfBlock of WasmInstruction list * WasmInstruction list

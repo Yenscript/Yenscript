@@ -109,7 +109,9 @@ module WasmEmitter =
             instructions
             |> List.exists (function
                 | TableRemove _
-                | TableCopyPayload _ -> true
+                | TableCopyPayload _
+                | SliceCreateAuto _
+                | SliceCreateManual _ -> true
                 | IfValue(_, yes, no)
                 | IfBlock(yes, no) -> usesTableExtras yes || usesTableExtras no
                 | WhileBlock(condition, body) -> usesTableExtras condition || usesTableExtras body
@@ -357,6 +359,8 @@ module WasmEmitter =
                 | TableGrow elementSize -> "    i32.const " + string elementSize + "\n    call $table_grow"
                 | TableRemove elementSize -> "    i32.const " + string elementSize + "\n    call $table_remove"
                 | TableCopyPayload elementSize -> "    i32.const " + string elementSize + "\n    call $table_copy_payload"
+                | SliceCreateAuto elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_auto"
+                | SliceCreateManual elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_manual"
                 | TableResize elementSize -> "    i32.const " + string elementSize + "\n    call $table_resize"
                 | TableFreePayload elementSize ->
                     "    i32.const " + string elementSize + "\n    call $table_free_payload"

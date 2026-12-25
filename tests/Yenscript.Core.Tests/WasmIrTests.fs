@@ -102,6 +102,8 @@ module WasmIrTests =
             | TableGrow _
             | TableRemove _
             | TableCopyPayload _
+            | SliceCreateAuto _
+            | SliceCreateManual _
             | TableResize _
             | TableFreePayload _
             | IfBlock _

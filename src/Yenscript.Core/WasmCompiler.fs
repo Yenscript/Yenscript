@@ -4783,25 +4783,6 @@ module WasmCompiler =
                         else
                             rawCollectionCode
 
-                    let boundsCheck =
-                        [ LocalGet sourceLocal
-                          Load(ValType.I32, 0)
-                          LocalSet sourceLengthLocal
-                          LocalGet startLocal
-                          LocalGet endLocal
-                          Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
-                          IfBlock([ Unreachable ], [])
-                          LocalGet endLocal
-                          LocalGet sourceLengthLocal
-                          Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
-                          IfBlock([ Unreachable ], []) ]
-
-                    let descriptor =
-                        [ ValType.I32, [ LocalGet sourceLocal ]
-                          ValType.I32, [ LocalGet dataLocal ]
-                          ValType.I32, [ LocalGet lengthLocal ]
-                          ValType.I32, [ LocalGet sourceLocal; Load(ValType.I32, 12) ] ]
-
                     let elementSize =
                         match element with
                         | Ty.Record rname -> 4 * (recordFields rname receiver.Span.Start).Length
@@ -4813,23 +4794,11 @@ module WasmCompiler =
                     @ startCode
                     @ [ LocalSet startLocal ]
                     @ endCode
-                    @ [ LocalSet endLocal ]
-                    @ boundsCheck
-                    @ [ LocalGet endLocal
-                        LocalGet startLocal
-                        Numeric(ValType.I32, NumericOp.Subtract)
-                        LocalSet lengthLocal
+                    @ [ LocalSet endLocal
                         LocalGet sourceLocal
-                        Load(ValType.I32, 8)
                         LocalGet startLocal
-                        i32 elementSize
-                        Numeric(ValType.I32, NumericOp.Multiply)
-                        Numeric(ValType.I32, NumericOp.Add)
-                        LocalSet dataLocal
-                        (if automatic then
-                             NewManagedRecord(descriptorTemp, descriptor)
-                         else
-                             NewRecord(descriptorTemp, descriptor)) ]
+                        LocalGet endLocal
+                        (if automatic then SliceCreateAuto elementSize else SliceCreateManual elementSize) ]
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
