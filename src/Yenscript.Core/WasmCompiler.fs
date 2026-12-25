@@ -4449,6 +4449,7 @@ module WasmCompiler =
                                 match declaration.Body with
                                 | [ ({ Kind = Return(Some body) } as returnStatement) ] when
                                     (collectFunctionCalls [ returnStatement ]).IsEmpty
+                                    && not (declaration.Parameters |> List.exists (fun parameter -> parameter.Dao.IsSome))
                                     ->
                                     Some body
                                 | _ -> None
