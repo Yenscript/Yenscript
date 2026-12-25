@@ -65,7 +65,13 @@ module WasmOptimizer =
                 match operand first, operand second with
                 | Some(firstKey, firstOperands), Some(secondKey, secondOperands) ->
                     let key =
-                        sprintf "%s|%s|%s|%s" firstKey secondKey (encodeType numericType) (encodeOp numericOp)
+                        firstKey
+                        + "|"
+                        + secondKey
+                        + "|"
+                        + encodeType numericType
+                        + "|"
+                        + encodeOp numericOp
 
                     match cache.TryGetValue key with
                     | true, (cachedLocal, _) ->
