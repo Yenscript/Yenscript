@@ -2124,6 +2124,7 @@ module WasmCompiler =
 
             let optionSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
             let divisorSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+            let safeSliceBounds = System.Collections.Generic.HashSet<int * string>()
 
             let daoAspectList =
                 syntax.Members
@@ -4849,19 +4850,27 @@ module WasmCompiler =
                         if actualIndex <> Ty.Int then
                             abort "E105" "Use slice:Get(int)" expr.Span.Start
 
+                        let boundsProven =
+                            match indexArg.Kind with
+                            | Name indexName -> safeSliceBounds.Contains((placeholderLocal.Index, indexName))
+                            | _ -> false
+
                         let validation =
-                            [ LocalGet indexLocal;
-                              LocalGet info.LengthLocal;
-                              Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
-                            @ (if info.CheckGeneration then
-                                   [ LocalGet info.SourceLocal;
-                                     LoadNonNull(ValType.I32, 12);
-                                     LocalGet info.GenerationLocal;
-                                     Numeric(ValType.I32, NumericOp.NotEqual);
-                                     Numeric(ValType.I32, NumericOp.BitwiseOr) ]
-                               else
-                                   [])
-                            @ [ IfBlock([ Unreachable ], []) ]
+                            if boundsProven then
+                                []
+                            else
+                                [ LocalGet indexLocal;
+                                  LocalGet info.LengthLocal;
+                                  Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
+                                @ (if info.CheckGeneration then
+                                       [ LocalGet info.SourceLocal
+                                         LoadNonNull(ValType.I32, 12)
+                                         LocalGet info.GenerationLocal
+                                         Numeric(ValType.I32, NumericOp.NotEqual)
+                                         Numeric(ValType.I32, NumericOp.BitwiseOr) ]
+                                   else
+                                       [])
+                                @ [ IfBlock([ Unreachable ], []) ]
 
                         indexCode
                         @ [ LocalSet indexLocal ]
@@ -7320,8 +7329,36 @@ module WasmCompiler =
                           CleanupDepth = cleanupDepth
                           BlockResult = None }
 
+                    let savedSafeSliceBounds = safeSliceBounds |> Seq.toArray
+
+                    let provenSliceIndex =
+                        match initial.Kind, condition.Kind, increment.Kind with
+                        | Variable(counter, _, Some { Kind = Integer 0 }),
+                          Binary("<", { Kind = Name conditionCounter }, { Kind = Member({ Kind = Name sliceName }, "Length") }),
+                          CompoundAssignment({ Kind = Name incrementCounter }, "+", { Kind = Integer 1 }) when
+                            counter = conditionCounter
+                            && counter = incrementCounter
+                            && not (body |> List.exists (statementWritesName counter))
+                            ->
+                            match Map.tryFind sliceName loopLocals with
+                            | Some((sliceLocal: WasmLocal), _) when
+                                scalarizedSlices.ContainsKey sliceLocal.Index
+                                && (match Map.tryFind counter loopLocals with
+                                    | Some(_, Ty.Int) -> true
+                                    | _ -> false)
+                                ->
+                                Some(sliceLocal.Index, counter)
+                            | _ -> None
+                        | _ -> None
+
+                    provenSliceIndex |> Option.iter (fun value -> safeSliceBounds.Add value |> ignore)
+
                     let _, bodyOffset, bodyCode, bodyData =
-                        block loopLocals initialOffset initialData (forTarget :: shiftLoopsBy 3 loops) body
+                        try
+                            block loopLocals initialOffset initialData (forTarget :: shiftLoopsBy 3 loops) body
+                        finally
+                            safeSliceBounds.Clear()
+                            safeSliceBounds.UnionWith(savedSafeSliceBounds)
 
                     let uncheckedIncrement =
                         match condition.Kind, increment.Kind with
@@ -8766,8 +8803,8 @@ module WasmCompiler =
                 let hasTableParameter =
                     main.Parameters
                     |> List.exists (fun parameter ->
-                        match snd parameters.[parameter.Name] with
-                        | Ty.Table _ -> true
+                        match parameter.Type with
+                        | TableType _ -> true
                         | _ -> false)
 
                 for parameter in main.Parameters do
@@ -8780,7 +8817,7 @@ module WasmCompiler =
                             let dataLocal = allocateLocal ValType.I32
                             let lengthLocal = allocateLocal ValType.I32
                             let generationLocal = allocateLocal ValType.I32
-                            let checkGeneration = not hasTableParameter
+                            let checkGeneration = hasTableParameter
 
                             scalarizedSlices.[parameterLocal.Index] <-
                                 { SourceLocal = sourceLocal
