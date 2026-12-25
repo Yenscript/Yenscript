@@ -4540,6 +4540,24 @@ module WasmCompiler =
                                         |> Option.map (fun (remaining, body) -> statement :: remaining, body)
                                     | _ -> None
 
+                                let rec selectControlExpression statements =
+                                    match statements with
+                                    | [ { Kind = Return(Some body) } ] -> Some body
+                                    | { Kind = If(condition, yes, no) } :: rest ->
+                                        let elseExpression =
+                                            if no.IsEmpty then
+                                                selectControlExpression rest
+                                            else
+                                                selectControlExpression no
+
+                                        match selectControlExpression yes, elseExpression with
+                                        | Some yesBody, Some noBody ->
+                                            Some
+                                                { expr with
+                                                    Kind = IfExpression(condition, yesBody, noBody) }
+                                        | _ -> None
+                                    | _ -> None
+
                                 if
                                     inlineDepth < 4
                                     && not (
@@ -4547,8 +4565,21 @@ module WasmCompiler =
                                         |> List.exists (fun parameter -> parameter.Dao.IsSome)
                                     )
                                 then
-                                    selectStatements parameterNames declaration.Body
-                                    |> Option.map (fun (statements, body) -> declaration, statements, body)
+                                    match
+                                        (if Map.containsKey name functionDeclarations then
+                                             None
+                                         else
+                                             selectControlExpression declaration.Body)
+                                    with
+                                    | Some body when expressionUsesOnlyParameters parameterNames body ->
+                                        Some(
+                                            declaration,
+                                            [ { declaration.Body.Head with Kind = Return(Some body) } ],
+                                            body
+                                        )
+                                    | _ ->
+                                        selectStatements parameterNames declaration.Body
+                                        |> Option.map (fun (statements, body) -> declaration, statements, body)
                                 else
                                     None
                             | None -> None

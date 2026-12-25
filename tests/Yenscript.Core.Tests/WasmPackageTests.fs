@@ -405,7 +405,7 @@ module WasmPackageTests =
         let moduleImport =
             WasmCompiler.lowerWithPackagesAndModules
                 Map.empty
-                (Map.ofList [ "worker.ys", "fn twice(value: int): int { if (value < 0) { return 0; } return value * 2; }" ])
+                (Map.ofList [ "worker.ys", "fn twice(value: int): int { while (value < 0) { return 0; } return value * 2; }" ])
                 "using module \"worker.ys\" as w; from w import twice; fn main() { const x: int = twice(4); }"
 
         match moduleImport with
