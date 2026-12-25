@@ -33,6 +33,8 @@ compiler; see [roadmap.md](roadmap.md).
   duplicate and exhaustiveness checks.
 - Table API `Remove(index)`, `Copy()`, and `Find(value)` for scalar and record
   tables, with ownership-aware removal/copy and DAOP operation support.
+- Explicit DAOP contract reset `value !- Aspect` at expression/call boundaries,
+  allowing intentional contract stripping without bypassing `E239` silently.
 - DAOP (data-aspect-oriented programming) for table parameters: top-level
   `aspect` declarations, `table<T> !: Contract` bindings, compile-time woven
   `before`/`after`/`afterReturning`/`around` advice with `proceed()`, and the

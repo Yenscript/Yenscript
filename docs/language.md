@@ -1047,6 +1047,14 @@ Operator meanings:
 * `!-` removes every occurrence of the named aspect from the current set.
   Removing an aspect that is not present is `E237`.
 
+At an expression boundary, `tableValue !- Aspect` explicitly resets that aspect
+from a contracted table parameter. It evaluates to the underlying table value;
+operations on that reset value no longer trigger the removed contract. This is
+primarily used at call sites to acknowledge deliberate contract stripping:
+`helper(enemies !- Profiler)`. Resetting an aspect absent from the parameter's
+contract gives `E237`; using `!-` on a non-contracted/non-table value gives
+`E234`.
+
 Aspect and contract names live in one top-level aspect namespace. Unknown names
 are `E231`; duplicate names in a group selector are `E235`; a selector target
 that is not the bound parameter is `E234`.
@@ -1133,8 +1141,9 @@ Additional DAOP safety checks:
 * `E116`: an aspect declared `for table<T>` may not bind to a different table
   element type.
 * `E230`: every declared aspect must be referenced by at least one `!:` contract.
-* `E239`: passing a contracted table parameter to a helper requires an explicit
-  `!:` contract on the helper parameter.
+* `E239`: passing a contracted table parameter to a helper requires either an
+  explicit `!:` contract on the helper parameter or an explicit `!-` reset in
+  the call argument.
 * `E240`: a `table.Write`/`table.Append` advice body may not perform another
   direct write/append (recursive weaving).
 * `E241`: advice for `table.Iterate`/`table.Slice` may not call `Append`/`Resize`

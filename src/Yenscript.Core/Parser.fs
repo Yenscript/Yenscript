@@ -302,6 +302,11 @@ module Parser =
                   { Kind = Call(receiver, args)
                     Span =
                       { Start = receiver.Span.Start
+                        End = position finish } })
+              pipe2 (symbol "!-" >>. name) getPosition (fun aspectName finish receiver ->
+                  { Kind = DaoReset(receiver, aspectName)
+                    Span =
+                      { Start = receiver.Span.Start
                         End = position finish } }) ]
 
     let private operators = OperatorPrecedenceParser<Expr, unit, ParserState>()

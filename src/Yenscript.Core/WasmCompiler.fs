@@ -3866,6 +3866,28 @@ module WasmCompiler =
                         abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
                 | LabeledBlock _ ->
                     compileLabeledBlock locals expr
+                | DaoReset(receiver, aspectName) ->
+                    (match receiver.Kind with
+                     | Name tableName when daoBindings.ContainsKey tableName ->
+                         match Map.tryFind aspectName daoAspects with
+                         | None -> abort "E231" ("Unknown DAOP aspect: " + aspectName) expr.Span.Start
+                         | Some _ ->
+                             let present =
+                                 daoBindings.[tableName].Entries
+                                 |> List.exists (fun entry -> entry.Aspect.Name = aspectName)
+
+                             if not present then
+                                 abort
+                                     "E237"
+                                     ("Cannot reset absent DAOP aspect '" + aspectName + "' from '" + tableName + "'")
+                                     expr.Span.Start
+
+                             expression locals receiver
+                     | _ ->
+                         abort
+                             "E234"
+                             "Explicit DAOP contract reset requires a bound table parameter on the left of !-"
+                             expr.Span.Start)
                 | PipeVariant _ ->
                     abort "E022" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
                 | Lambda _ ->
@@ -4262,6 +4284,7 @@ module WasmCompiler =
                                         ("DAOP contract on '" + argumentName
                                          + "' would be stripped when calling '" + name + "'")
                                         arg.Span.Start
+                            | DaoReset({ Kind = Name argumentName }, _) when daoBindings.ContainsKey argumentName -> ()
                             | _ -> ())
 
                         let arguments, cleanup = argumentsCode locals args parameters
@@ -4421,6 +4444,7 @@ module WasmCompiler =
                         | Lambda _
                         | Intrinsic _
                         | PipeVariant _
+                        | DaoReset _
                         | LabeledBlock _ -> value
 
                     let rewrittenCondition = rewriteFieldNames condition
@@ -8771,6 +8795,7 @@ module WasmCompiler =
                 (parameters |> List.exists (snd >> typeRef)) || check body
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
             | PipeVariant _ -> false
+            | DaoReset(receiver, _) -> check receiver
             | LabeledBlock(_, body) -> List.exists checkStatement body
 
         and checkStatement (s: Statement) =

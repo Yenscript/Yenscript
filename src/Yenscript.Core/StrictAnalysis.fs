@@ -270,6 +270,7 @@ module StrictAnalysis =
                 popScope ()
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
+            | DaoReset(receiver, _) -> walkExpr receiver
             | LabeledBlock(_, body) ->
                 pushScope ()
                 walkBlock body
@@ -365,6 +366,7 @@ module StrictAnalysis =
                 addExpr body
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.iter addTypeRef
             | PipeVariant _ -> ()
+            | DaoReset(receiver, _) -> addExpr receiver
             | LabeledBlock(_, body) -> body |> List.iter addStatement
 
         and addStatement (statement: Statement) =

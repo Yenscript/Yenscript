@@ -64,6 +64,8 @@ and ExprKind =
     | PipeVariant of name: string
     /// `#label: { statements }`; `break #label value` supplies its value.
     | LabeledBlock of label: string * body: Statement list
+    /// Explicit DAOP contract reset at an expression/call boundary.
+    | DaoReset of table: Expr * aspectName: string
 
 and SwitchCase<'arm> =
     { Values: Expr list

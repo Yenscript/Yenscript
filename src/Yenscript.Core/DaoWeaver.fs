@@ -202,6 +202,8 @@ module DaoWeaver =
                     { expr with Kind = Lambda(parameters, rewriteExpression innerBound lambdaBody) }
                 | LabeledBlock(label, block) ->
                     { expr with Kind = LabeledBlock(label, rewriteBlock bound block) }
+                | DaoReset(receiver, aspectName) ->
+                    { expr with Kind = DaoReset(rewriteExpression bound receiver, aspectName) }
 
         and rewriteStatement (bound: Set<string>) (statement: Statement) =
             let rewriteFieldWrite (target: Expr) =

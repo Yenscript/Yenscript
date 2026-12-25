@@ -140,6 +140,7 @@ module ScalarReplacement =
                 walkExpr body
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
+            | DaoReset(receiver, _) -> walkExpr receiver
             | LabeledBlock(_, body) -> walkBlock body
 
         for parameter in functionDecl.Parameters do
@@ -285,6 +286,7 @@ module ScalarReplacement =
                 walkExpr body
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
+            | DaoReset(receiver, _) -> walkExpr receiver
             | LabeledBlock(_, body) -> walkBlock body
 
         for parameter in functionDecl.Parameters do

@@ -209,3 +209,27 @@ fn main() { }
 """
 
         compileOk boundHelper |> ignore
+
+    [<Fact>]
+    let ``explicit contract reset at a call site bypasses E239`` () =
+        let source =
+            """
+aspect R { before table.Read { const marker: int = 0; } }
+fn helper(t: table<int>) { const x: int = t:Get(0); }
+fn f(t: table<int> !: R) { helper(t !- R); }
+fn main() { }
+"""
+
+        compileOk source |> ignore
+
+        let absent =
+            """
+aspect R { before table.Read { const marker: int = 0; } }
+aspect S { before table.Read { const marker: int = 0; } }
+fn helper(t: table<int>) { }
+fn f(t: table<int> !: R) { helper(t !- S); }
+fn g(s: table<int> !: S) { }
+fn main() { }
+"""
+
+        expectCode "E237" absent
