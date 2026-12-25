@@ -70,8 +70,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Slice descriptor materialization moved to optional `$slice_create_auto` /
   `$slice_create_manual` runtime helpers; user-function instruction count and
   caller descriptor code drop while preserving AOM ownership handling.
-- Added a local IR common-subexpression pass for repeated pure numeric binary
-  operations on unchanged locals/constants, and extended simple single-return
+- Added a CFG-aware IR common-subexpression pass for repeated pure numeric binary
+  operations on unchanged locals/constants (propagated into structured branches
+  with intersection and into loop bodies), and extended simple single-return
   inlining to imported module functions (inter-module LTO for self-contained
   helpers, including small call chains with a bounded inline depth).
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and

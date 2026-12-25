@@ -2,9 +2,10 @@ namespace Yenscript.Core
 
 /// Small, semantics-preserving IR optimizations used before emission.
 module WasmOptimizer =
-    let private cseList (instructions: WasmInstruction list) =
-        let cache =
-            System.Collections.Generic.Dictionary<string, int * int list>()
+    let rec private cseListWith
+        (cache: System.Collections.Generic.Dictionary<string, int * int list>)
+        (instructions: WasmInstruction list)
+        =
 
         let encodeType typ =
             match typ with
@@ -95,6 +96,73 @@ module WasmOptimizer =
             | LocalGet _ :: rest
             | Constant _ :: rest
             | Numeric _ :: rest -> loop (List.head remaining :: accumulated) rest
+            | IfBlock(yes, no) :: rest ->
+                let yesCache =
+                    System.Collections.Generic.Dictionary<string, int * int list>(cache)
+
+                let noCache =
+                    System.Collections.Generic.Dictionary<string, int * int list>(cache)
+
+                let yesCode = cseListWith yesCache yes
+                let noCode = cseListWith noCache no
+
+                cache.Clear()
+
+                for KeyValue(key, value) in yesCache do
+                    match noCache.TryGetValue key with
+                    | true, other when other = value -> cache.[key] <- value
+                    | _ -> ()
+
+                loop (IfBlock(yesCode, noCode) :: accumulated) rest
+            | IfValue(resultType, yes, no) :: rest ->
+                let yesCache =
+                    System.Collections.Generic.Dictionary<string, int * int list>(cache)
+
+                let noCache =
+                    System.Collections.Generic.Dictionary<string, int * int list>(cache)
+
+                let yesCode = cseListWith yesCache yes
+                let noCode = cseListWith noCache no
+
+                cache.Clear()
+
+                for KeyValue(key, value) in yesCache do
+                    match noCache.TryGetValue key with
+                    | true, other when other = value -> cache.[key] <- value
+                    | _ -> ()
+
+                loop (IfValue(resultType, yesCode, noCode) :: accumulated) rest
+            | WhileBlock(condition, body) :: rest ->
+                let conditionCode =
+                    cseListWith
+                        (System.Collections.Generic.Dictionary<string, int * int list>(cache))
+                        condition
+
+                let bodyCode =
+                    cseListWith
+                        (System.Collections.Generic.Dictionary<string, int * int list>(cache))
+                        body
+
+                cache.Clear()
+                loop (WhileBlock(conditionCode, bodyCode) :: accumulated) rest
+            | ForBlock(condition, body, step) :: rest ->
+                let conditionCode =
+                    cseListWith
+                        (System.Collections.Generic.Dictionary<string, int * int list>(cache))
+                        condition
+
+                let bodyCode =
+                    cseListWith
+                        (System.Collections.Generic.Dictionary<string, int * int list>(cache))
+                        body
+
+                let stepCode =
+                    cseListWith
+                        (System.Collections.Generic.Dictionary<string, int * int list>(cache))
+                        step
+
+                cache.Clear()
+                loop (ForBlock(conditionCode, bodyCode, stepCode) :: accumulated) rest
             | ((IfBlock _
                | IfValue _
                | WhileBlock _
@@ -153,7 +221,10 @@ module WasmOptimizer =
         for instruction in instructions do
             mapped.Add(mapChildren optimizeList instruction)
 
-        peephole (cseList (List.ofSeq mapped))
+        peephole
+            (cseListWith
+                (System.Collections.Generic.Dictionary<string, int * int list>())
+                (List.ofSeq mapped))
 
     and private peephole (instructions: WasmInstruction list) =
         let rec loop accumulated remaining =
