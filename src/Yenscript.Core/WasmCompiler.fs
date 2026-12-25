@@ -4520,21 +4520,41 @@ module WasmCompiler =
                                     |> List.map (fun parameter -> parameter.Name)
                                     |> Set.ofList
 
-                                match declaration.Body with
-                                | [ ({ Kind = Return(Some body) } as returnStatement) ] when
+                                let rec selectStatements allowed statements =
+                                    match statements with
+                                    | [ { Kind = Return(Some body) } ] when
+                                        expressionUsesOnlyParameters allowed body
+                                        ->
+                                        Some(statements, body)
+                                    | { Kind = Variable(name, typeRef, Some initial) } as statement :: rest when
+                                        expressionUsesOnlyParameters allowed initial
+                                        && not (isManaged (primitive expr.Span.Start typeRef))
+                                        ->
+                                        selectStatements (Set.add name allowed) rest
+                                        |> Option.map (fun (remaining, body) -> statement :: remaining, body)
+                                    | { Kind = StatementKind.Constant(name, typeRef, initial) } as statement :: rest when
+                                        expressionUsesOnlyParameters allowed initial
+                                        && not (isManaged (primitive expr.Span.Start typeRef))
+                                        ->
+                                        selectStatements (Set.add name allowed) rest
+                                        |> Option.map (fun (remaining, body) -> statement :: remaining, body)
+                                    | _ -> None
+
+                                if
                                     inlineDepth < 4
                                     && not (
                                         declaration.Parameters
                                         |> List.exists (fun parameter -> parameter.Dao.IsSome)
                                     )
-                                    && expressionUsesOnlyParameters parameterNames body
-                                    ->
-                                    Some(declaration, body)
-                                | _ -> None
+                                then
+                                    selectStatements parameterNames declaration.Body
+                                    |> Option.map (fun (statements, body) -> declaration, statements, body)
+                                else
+                                    None
                             | None -> None
 
                         match inlineSelection with
-                        | Some(declaration, body) ->
+                        | Some(declaration, statements, body) ->
                             let parts =
                                 List.zip (List.zip declaration.Parameters args) parameters
                                 |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
@@ -4550,19 +4570,53 @@ module WasmCompiler =
                                     let local = allocateLocal (storageType expected)
                                     parameter.Name, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
 
-                            let inlineLocals =
+                            let mutable inlineLocals =
                                 parts
                                 |> List.fold
                                     (fun current (parameterName, binding, _, _) -> Map.add parameterName binding current)
                                     locals
 
+                            let declarationCode = ResizeArray<WasmInstruction>()
+                            let mutable bodyType = Ty.Void
+                            let mutable rawBodyCode : WasmInstruction list = []
                             inlineDepth <- inlineDepth + 1
 
-                            let bodyType, rawBodyCode =
-                                try
-                                    expression inlineLocals body
-                                finally
-                                    inlineDepth <- inlineDepth - 1
+                            try
+                                for statement in statements |> List.take (statements.Length - 1) do
+                                    match statement.Kind with
+                                    | Variable(name, typeRef, Some initial) ->
+                                        let declared = primitive expr.Span.Start typeRef
+                                        let actual, initialCode = expression inlineLocals initial
+
+                                        if not (compatible declared actual) then
+                                            abort
+                                                "E105"
+                                                ("Expected " + format declared + ", got " + format actual)
+                                                statement.Span.Start
+
+                                        let local = allocateLocal (storageType declared)
+                                        declarationCode.AddRange(initialCode @ [ LocalSet local ])
+                                        inlineLocals <- Map.add name (local, declared) inlineLocals
+                                    | StatementKind.Constant(name, typeRef, initial) ->
+                                        let declared = primitive expr.Span.Start typeRef
+                                        let actual, initialCode = expression inlineLocals initial
+
+                                        if not (compatible declared actual) then
+                                            abort
+                                                "E105"
+                                                ("Expected " + format declared + ", got " + format actual)
+                                                statement.Span.Start
+
+                                        let local = allocateLocal (storageType declared)
+                                        declarationCode.AddRange(initialCode @ [ LocalSet local ])
+                                        inlineLocals <- Map.add name (local, declared) inlineLocals
+                                    | _ -> ()
+
+                                let compiledType, compiledCode = expression inlineLocals body
+                                bodyType <- compiledType
+                                rawBodyCode <- compiledCode
+                            finally
+                                inlineDepth <- inlineDepth - 1
 
                             if not (compatible ret bodyType) then
                                 abort
@@ -4572,9 +4626,10 @@ module WasmCompiler =
 
                             let bodyCode =
                                 if automatic && isManaged bodyType then
-                                    managedValueCode inlineLocals body bodyType rawBodyCode
+                                    List.ofSeq declarationCode
+                                    @ managedValueCode inlineLocals body bodyType rawBodyCode
                                 else
-                                    rawBodyCode
+                                    List.ofSeq declarationCode @ rawBodyCode
 
                             let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
                             let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)

@@ -74,7 +74,8 @@ compiler; see [roadmap.md](roadmap.md).
   operations on unchanged locals/constants (propagated into structured branches
   with intersection and into loop bodies), and extended simple single-return
   inlining to imported module functions (inter-module LTO for self-contained
-  helpers, including small call chains with a bounded inline depth).
+  helpers, including straight-line local declarations, small call chains, and a
+  bounded inline depth).
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the
