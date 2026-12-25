@@ -4872,15 +4872,9 @@ module WasmCompiler =
 
                     Ty.Slice element,
                     ownedSourceCode
-                    @ [ LocalSet sourceLocal ]
                     @ startCode
-                    @ [ LocalSet startLocal ]
                     @ endCode
-                    @ [ LocalSet endLocal
-                        LocalGet sourceLocal
-                        LocalGet startLocal
-                        LocalGet endLocal
-                        (if automatic then SliceCreateAuto elementSize else SliceCreateManual elementSize) ]
+                    @ [ (if automatic then SliceCreateAuto elementSize else SliceCreateManual elementSize) ]
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
