@@ -1167,6 +1167,10 @@ Additional static safety checks outside DAOP:
   `vec2Add`) is rejected.
 * `E252`: `while (true)` in a non-`main` function must contain a `break` or
   `return`.
+* `E250`: copying a whole record with `table:Get(i)` inside a loop when only
+  fields are read is rejected; use `table:GetView(i)` or `table[i].field`.
+* `E022`: parser-level `E022` covers `|> Variant` outside a switch, a dangling
+  `|>` stage, and two `else` clauses in a row.
 
 ## Strict diagnostics
 

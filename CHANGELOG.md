@@ -40,8 +40,8 @@ compiler; see [roadmap.md](roadmap.md).
   explicit table parameters; dead aspects are rejected (`E230`), schema-targeted
   aspects use `for table<T>` (`E116`), `!?` supports folded compile-time constants
   and statically woven runtime bool conditions, and there is no runtime aspect
-  registry. Add static safety diagnostics (`E021`, `E115`, `E117`, `E118`,
-  `E226`–`E229`, `E239`–`E248`, `E251`, `E252`), tests, and benchmarks.
+  registry. Add static safety diagnostics (`E021`, `E022`, `E115`, `E117`,
+  `E118`, `E226`–`E229`, `E239`–`E248`, `E250`–`E252`), tests, and benchmarks.
   `afterThrowing` is rejected with `E238`
   because existing table failures are non-recoverable Wasm traps.
 - New-syntax unit tests, executable integration tests, and a feature-abstraction

@@ -858,4 +858,35 @@ module Parser =
                  | None -> members) }
 
     let parse source : Result<CompilationUnit, Diagnostic list> =
-        runDiagnostic "E020" compilationUnit source
+        match runDiagnostic "E020" compilationUnit source with
+        | Result.Error [ diagnostic ] when diagnostic.Code = "E020" ->
+            let danglingPipeline =
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    source,
+                    @"\|\>\s*(?:;|\}|$)",
+                    System.Text.RegularExpressions.RegexOptions.Multiline
+                )
+                || System.Text.RegularExpressions.Regex.IsMatch(
+                    source,
+                    @"(?:^|[=({])\s*\|\>",
+                    System.Text.RegularExpressions.RegexOptions.Multiline
+                )
+
+            let doubleElse =
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    source,
+                    @"\belse\b\s*(?:\{[^{}]*\}\s*)?else\b"
+                )
+
+            if danglingPipeline || doubleElse then
+                Result.Error
+                    [ { diagnostic with
+                          Code = "E022"
+                          Message =
+                              if doubleElse then
+                                  "Two else clauses in a row"
+                              else
+                                  "A pipeline stage |> is missing its left or right operand" } ]
+            else
+                Result.Error [ diagnostic ]
+        | other -> other

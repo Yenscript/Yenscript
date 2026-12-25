@@ -2263,6 +2263,214 @@ module WasmCompiler =
 
                 statements' statements
 
+            let loopRecordCopyPosition (statements: Statement list) =
+                let candidates = ResizeArray<string * Position>()
+
+                let rec collect (items: Statement list) =
+                    for item in items do
+                        match item.Kind with
+                        | Variable(name, typeRef, Some initial)
+                        | StatementKind.Constant(name, typeRef, initial) ->
+                            (match initial.Kind, primitive item.Span.Start typeRef with
+                             | ColonCall({ Kind = Name _ }, methodName, [ _ ]), Ty.Record _ when
+                                 ignoreCaseEquals methodName "Get"
+                                 ->
+                                 candidates.Add(name, item.Span.Start)
+                             | _ -> ())
+                        | _ -> ()
+
+                        match item.Kind with
+                        | If(_, yes, no) ->
+                            collect yes
+                            collect no
+                        | While(_, body)
+                        | ForIn(_, _, _, body) -> collect body
+                        | For(initial, _, increment, body) ->
+                            collect [ initial ]
+                            collect [ increment ]
+                            collect body
+                        | Switch(_, cases, defaultBody) ->
+                            for case in cases do
+                                collect case.Arm
+
+                            defaultBody |> Option.iter collect
+                        | Labeled(_, inner)
+                        | DaoWrapped(_, _, inner) -> collect [ inner ]
+                        | _ -> ()
+
+                let rec usesName (target: string) (expr: Expr) =
+                    match expr.Kind with
+                    | Name name -> name = target
+                    | Member(receiver, _) -> usesName target receiver
+                    | Call(callee, args) ->
+                        usesName target callee || args |> List.exists (usesName target)
+                    | ColonCall(receiver, _, args) ->
+                        usesName target receiver || args |> List.exists (usesName target)
+                    | Table elements -> elements |> List.exists (usesName target)
+                    | Binary(_, left, right) -> usesName target left || usesName target right
+                    | Unary(_, operand) -> usesName target operand
+                    | Interpolated parts ->
+                        parts
+                        |> List.exists (function
+                            | HolePart hole -> usesName target hole
+                            | LiteralPart _ -> false)
+                    | IfExpression(condition, yes, no) ->
+                        usesName target condition
+                        || usesName target yes
+                        || usesName target no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        usesName target discriminant
+                        || cases
+                           |> List.exists (fun case ->
+                               List.exists (usesName target) case.Values
+                               || usesName target case.Arm)
+                        || defaultArm |> Option.exists (usesName target)
+                    | RecordLiteral(_, fields) -> fields |> List.exists (snd >> usesName target)
+                    | Lambda(_, body) -> usesName target body
+                    | LabeledBlock(_, body) -> statementsUseName target body
+                    | _ -> false
+
+                and exprOnlyFieldReads (target: string) (expr: Expr) =
+                    match expr.Kind with
+                    | Member({ Kind = Name name }, _) when name = target -> true
+                    | Name name -> name <> target
+                    | Member(receiver, _) -> exprOnlyFieldReads target receiver
+                    | Call(callee, args) ->
+                        exprOnlyFieldReads target callee && args |> List.forall (exprOnlyFieldReads target)
+                    | ColonCall(receiver, _, args) ->
+                        exprOnlyFieldReads target receiver
+                        && args |> List.forall (exprOnlyFieldReads target)
+                    | Table elements -> elements |> List.forall (exprOnlyFieldReads target)
+                    | Binary(_, left, right) ->
+                        exprOnlyFieldReads target left && exprOnlyFieldReads target right
+                    | Unary(_, operand) -> exprOnlyFieldReads target operand
+                    | Interpolated parts ->
+                        parts
+                        |> List.forall (function
+                            | HolePart hole -> exprOnlyFieldReads target hole
+                            | LiteralPart _ -> true)
+                    | IfExpression(condition, yes, no) ->
+                        exprOnlyFieldReads target condition
+                        && exprOnlyFieldReads target yes
+                        && exprOnlyFieldReads target no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        exprOnlyFieldReads target discriminant
+                        && (cases
+                            |> List.forall (fun case ->
+                                List.forall (exprOnlyFieldReads target) case.Values
+                                && exprOnlyFieldReads target case.Arm))
+                        && (defaultArm |> Option.forall (exprOnlyFieldReads target))
+                    | RecordLiteral(_, fields) ->
+                        fields |> List.forall (snd >> exprOnlyFieldReads target)
+                    | Lambda(_, body) -> exprOnlyFieldReads target body
+                    | LabeledBlock(_, body) -> statementsOnlyFieldReads target body
+                    | _ -> true
+
+                and statementOnlyFieldReads (target: string) (item: Statement) =
+                    match item.Kind with
+                    | Variable(name, _, initial) ->
+                        if name = target then
+                            true
+                        else
+                            initial |> Option.forall (exprOnlyFieldReads target)
+                    | StatementKind.Constant(name, _, initial) ->
+                        if name = target then
+                            true
+                        else
+                            exprOnlyFieldReads target initial
+                    | Assignment(targetExpr, value)
+                    | CompoundAssignment(targetExpr, _, value) ->
+                        not (usesName target targetExpr)
+                        && exprOnlyFieldReads target targetExpr
+                        && exprOnlyFieldReads target value
+                    | ExpressionStatement expr -> exprOnlyFieldReads target expr
+                    | Return value -> value |> Option.forall (exprOnlyFieldReads target)
+                    | If(condition, yes, no) ->
+                        exprOnlyFieldReads target condition
+                        && statementsOnlyFieldReads target yes
+                        && statementsOnlyFieldReads target no
+                    | While(condition, body) ->
+                        exprOnlyFieldReads target condition
+                        && statementsOnlyFieldReads target body
+                    | For(initial, condition, increment, body) ->
+                        statementOnlyFieldReads target initial
+                        && exprOnlyFieldReads target condition
+                        && statementOnlyFieldReads target increment
+                        && statementsOnlyFieldReads target body
+                    | ForIn(_, _, collection, body) ->
+                        exprOnlyFieldReads target collection
+                        && statementsOnlyFieldReads target body
+                    | DaoWrapped(_, _, inner) -> statementOnlyFieldReads target inner
+                    | Switch(discriminant, cases, defaultBody) ->
+                        exprOnlyFieldReads target discriminant
+                        && (cases
+                            |> List.forall (fun case ->
+                                List.forall (exprOnlyFieldReads target) case.Values
+                                && statementsOnlyFieldReads target case.Arm))
+                        && (defaultBody |> Option.forall (statementsOnlyFieldReads target))
+                    | Labeled(_, inner) -> statementOnlyFieldReads target inner
+                    | BreakLabel(_, value) -> value |> Option.forall (exprOnlyFieldReads target)
+                    | Break
+                    | Continue
+                    | ContinueLabel _ -> true
+
+                and statementsOnlyFieldReads (target: string) (items: Statement list) =
+                    items |> List.forall (statementOnlyFieldReads target)
+
+                and statementsUseName (target: string) (items: Statement list) =
+                    items
+                    |> List.exists (fun item ->
+                        match item.Kind with
+                        | Variable(name, _, initial) ->
+                            name = target || (initial |> Option.exists (usesName target))
+                        | StatementKind.Constant(name, _, initial) ->
+                            name = target || usesName target initial
+                        | Assignment(t, v)
+                        | CompoundAssignment(t, _, v) -> usesName target t || usesName target v
+                        | ExpressionStatement e -> usesName target e
+                        | Return(Some e) -> usesName target e
+                        | Return None -> false
+                        | If(cond, y, n) ->
+                            usesName target cond
+                            || statementsUseName target y
+                            || statementsUseName target n
+                        | While(cond, b) ->
+                            usesName target cond || statementsUseName target b
+                        | For(i, c, inc, b) ->
+                            statementsUseName target [ i ]
+                            || usesName target c
+                            || statementsUseName target [ inc ]
+                            || statementsUseName target b
+                        | ForIn(_, _, c, b) ->
+                            usesName target c || statementsUseName target b
+                        | Switch(d, cases, def) ->
+                            usesName target d
+                            || cases
+                               |> List.exists (fun case ->
+                                   List.exists (usesName target) case.Values
+                                   || statementsUseName target case.Arm)
+                            || def |> Option.exists (statementsUseName target)
+                        | Labeled(_, inner)
+                        | DaoWrapped(_, _, inner) -> statementsUseName target [ inner ]
+                        | BreakLabel(_, Some v) -> usesName target v
+                        | _ -> false)
+
+                collect statements
+
+                candidates
+                |> Seq.tryPick (fun (name, position) ->
+                    if statementsOnlyFieldReads name statements then Some position else None)
+
+            let validateLoopRecordCopy (body: Statement list) =
+                if owner.IsNone then
+                    match loopRecordCopyPosition body with
+                    | Some position ->
+                        abort
+                            "E250"
+                            "Avoid copying a whole record inside a loop when only fields are read; use GetView or table[i].field"
+                            position
+                    | None -> ()
+
             let usedDaoAspectNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
 
             let rec collectDaoBindingNames (binding: DaoBinding) =
@@ -6755,6 +6963,16 @@ module WasmCompiler =
                                 position
                         | None -> ()
 
+                    let syntheticForInLoop =
+                        match initial.Kind with
+                        | Variable(name, _, _)
+                        | StatementKind.Constant(name, _, _) ->
+                            name.StartsWith("__ys_forin_index_", System.StringComparison.Ordinal)
+                        | _ -> false
+
+                    if not syntheticForInLoop then
+                        validateLoopRecordCopy body
+
                     let label = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- None
 
@@ -6841,6 +7059,8 @@ module WasmCompiler =
                                 position
                         | None -> ()
 
+                    validateLoopRecordCopy body
+
                     let sp = statement.Span
                     let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
                     let stmt (kind: StatementKind): Statement = { Kind = kind; Span = sp }
@@ -6915,6 +7135,8 @@ module WasmCompiler =
                                 "A loop in manual ownership mode must not perform string or table allocation"
                                 position
                         | None -> ()
+
+                    validateLoopRecordCopy body
 
                     if
                         tryConstEval condition = Some(CVBool true)

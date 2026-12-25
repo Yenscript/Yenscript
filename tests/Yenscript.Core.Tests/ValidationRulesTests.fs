@@ -116,3 +116,41 @@ fn main() { }
             "fn helper() { while (true) { } } fn main() { }"
 
         compileOk "fn helper() { while (true) { break; } } fn main() { }" |> ignore
+
+    [<Fact>]
+    let ``E250 rejects whole-record copy in a loop when only fields are read`` () =
+        let source =
+            """
+record Big { hp: int; }
+fn main() {
+    const list: table<Big> = { Big { hp: 1 } };
+    for (var i: int = 0; i < list.Length; i += 1) {
+        const item: Big = list:Get(i);
+        const hp: int = item.hp;
+    }
+}
+"""
+        expectCode "E250" source
+
+        let valid =
+            """
+record Big { hp: int; }
+fn main() {
+    const list: table<Big> = { Big { hp: 1 } };
+    for (var i: int = 0; i < list.Length; i += 1) {
+        const item: Big = list:GetView(i);
+        const hp: int = item.hp;
+    }
+}
+"""
+        compileOk valid |> ignore
+
+    [<Fact>]
+    let ``E022 reports dangling pipeline and duplicated else`` () =
+        match Parser.parse "fn main() { const x: int = 1 |>; }" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
+        | Ok _ -> failwith "expected E022"
+
+        match Parser.parse "fn main() { if (true) { } else { } else { } }" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
+        | Ok _ -> failwith "expected E022"
