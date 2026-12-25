@@ -4443,8 +4443,73 @@ module WasmCompiler =
                             | DaoReset({ Kind = Name argumentName }, _) when daoBindings.ContainsKey argumentName -> ()
                             | _ -> ())
 
-                        let arguments, cleanup = argumentsCode locals args parameters
-                        ret, arguments @ [ instruction ] @ cleanup
+                        let inlineBody =
+                            match helperDecl with
+                            | Some declaration ->
+                                match declaration.Body with
+                                | [ ({ Kind = Return(Some body) } as returnStatement) ] when
+                                    (collectFunctionCalls [ returnStatement ]).IsEmpty
+                                    ->
+                                    Some body
+                                | _ -> None
+                            | None -> None
+
+                        match inlineBody with
+                        | Some body ->
+                            let parts =
+                                List.zip (List.zip helperDecl.Value.Parameters args) parameters
+                                |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
+                                    let actual, argumentCode, cleanup =
+                                        managedArgument locals argument expected
+
+                                    if not (compatible expected actual) then
+                                        abort
+                                            "E105"
+                                            ("Expected " + format expected + ", got " + format actual)
+                                            argument.Span.Start
+
+                                    let local = allocateLocal (storageType expected)
+                                    parameter.Name, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
+
+                            let inlineLocals =
+                                parts
+                                |> List.fold
+                                    (fun current (parameterName, binding, _, _) -> Map.add parameterName binding current)
+                                    locals
+
+                            let bodyType, rawBodyCode = expression inlineLocals body
+
+                            if not (compatible ret bodyType) then
+                                abort
+                                    "E105"
+                                    ("Inlined function returned " + format bodyType + ", expected " + format ret)
+                                    expr.Span.Start
+
+                            let bodyCode =
+                                if automatic && isManaged bodyType then
+                                    managedValueCode inlineLocals body bodyType rawBodyCode
+                                else
+                                    rawBodyCode
+
+                            let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
+                            let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
+
+                            if bodyType = Ty.Void then
+                                Ty.Void, argumentCode @ bodyCode @ cleanup
+                            elif cleanup.IsEmpty then
+                                bodyType, argumentCode @ bodyCode
+                            else
+                                let resultLocal = allocateLocal (storageType bodyType)
+
+                                bodyType,
+                                argumentCode
+                                @ bodyCode
+                                @ [ LocalSet resultLocal ]
+                                @ cleanup
+                                @ [ LocalGet resultLocal ]
+                        | None ->
+                            let arguments, cleanup = argumentsCode locals args parameters
+                            ret, arguments @ [ instruction ] @ cleanup
                 | ColonCall({ Kind = Name alias }, name, args) when
                     Map.containsKey alias aliases && not (Map.containsKey alias locals)
                     ->
@@ -8697,6 +8762,13 @@ module WasmCompiler =
 
                 let prologue = ResizeArray<WasmInstruction>()
 
+                let hasTableParameter =
+                    main.Parameters
+                    |> List.exists (fun parameter ->
+                        match snd parameters.[parameter.Name] with
+                        | Ty.Table _ -> true
+                        | _ -> false)
+
                 for parameter in main.Parameters do
                     if sliceCandidateNames.Contains parameter.Name then
                         let parameterLocal, parameterType = parameters.[parameter.Name]
@@ -8707,6 +8779,7 @@ module WasmCompiler =
                             let dataLocal = allocateLocal ValType.I32
                             let lengthLocal = allocateLocal ValType.I32
                             let generationLocal = allocateLocal ValType.I32
+                            let checkGeneration = not hasTableParameter
 
                             scalarizedSlices.[parameterLocal.Index] <-
                                 { SourceLocal = sourceLocal
@@ -8714,21 +8787,24 @@ module WasmCompiler =
                                   LengthLocal = lengthLocal
                                   GenerationLocal = generationLocal
                                   ElementType = element
-                                  CheckGeneration = true }
+                                  CheckGeneration = checkGeneration }
 
                             prologue.AddRange(
                                 [ LocalGet parameterLocal
-                                  LoadNonNull(ValType.I32, 0)
-                                  LocalSet sourceLocal
-                                  LocalGet parameterLocal
                                   LoadNonNull(ValType.I32, 4)
                                   LocalSet dataLocal
                                   LocalGet parameterLocal
                                   LoadNonNull(ValType.I32, 8)
-                                  LocalSet lengthLocal
-                                  LocalGet parameterLocal
-                                  LoadNonNull(ValType.I32, 12)
-                                  LocalSet generationLocal ]
+                                  LocalSet lengthLocal ]
+                                @ (if checkGeneration then
+                                       [ LocalGet parameterLocal
+                                         LoadNonNull(ValType.I32, 0)
+                                         LocalSet sourceLocal
+                                         LocalGet parameterLocal
+                                         LoadNonNull(ValType.I32, 12)
+                                         LocalSet generationLocal ]
+                                   else
+                                       [])
                             )
                         | _ -> ()
 

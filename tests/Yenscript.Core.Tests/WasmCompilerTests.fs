@@ -331,7 +331,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``float functions and table<float> use f32 machine types`` () =
         let source =
-            "fn twice(value: float): float { return value * 2.0; } fn main() { const x: float = twice(1.25); const values: table<float> = {x, 2.0}; values:Set(1, 3.5); }"
+            "export fn twice(value: float): float { return value * 2.0; } fn main() { const x: float = twice(1.25); const values: table<float> = {x, 2.0}; values:Set(1, 3.5); }"
 
         match WasmCompiler.compile source with
         | Ok wat ->

@@ -39,28 +39,6 @@ module WasmBuiltins =
     (i32.store offset=8 (call $nonnull (local.get $table)) (local.get $newPayload))
     (i32.store offset=12 (call $nonnull (local.get $table))
       (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
-  (func $table_remove (param $table i32) (param $index i32) (param $elementSize i32)
-    (local $length i32) (local $offset i32) (local $count i32)
-    (local.set $length (i32.load (call $nonnull (local.get $table))))
-    (if (i32.ge_u (local.get $index) (local.get $length)) (then unreachable))
-    (local.set $offset (i32.add (i32.load offset=8 (call $nonnull (local.get $table)))
-      (i32.mul (local.get $index) (local.get $elementSize))))
-    (local.set $count (i32.mul
-      (i32.sub (i32.sub (local.get $length) (local.get $index)) (i32.const 1))
-      (local.get $elementSize)))
-    (if (i32.gt_u (local.get $count) (i32.const 0))
-      (then (memory.copy (local.get $offset) (i32.add (local.get $offset) (local.get $elementSize)) (local.get $count))))
-    (i32.store (call $nonnull (local.get $table)) (i32.sub (local.get $length) (i32.const 1)))
-    (i32.store offset=12 (call $nonnull (local.get $table))
-      (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
-  (func $table_copy_payload (param $dest i32) (param $source i32) (param $elementSize i32)
-    (local $length i32) (local $bytes i32)
-    (local.set $length (i32.load (call $nonnull (local.get $source))))
-    (local.set $bytes (i32.mul (local.get $length) (local.get $elementSize)))
-    (if (i32.gt_u (local.get $bytes) (i32.const 0))
-      (then (memory.copy (i32.load offset=8 (call $nonnull (local.get $dest)))
-                         (i32.load offset=8 (call $nonnull (local.get $source)))
-                         (local.get $bytes)))))
   (func $table_resize (param $table i32) (param $newLength i32) (param $elementSize i32)
     (local $oldLength i32) (local $capacity i32) (local $payload i32) (local $offset i32) (local $count i32)
     (if (i32.lt_s (local.get $newLength) (i32.const 0)) (then unreachable))
@@ -626,6 +604,32 @@ module WasmBuiltins =
 
     /// Self-assignment append. The managed header's reserved word stores
     /// string capacity in bytes. Only emitted for AutomaticOwnershipManagment.
+    let tableExtras =
+        """
+  (func $table_remove (param $table i32) (param $index i32) (param $elementSize i32)
+    (local $length i32) (local $offset i32) (local $count i32)
+    (local.set $length (i32.load (call $nonnull (local.get $table))))
+    (if (i32.ge_u (local.get $index) (local.get $length)) (then unreachable))
+    (local.set $offset (i32.add (i32.load offset=8 (call $nonnull (local.get $table)))
+      (i32.mul (local.get $index) (local.get $elementSize))))
+    (local.set $count (i32.mul
+      (i32.sub (i32.sub (local.get $length) (local.get $index)) (i32.const 1))
+      (local.get $elementSize)))
+    (if (i32.gt_u (local.get $count) (i32.const 0))
+      (then (memory.copy (local.get $offset) (i32.add (local.get $offset) (local.get $elementSize)) (local.get $count))))
+    (i32.store (call $nonnull (local.get $table)) (i32.sub (local.get $length) (i32.const 1)))
+    (i32.store offset=12 (call $nonnull (local.get $table))
+      (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
+  (func $table_copy_payload (param $dest i32) (param $source i32) (param $elementSize i32)
+    (local $length i32) (local $bytes i32)
+    (local.set $length (i32.load (call $nonnull (local.get $source))))
+    (local.set $bytes (i32.mul (local.get $length) (local.get $elementSize)))
+    (if (i32.gt_u (local.get $bytes) (i32.const 0))
+      (then (memory.copy (i32.load offset=8 (call $nonnull (local.get $dest)))
+                         (i32.load offset=8 (call $nonnull (local.get $source)))
+                         (local.get $bytes)))))
+"""
+
     let appendFunction =
         """
   (func $builtin_concat_append (param $a i32) (param $b i32) (result i32)

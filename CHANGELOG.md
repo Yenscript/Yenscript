@@ -60,6 +60,10 @@ compiler; see [roadmap.md](roadmap.md).
   generation check, and map/filter/selection/table-transform result buffers reserve
   capacity once and use direct indexed stores instead of growing or zero-filling
   on every element.
+- Added a small named-function inline pass for straight-line single-return
+  functions without calls; `Remove`/`Copy` runtime helpers are emitted only when
+  the IR actually contains those operations; slice-parameter generation checks
+  are omitted when the function has no other table parameters.
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the

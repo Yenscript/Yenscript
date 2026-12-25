@@ -164,10 +164,14 @@ module WasmIrTests =
         let ir = WasmCompiler.lowerWithPackages packages source |> TestHelpers.unwrap
         let syntax = Parser.parse source |> TestHelpers.unwrap
 
+        let emittedFunctionNames =
+            ir.Functions |> List.map (fun function' -> function'.Name) |> Set.ofList
+
         let expected =
             syntax.Members
             |> List.sumBy (function
-                | Function fn -> List.sumBy sourceMarkerCount fn.Body
+                | Function fn when emittedFunctionNames.Contains fn.Name ->
+                    List.sumBy sourceMarkerCount fn.Body
                 | _ -> 0)
 
         let instructions = ir.Functions |> List.collect (fun f -> flatten f.Body)

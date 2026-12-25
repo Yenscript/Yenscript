@@ -21,8 +21,7 @@ module NewSyntaxTests =
             compileOk
                 "fn add(a: int, b: int): int { return a + b; } fn twice(x: int): int { return x * 2; } fn main() { const value: int = 2 |> add(3) |> twice(); }"
 
-        Assert.Contains("$f0_add", wat)
-        Assert.Contains("$f1_twice", wat)
+        Assert.Contains("i32.add", wat)
 
     [<Fact>]
     let ``pipeline checks stage argument types`` () =

@@ -1,76 +1,76 @@
 [
   {
     "name": "pipeline_direct",
-    "wat_bytes": 100230,
-    "wasm_instructions": 72,
-    "calls": 15,
-    "allocations": 0,
-    "memory_pages": 1,
-    "median_ms": 8,
-    "runs_ms": [
-      8,
-      8,
-      8
-    ],
-    "checksum": "6"
-  },
-  {
-    "name": "pipeline_operator",
-    "wat_bytes": 100230,
-    "wasm_instructions": 72,
-    "calls": 15,
-    "allocations": 0,
-    "memory_pages": 1,
-    "median_ms": 8,
-    "runs_ms": [
-      7,
-      8,
-      8
-    ],
-    "checksum": "6"
-  },
-  {
-    "name": "pipeline_direct_checked",
-    "wat_bytes": 102518,
-    "wasm_instructions": 143,
-    "calls": 15,
+    "wat_bytes": 100118,
+    "wasm_instructions": 70,
+    "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
     "median_ms": 9,
     "runs_ms": [
-      8,
       9,
+      8,
       9
     ],
     "checksum": "6"
   },
   {
-    "name": "pipeline_operator_checked",
-    "wat_bytes": 102518,
-    "wasm_instructions": 143,
-    "calls": 15,
+    "name": "pipeline_operator",
+    "wat_bytes": 100118,
+    "wasm_instructions": 70,
+    "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 7,
+    "median_ms": 10,
     "runs_ms": [
-      7,
-      7,
-      7
+      10,
+      9,
+      10
+    ],
+    "checksum": "6"
+  },
+  {
+    "name": "pipeline_direct_checked",
+    "wat_bytes": 102329,
+    "wasm_instructions": 141,
+    "calls": 13,
+    "allocations": 0,
+    "memory_pages": 1,
+    "median_ms": 10,
+    "runs_ms": [
+      9,
+      10,
+      10
+    ],
+    "checksum": "6"
+  },
+  {
+    "name": "pipeline_operator_checked",
+    "wat_bytes": 102329,
+    "wasm_instructions": 141,
+    "calls": 13,
+    "allocations": 0,
+    "memory_pages": 1,
+    "median_ms": 10,
+    "runs_ms": [
+      10,
+      10,
+      9
     ],
     "checksum": "6"
   },
   {
     "name": "lambda_named",
-    "wat_bytes": 100071,
-    "wasm_instructions": 66,
-    "calls": 14,
+    "wat_bytes": 99973,
+    "wasm_instructions": 63,
+    "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 7,
+    "median_ms": 9,
     "runs_ms": [
+      9,
       8,
-      7,
-      7
+      9
     ],
     "checksum": "104118"
   },
@@ -84,8 +84,8 @@
     "median_ms": 8,
     "runs_ms": [
       8,
-      7,
-      8
+      8,
+      9
     ],
     "checksum": "104118"
   },
@@ -99,8 +99,8 @@
     "median_ms": 4,
     "runs_ms": [
       4,
-      4,
-      3
+      3,
+      5
     ],
     "checksum": "561610"
   },
@@ -126,11 +126,11 @@
     "calls": 37,
     "allocations": 2,
     "memory_pages": 1,
-    "median_ms": 2,
+    "median_ms": 3,
     "runs_ms": [
-      2,
-      2,
-      2
+      3,
+      3,
+      3
     ],
     "checksum": "764000"
   },
@@ -144,7 +144,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
+      1,
       1
     ],
     "checksum": "764000"
@@ -159,7 +159,7 @@
     "median_ms": 2,
     "runs_ms": [
       2,
-      2,
+      3,
       2
     ],
     "checksum": "279805"
@@ -174,7 +174,7 @@
     "median_ms": 2,
     "runs_ms": [
       2,
-      2,
+      3,
       2
     ],
     "checksum": "279805"
@@ -186,11 +186,11 @@
     "calls": 37,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 2,
+    "median_ms": 3,
     "runs_ms": [
       2,
-      2,
-      2
+      3,
+      3
     ],
     "checksum": "279805"
   },
@@ -204,7 +204,7 @@
     "median_ms": 2,
     "runs_ms": [
       2,
-      1,
+      2,
       2
     ],
     "checksum": "279805"
@@ -216,11 +216,11 @@
     "calls": 14,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 64,
+    "median_ms": 78,
     "runs_ms": [
-      66,
-      62,
-      64
+      79,
+      75,
+      78
     ],
     "checksum": "999898"
   },
@@ -231,11 +231,11 @@
     "calls": 14,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 14,
+    "median_ms": 16,
     "runs_ms": [
-      14,
-      13,
-      14
+      16,
+      25,
+      15
     ],
     "checksum": "999898"
   },
@@ -246,11 +246,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 8,
+    "median_ms": 9,
     "runs_ms": [
-      7,
-      8,
-      8
+      9,
+      9,
+      9
     ],
     "checksum": "999990"
   },
@@ -261,11 +261,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 7,
+    "median_ms": 8,
     "runs_ms": [
-      7,
       8,
-      7
+      8,
+      9
     ],
     "checksum": "999990"
   },
@@ -276,11 +276,11 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 8,
+    "median_ms": 9,
     "runs_ms": [
       8,
-      8,
-      8
+      9,
+      9
     ],
     "checksum": "999943"
   },
@@ -291,10 +291,10 @@
     "calls": 13,
     "allocations": 0,
     "memory_pages": 1,
-    "median_ms": 7,
+    "median_ms": 9,
     "runs_ms": [
-      7,
-      7,
+      9,
+      9,
       8
     ],
     "checksum": "999943"
@@ -309,7 +309,7 @@
     "median_ms": 2,
     "runs_ms": [
       2,
-      2,
+      3,
       2
     ],
     "checksum": "85000"
@@ -324,7 +324,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
+      1,
       1
     ],
     "checksum": "85000"

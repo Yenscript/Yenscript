@@ -105,6 +105,26 @@ module WasmEmitter =
 
         let needsCheckedInt = ir.Functions |> List.exists (fun f -> usesCheckedInt f.Body)
 
+        let rec usesTableExtras instructions =
+            instructions
+            |> List.exists (function
+                | TableRemove _
+                | TableCopyPayload _ -> true
+                | IfValue(_, yes, no)
+                | IfBlock(yes, no) -> usesTableExtras yes || usesTableExtras no
+                | WhileBlock(condition, body) -> usesTableExtras condition || usesTableExtras body
+                | ForBlock(condition, body, step) ->
+                    usesTableExtras condition || usesTableExtras body || usesTableExtras step
+                | NewTable(_, _, elements)
+                | NewManagedTable(_, _, elements) -> elements |> List.exists usesTableExtras
+                | NewRecordTable(_, _, elements)
+                | NewManagedRecordTable(_, _, elements) ->
+                    elements
+                    |> List.exists (List.exists (fun (_, body) -> usesTableExtras body))
+                | _ -> false)
+
+        let needsTableExtras = ir.Functions |> List.exists (fun f -> usesTableExtras f.Body)
+
         let checkedScratchBase = ref -1
 
         let debugName (name: string) =
@@ -698,10 +718,16 @@ module WasmEmitter =
             |> fun n -> (n + 7) / 8 * 8
 
         let builtinFunctions =
-            if ir.AutomaticOwnership then
-                (WasmBuiltins.functions + WasmBuiltins.appendFunction).Replace("call $alloc", "call $managed_alloc")
+            let baseFunctions =
+                if ir.AutomaticOwnership then
+                    (WasmBuiltins.functions + WasmBuiltins.appendFunction).Replace("call $alloc", "call $managed_alloc")
+                else
+                    WasmBuiltins.functions
+
+            if needsTableExtras then
+                baseFunctions + WasmBuiltins.tableExtras
             else
-                WasmBuiltins.functions
+                baseFunctions
 
         let jsonFunctions =
             if ir.AutomaticOwnership then
