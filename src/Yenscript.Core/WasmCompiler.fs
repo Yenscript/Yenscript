@@ -2149,6 +2149,26 @@ module WasmCompiler =
                     | _ -> None)
                 |> Map.ofList
 
+            let moduleFunctionDeclarations =
+                packages
+                |> Map.toList
+                |> List.collect (fun (reference, package) ->
+                    match package.Module with
+                    | Some moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Function functionDecl when importHasName imported reference functionDecl.Name ->
+                                Some(functionDecl.Name, functionDecl)
+                            | _ -> None)
+                    | None -> [])
+                |> List.groupBy fst
+                |> List.choose (fun (name, group) ->
+                    if group.Length = 1 then
+                        Some(name, snd group.Head)
+                    else
+                        None)
+                |> Map.ofList
+
             let isIgnoredPureBuiltin (expr: Expr) =
                 let pureName (name: string) =
                     let lowered = name.ToLowerInvariant()
@@ -2882,6 +2902,45 @@ module WasmCompiler =
 
                 statements' statements
                 calls |> Seq.toList
+
+            let expressionUsesOnlyParameters (parameterNames: Set<string>) (expr: Expr) =
+                let rec check (value: Expr) =
+                    match value.Kind with
+                    | Name name -> parameterNames.Contains name
+                    | Integer _
+                    | Float _
+                    | Text _
+                    | Boolean _
+                    | Null
+                    | Intrinsic _
+                    | PipeVariant _ -> true
+                    | Member(receiver, _) -> check receiver
+                    | Call(callee, args) ->
+                        check callee && (args |> List.forall check)
+                    | ColonCall(receiver, _, args) ->
+                        check receiver && (args |> List.forall check)
+                    | Table elements -> elements |> List.forall check
+                    | Binary(_, left, right) -> check left && check right
+                    | Unary(_, operand) -> check operand
+                    | Interpolated parts ->
+                        parts
+                        |> List.forall (function
+                            | HolePart hole -> check hole
+                            | LiteralPart _ -> true)
+                    | IfExpression(condition, yes, no) ->
+                        check condition && check yes && check no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        check discriminant
+                        && (cases
+                            |> List.forall (fun case ->
+                                List.forall check case.Values && check case.Arm))
+                        && (defaultArm |> Option.forall check)
+                    | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check)
+                    | Lambda(_, body) -> check body
+                    | DaoReset(receiver, _) -> check receiver
+                    | LabeledBlock _ -> false
+
+                check expr
 
             let transitiveAllocationMap (directAllocation: FunctionDeclaration -> bool) =
                 let mutable allocation =
@@ -4445,22 +4504,36 @@ module WasmCompiler =
                             | DaoReset({ Kind = Name argumentName }, _) when daoBindings.ContainsKey argumentName -> ()
                             | _ -> ())
 
-                        let inlineBody =
-                            match helperDecl with
+                        let inlineCandidate =
+                            match Map.tryFind name functionDeclarations with
+                            | Some declaration -> Some declaration
+                            | None -> Map.tryFind name moduleFunctionDeclarations
+
+                        let inlineSelection =
+                            match inlineCandidate with
                             | Some declaration ->
+                                let parameterNames =
+                                    declaration.Parameters
+                                    |> List.map (fun parameter -> parameter.Name)
+                                    |> Set.ofList
+
                                 match declaration.Body with
                                 | [ ({ Kind = Return(Some body) } as returnStatement) ] when
                                     (collectFunctionCalls [ returnStatement ]).IsEmpty
-                                    && not (declaration.Parameters |> List.exists (fun parameter -> parameter.Dao.IsSome))
+                                    && not (
+                                        declaration.Parameters
+                                        |> List.exists (fun parameter -> parameter.Dao.IsSome)
+                                    )
+                                    && expressionUsesOnlyParameters parameterNames body
                                     ->
-                                    Some body
+                                    Some(declaration, body)
                                 | _ -> None
                             | None -> None
 
-                        match inlineBody with
-                        | Some body ->
+                        match inlineSelection with
+                        | Some(declaration, body) ->
                             let parts =
-                                List.zip (List.zip helperDecl.Value.Parameters args) parameters
+                                List.zip (List.zip declaration.Parameters args) parameters
                                 |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
                                     let actual, argumentCode, cleanup =
                                         managedArgument locals argument expected

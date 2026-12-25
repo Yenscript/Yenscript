@@ -70,6 +70,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Slice descriptor materialization moved to optional `$slice_create_auto` /
   `$slice_create_manual` runtime helpers; user-function instruction count and
   caller descriptor code drop while preserving AOM ownership handling.
+- Added a local IR common-subexpression pass for repeated pure numeric binary
+  operations on unchanged locals/constants, and extended simple single-return
+  inlining to imported module functions (inter-module LTO for self-contained
+  helpers).
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the

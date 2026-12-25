@@ -2,6 +2,100 @@ namespace Yenscript.Core
 
 /// Small, semantics-preserving IR optimizations used before emission.
 module WasmOptimizer =
+    let private cseList (instructions: WasmInstruction list) =
+        let cache =
+            System.Collections.Generic.Dictionary<string, int * int list>()
+
+        let encodeType typ =
+            match typ with
+            | ValType.I32 -> "i"
+            | ValType.F32 -> "f"
+
+        let encodeConstant constant =
+            match constant with
+            | WasmConstant.I32 value -> "i" + string value
+            | WasmConstant.F32 value -> "f" + string (System.BitConverter.SingleToInt32Bits value)
+
+        let encodeOp operation =
+            match operation with
+            | NumericOp.Add -> "add"
+            | NumericOp.Subtract -> "sub"
+            | NumericOp.Multiply -> "mul"
+            | NumericOp.CheckedAdd -> "cadd"
+            | NumericOp.CheckedSubtract -> "csub"
+            | NumericOp.CheckedMultiply -> "cmul"
+            | NumericOp.Divide -> "div"
+            | NumericOp.Remainder -> "rem"
+            | NumericOp.Equal -> "eq"
+            | NumericOp.NotEqual -> "ne"
+            | NumericOp.LessThan -> "lt"
+            | NumericOp.GreaterThan -> "gt"
+            | NumericOp.LessOrEqual -> "le"
+            | NumericOp.GreaterOrEqual -> "ge"
+            | NumericOp.UnsignedGreaterOrEqual -> "uge"
+            | NumericOp.UnsignedGreaterThan -> "ugt"
+            | NumericOp.BitwiseOr -> "or"
+            | NumericOp.IsZero -> "zero"
+            | NumericOp.Negate -> "neg"
+
+        let operand (instruction: WasmInstruction) =
+            match instruction with
+            | LocalGet local -> Some("L" + string local.Index, [ local.Index ])
+            | Constant constant -> Some("C" + encodeConstant constant, [])
+            | _ -> None
+
+        let invalidateLocal index =
+            let remove =
+                cache
+                |> Seq.choose (fun entry ->
+                    let destination, operands = entry.Value
+
+                    if destination = index || List.contains index operands then
+                        Some entry.Key
+                    else
+                        None)
+                |> Seq.toList
+
+            for key in remove do
+                cache.Remove key |> ignore
+
+        let rec loop accumulated remaining =
+            match remaining with
+            | first :: second :: Numeric(numericType, numericOp) :: LocalSet destination :: rest ->
+                match operand first, operand second with
+                | Some(firstKey, firstOperands), Some(secondKey, secondOperands) ->
+                    let key =
+                        sprintf "%s|%s|%s|%s" firstKey secondKey (encodeType numericType) (encodeOp numericOp)
+
+                    match cache.TryGetValue key with
+                    | true, (cachedLocal, _) ->
+                        invalidateLocal destination.Index
+                        loop (LocalGet { Index = cachedLocal; Type = destination.Type } :: accumulated) rest
+                    | _ ->
+                        invalidateLocal destination.Index
+
+                        cache.[key] <-
+                            destination.Index, firstOperands @ secondOperands
+
+                        loop
+                            (LocalSet destination :: Numeric(numericType, numericOp) :: second :: first :: accumulated)
+                            rest
+                | _ ->
+                    loop (first :: accumulated) (second :: Numeric(numericType, numericOp) :: LocalSet destination :: rest)
+            | LocalSet local :: rest
+            | LocalTee local :: rest ->
+                invalidateLocal local.Index
+                loop (List.head remaining :: accumulated) rest
+            | LocalGet _ :: rest
+            | Constant _ :: rest
+            | Numeric _ :: rest -> loop (List.head remaining :: accumulated) rest
+            | instruction :: rest ->
+                cache.Clear()
+                loop (instruction :: accumulated) rest
+            | [] -> List.rev accumulated
+
+        loop [] instructions
+
     let rec private mapChildren
         (mapper: WasmInstruction list -> WasmInstruction list)
         (instruction: WasmInstruction)
@@ -42,7 +136,7 @@ module WasmOptimizer =
         for instruction in instructions do
             mapped.Add(mapChildren optimizeList instruction)
 
-        peephole (List.ofSeq mapped)
+        peephole (cseList (List.ofSeq mapped))
 
     and private peephole (instructions: WasmInstruction list) =
         let rec loop accumulated remaining =

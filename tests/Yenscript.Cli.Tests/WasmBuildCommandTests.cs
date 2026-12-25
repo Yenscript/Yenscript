@@ -92,7 +92,7 @@ public sealed class WasmBuildCommandTests
     public async Task BuildMapsModuleBodiesAndEmitsFunctionNames()
     {
         using var dir = new TestDirectory();
-        dir.Write("geometry.ys", "fn add(left: int, right: int): int { return left + right; }");
+        dir.Write("geometry.ys", "fn add(left: int, right: int): int { const sum: int = left + right; return sum; }");
         var source = dir.Write(
             "main.ys",
             "using module \"geometry.ys\" as g; from g import add; fn main() { const _x: int = add(1, 2); }");

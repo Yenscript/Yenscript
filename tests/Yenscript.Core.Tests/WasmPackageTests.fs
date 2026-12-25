@@ -405,11 +405,21 @@ module WasmPackageTests =
         let moduleImport =
             WasmCompiler.lowerWithPackagesAndModules
                 Map.empty
-                (Map.ofList [ "worker.ys", "fn twice(value: int): int { return value * 2; }" ])
+                (Map.ofList [ "worker.ys", "fn twice(value: int): int { const result: int = value * 2; return result; }" ])
                 "using module \"worker.ys\" as w; from w import twice; fn main() { const x: int = twice(4); }"
 
         match moduleImport with
         | Ok ir -> Assert.Equal(2, ir.Functions.Length)
+        | Error errors -> failwithf "%A" errors
+
+        let inlineImport =
+            WasmCompiler.lowerWithPackagesAndModules
+                Map.empty
+                (Map.ofList [ "worker.ys", "fn twice(value: int): int { return value * 2; }" ])
+                "using module \"worker.ys\" as w; from w import twice; fn main() { const x: int = twice(4); }"
+
+        match inlineImport with
+        | Ok ir -> Assert.Equal(1, ir.Functions.Length)
         | Error errors -> failwithf "%A" errors
 
     [<Fact>]
