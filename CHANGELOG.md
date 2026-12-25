@@ -35,6 +35,9 @@ compiler; see [roadmap.md](roadmap.md).
   tables, with ownership-aware removal/copy and DAOP operation support.
 - Explicit DAOP contract reset `value !- Aspect` at expression/call boundaries,
   allowing intentional contract stripping without bypassing `E239` silently.
+- DAOP aspects are exported from ordinary `.ys` modules and imported through
+  `from alias import Aspect` / `import *`; E248 and E229 also follow
+  user-defined helper calls transitively for allocation detection.
 - DAOP (data-aspect-oriented programming) for table parameters: top-level
   `aspect` declarations, `table<T> !: Contract` bindings, compile-time woven
   `before`/`after`/`afterReturning`/`around` advice with `proceed()`, and the

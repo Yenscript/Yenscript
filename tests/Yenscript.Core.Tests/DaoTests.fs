@@ -233,3 +233,15 @@ fn main() { }
 """
 
         expectCode "E237" absent
+
+    [<Fact>]
+    let ``module aspects can be imported through module imports`` () =
+        let moduleSource =
+            "aspect Guard { before table.Read { const marker: int = 0; } }"
+
+        let source =
+            "using module \"guards.ys\" as g; from g import Guard; fn f(t: table<int> !: Guard) { const x: int = t:Get(0); } fn main() { }"
+
+        match WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "guards.ys", moduleSource ]) source with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics

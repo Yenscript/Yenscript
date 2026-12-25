@@ -417,11 +417,30 @@ module StrictAnalysis =
             | ContinueLabel _ -> ()
             | Labeled(_, inner) -> addStatement inner
 
+        let rec addDaoBinding (binding: DaoBinding) =
+            match binding with
+            | DaoAspectName name -> identifiers.Add(name) |> ignore
+            | DaoAspectList names -> names |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | DaoGroup(aspectName, operations, _) ->
+                identifiers.Add(aspectName) |> ignore
+                operations |> List.iter (fun (tableName, _, _) -> identifiers.Add(tableName) |> ignore)
+            | DaoAdd(left, aspectName)
+            | DaoRemove(left, aspectName) ->
+                addDaoBinding left
+                identifiers.Add(aspectName) |> ignore
+            | DaoConditional(left, condition) ->
+                addDaoBinding left
+                addExpr condition
+            | DaoUnionTarget(left, target, _) ->
+                addDaoBinding left
+                identifiers.Add(target) |> ignore
+
         for memberSyntax in syntax.Members do
             match memberSyntax with
             | Function functionDecl ->
                 for parameter in functionDecl.Parameters do
                     addTypeRef parameter.Type
+                    parameter.Dao |> Option.iter addDaoBinding
 
                 addTypeRef functionDecl.ReturnType
                 functionDecl.Body |> List.iter addStatement

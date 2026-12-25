@@ -984,6 +984,15 @@ An optional `for table<T>` clause declares the element schema the aspect is
 written for. Binding such an aspect to a table with a different element type is
 `E230`; an aspect without `for` is schema-generic.
 
+Aspects declared in ordinary `.ys` module files are exported with the module's
+other declarations and can be brought into scope with the existing
+`from alias import AspectName` or `from alias import *` forms; qualified
+`alias.Aspect` names are not part of DAOP syntax. Module-local aspects used only
+by importers are not reported as dead inside the module, while an imported
+aspect still unused in the importing compilation unit is `E230`. An imported
+aspect's advice is compiled in the importing function, so any helper functions
+it calls must also be imported/visible there.
+
 Examples:
 
 ```yenscript
@@ -1161,7 +1170,8 @@ Additional DAOP safety checks:
 * `E248`: in `@ManualOwnershipManagment`, advice on hot `Read`/`Write` operations
   must not contain direct allocation-producing constructs (`+` string
   concatenation, interpolation, table/record literals, `table:Append`,
-  `table:Resize`, slice/filter transforms). Automatic ownership mode allows them.
+  `table:Resize`, slice/filter transforms) or call user-defined helpers that
+  transitively allocate. Automatic ownership mode allows them.
 
 Additional static safety checks outside DAOP:
 
@@ -1176,7 +1186,8 @@ Additional static safety checks outside DAOP:
   `if (b != 0)` check (non-zero constants are accepted).
 * `E228`: an `else` arm on an exhaustive `enum`/`bool` switch is unreachable.
 * `E229`: in manual ownership mode, loops reject direct string allocation and
-  table `Append`/`Resize`.
+  table `Append`/`Resize`, including calls to user-defined helpers that
+  transitively perform them.
 * `E251`: ignoring the result of known pure builtins (`sqrt`, `byteLength`,
   `vec2Add`) is rejected.
 * `E252`: `while (true)` in a non-`main` function must contain a `break` or

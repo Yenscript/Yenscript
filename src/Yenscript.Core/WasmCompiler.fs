@@ -2509,7 +2509,7 @@ module WasmCompiler =
                         ("DAOP aspect name conflicts with function: " + name)
                         aspect.Span.Start
 
-                if not (usedDaoAspectNames.Contains name) then
+                if owner.IsNone && not (usedDaoAspectNames.Contains name) then
                     abort
                         "E230"
                         ("DAOP aspect '" + name + "' is never applied by a !: contract")
@@ -2792,6 +2792,162 @@ module WasmCompiler =
 
                 walkStatements statements
                 variablePosition, allocationPosition, writePosition, resizePosition
+
+            let collectFunctionCalls (statements: Statement list) =
+                let calls = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+                let rec expr (value: Expr) =
+                    match value.Kind with
+                    | Call({ Kind = Name name }, args) ->
+                        calls.Add name |> ignore
+                        args |> List.iter expr
+                    | Call(callee, args) ->
+                        expr callee
+                        args |> List.iter expr
+                    | ColonCall(receiver, _, args) ->
+                        expr receiver
+                        args |> List.iter expr
+                    | Member(receiver, _) -> expr receiver
+                    | Table elements -> elements |> List.iter expr
+                    | Binary(_, left, right) ->
+                        expr left
+                        expr right
+                    | Unary(_, operand) -> expr operand
+                    | Interpolated parts ->
+                        for part in parts do
+                            match part with
+                            | HolePart hole -> expr hole
+                            | LiteralPart _ -> ()
+                    | IfExpression(condition, yes, no) ->
+                        expr condition
+                        expr yes
+                        expr no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        expr discriminant
+
+                        for case in cases do
+                            case.Values |> List.iter expr
+                            expr case.Arm
+
+                        defaultArm |> Option.iter expr
+                    | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, fieldValue) -> expr fieldValue)
+                    | Lambda(_, body) -> expr body
+                    | LabeledBlock(_, body) -> statements' body
+                    | DaoReset(receiver, _) -> expr receiver
+                    | _ -> ()
+
+                and statement (item: Statement) =
+                    match item.Kind with
+                    | Variable(_, _, initial) -> initial |> Option.iter expr
+                    | StatementKind.Constant(_, _, initial) -> expr initial
+                    | Assignment(target, value)
+                    | CompoundAssignment(target, _, value) ->
+                        expr target
+                        expr value
+                    | ExpressionStatement value -> expr value
+                    | Return value -> value |> Option.iter expr
+                    | If(condition, yes, no) ->
+                        expr condition
+                        statements' yes
+                        statements' no
+                    | While(condition, body) ->
+                        expr condition
+                        statements' body
+                    | For(initial, condition, increment, body) ->
+                        statement initial
+                        expr condition
+                        statement increment
+                        statements' body
+                    | ForIn(_, _, collection, body) ->
+                        expr collection
+                        statements' body
+                    | DaoWrapped(_, _, inner) -> statement inner
+                    | Switch(discriminant, cases, defaultBody) ->
+                        expr discriminant
+
+                        for case in cases do
+                            case.Values |> List.iter expr
+                            statements' case.Arm
+
+                        defaultBody |> Option.iter statements'
+                    | Labeled(_, inner) -> statement inner
+                    | BreakLabel(_, value) -> value |> Option.iter expr
+                    | _ -> ()
+
+                and statements' (items: Statement list) =
+                    for item in items do
+                        statement item
+
+                statements' statements
+                calls |> Seq.toList
+
+            let transitiveAllocationMap (directAllocation: FunctionDeclaration -> bool) =
+                let mutable allocation =
+                    functionDeclarations
+                    |> Map.map (fun _ declaration -> directAllocation declaration)
+
+                let calls =
+                    functionDeclarations
+                    |> Map.map (fun _ declaration -> collectFunctionCalls declaration.Body)
+
+                let mutable changed = true
+
+                while changed do
+                    changed <- false
+
+                    for KeyValue(name, current) in allocation do
+                        if not current then
+                            let allocates =
+                                calls.[name]
+                                |> List.exists (fun callee ->
+                                    match Map.tryFind callee allocation with
+                                    | Some value -> value
+                                    | None -> false)
+
+                            if allocates then
+                                allocation <- Map.add name true allocation
+                                changed <- true
+
+                allocation
+
+            let adviceAllocationMap =
+                lazy
+                    (transitiveAllocationMap (fun declaration ->
+                        let _, allocation, _, _ = daoFindStateOrAllocation declaration.Body
+                        allocation.IsSome))
+
+            let loopAllocationMap =
+                lazy
+                    (transitiveAllocationMap (fun declaration ->
+                        (loopAllocationPosition declaration.Body).IsSome))
+
+            let validateLoopAllocation (body: Statement list) =
+                if not automatic && owner.IsNone then
+                    match loopAllocationPosition body with
+                    | Some position ->
+                        abort
+                            "E229"
+                            "A loop in manual ownership mode must not perform string or table allocation"
+                            position
+                    | None ->
+                        let allocatesViaCall =
+                            collectFunctionCalls body
+                            |> List.exists (fun callee ->
+                                match Map.tryFind callee loopAllocationMap.Value with
+                                | Some value -> value
+                                | None -> false)
+
+                        if allocatesViaCall then
+                            let position =
+                                body
+                                |> List.tryHead
+                                |> Option.map (fun item -> item.Span.Start)
+                                |> Option.defaultValue { Line = 1; Column = 1 }
+
+                            abort
+                                "E229"
+                                "A loop calls a helper that may allocate in manual ownership mode"
+                                position
 
             let rec daoGuaranteedProceedExpression (expr: Expr) =
                 match expr.Kind with
@@ -7056,14 +7212,7 @@ module WasmCompiler =
                                  initial.Span.Start
                      | _ -> ())
 
-                    if not automatic && owner.IsNone then
-                        match loopAllocationPosition body with
-                        | Some position ->
-                            abort
-                                "E229"
-                                "A loop in manual ownership mode must not perform string or table allocation"
-                                position
-                        | None -> ()
+                    validateLoopAllocation body
 
                     let syntheticForInLoop =
                         match initial.Kind with
@@ -7152,14 +7301,7 @@ module WasmCompiler =
                     @ forCleanup,
                     finalData
                 | ForIn(itemName, itemType, collection, body) ->
-                    if not automatic && owner.IsNone then
-                        match loopAllocationPosition body with
-                        | Some position ->
-                            abort
-                                "E229"
-                                "A loop in manual ownership mode must not perform string or table allocation"
-                                position
-                        | None -> ()
+                    validateLoopAllocation body
 
                     validateLoopRecordCopy body
 
@@ -7229,14 +7371,7 @@ module WasmCompiler =
                     if t <> Ty.Bool then
                         abort "E105" "while condition must be bool" condition.Span.Start
 
-                    if not automatic && owner.IsNone then
-                        match loopAllocationPosition body with
-                        | Some position ->
-                            abort
-                                "E229"
-                                "A loop in manual ownership mode must not perform string or table allocation"
-                                position
-                        | None -> ()
+                    validateLoopAllocation body
 
                     validateLoopRecordCopy body
 
@@ -8387,11 +8522,18 @@ module WasmCompiler =
                                 for advice in applicable do
                                     let _, allocation, _, _ = daoFindStateOrAllocation advice.Body
 
-                                    if allocation.IsSome then
+                                    let allocatesViaCall =
+                                        collectFunctionCalls advice.Body
+                                        |> List.exists (fun callee ->
+                                            match Map.tryFind callee adviceAllocationMap.Value with
+                                            | Some value -> value
+                                            | None -> false)
+
+                                    if allocation.IsSome || allocatesViaCall then
                                         abort
                                             "E248"
                                             "DAOP advice for a hot Read/Write operation in manual ownership mode must not allocate"
-                                            allocation.Value
+                                            (if allocation.IsSome then allocation.Value else advice.Span.Start)
 
                             if resultType <> Ty.Void then
                                 for advice in ofKind Around do
@@ -8749,8 +8891,23 @@ module WasmCompiler =
                     |> Option.defaultValue []
                 | None -> [])
 
+        let importedAspects =
+            imports
+            |> Map.toList
+            |> List.collect (fun (reference, _) ->
+                match Map.tryFind reference packages with
+                | Some package ->
+                    package.Module
+                    |> Option.map (fun moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Aspect aspect when importHasName imports reference aspect.Name -> Some(Aspect aspect)
+                            | _ -> None))
+                    |> Option.defaultValue []
+                | None -> [])
+
         { syntax with
-            Members = syntax.Members @ importedConstants }
+            Members = syntax.Members @ importedConstants @ importedAspects }
 
     let rec private syntaxUsesAom (syntax: CompilationUnit) =
         let rec typeRef name =

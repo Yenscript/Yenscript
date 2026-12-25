@@ -154,3 +154,25 @@ fn main() {
         match Parser.parse "fn main() { if (true) { } else { } else { } }" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
         | Ok _ -> failwith "expected E022"
+
+    [<Fact>]
+    let ``E248 and E229 follow helper calls transitively`` () =
+        let adviceAlloc =
+            """
+@ManualOwnershipManagment;
+aspect R { before table.Read { helper(); } }
+fn helper() { const s: string = "a" + "b"; }
+fn f(t: table<int> !: R) { const x: int = t:Get(0); }
+fn main() { }
+"""
+        expectCode "E248" adviceAlloc
+
+        let loopAlloc =
+            """
+@ManualOwnershipManagment;
+fn helper() { const s: string = "a" + "b"; }
+fn main() {
+    for (var i: int = 0; i < 3; i += 1) { helper(); }
+}
+"""
+        expectCode "E229" loopAlloc
