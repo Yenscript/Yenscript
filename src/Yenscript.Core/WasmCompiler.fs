@@ -4980,13 +4980,13 @@ module WasmCompiler =
                             LocalGet indexLocal;
                             i32 elementSize;
                             Numeric(ValType.I32, NumericOp.Multiply);
-                            Numeric(ValType.I32, NumericOp.Add);
-                            LocalSet addressLocal ]
+                            Numeric(ValType.I32, NumericOp.Add) ]
 
                     match info.ElementType, args with
                     | Ty.Record rname, [ indexArg ] when ignoreCaseEquals methodName "Get" ->
                         Ty.Record rname,
                         prepare indexArg
+                        @ [ LocalSet addressLocal ]
                         @ (if automatic then
                                copyRecordShallow rname [ LocalGet addressLocal ] expr.Span.Start
                            else
@@ -4994,7 +4994,7 @@ module WasmCompiler =
                     | _, [ indexArg ] when ignoreCaseEquals methodName "Get" ->
                         let valueCode =
                             prepare indexArg
-                            @ [ LocalGet addressLocal; LoadNonNull(storageType info.ElementType, 0) ]
+                            @ [ LoadNonNull(storageType info.ElementType, 0) ]
 
                         info.ElementType,
                         valueCode
@@ -5003,7 +5003,7 @@ module WasmCompiler =
                            else
                                [])
                     | Ty.Record rname, [ indexArg ] when ignoreCaseEquals methodName "GetView" ->
-                        Ty.Record rname, prepare indexArg @ [ LocalGet addressLocal ]
+                        Ty.Record rname, prepare indexArg
                     | _, [ indexArg; valueArg ] when
                         ignoreCaseEquals methodName "Set"
                         && (match info.ElementType with
@@ -5023,6 +5023,7 @@ module WasmCompiler =
 
                         Ty.Void,
                         prepare indexArg
+                        @ [ LocalSet addressLocal ]
                         @ valueCode
                         @ [ LocalSet valueLocal
                             LocalGet addressLocal
