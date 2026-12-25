@@ -2125,6 +2125,7 @@ module WasmCompiler =
             let optionSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
             let divisorSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
             let safeSliceBounds = System.Collections.Generic.HashSet<int * string>()
+            let safeTableBounds = System.Collections.Generic.HashSet<int * string>()
 
             let daoAspectList =
                 syntax.Members
@@ -5779,10 +5780,16 @@ module WasmCompiler =
                                 let tableSetup, tableAccess = prepareAccess value tableLocal
                                 let indexSetup, indexAccess = prepareAccess index indexLocal
 
+                                let provenBounds =
+                                    match indexArg.Kind with
+                                    | Name indexName ->
+                                        safeTableBounds.Contains((tableAccess.Index, indexName))
+                                    | _ -> false
+
                                 let getCode =
                                     tableSetup
                                     @ indexSetup
-                                    @ [ (if unchecked then
+                                    @ [ (if unchecked || provenBounds then
                                               TableGetInlineUnchecked(tableAccess, indexAccess, storageType element)
                                           elif nonNullLocals.Contains tableAccess.Index then
                                               TableGetInlineNonNull(tableAccess, indexAccess, storageType element)
@@ -7330,8 +7337,9 @@ module WasmCompiler =
                           BlockResult = None }
 
                     let savedSafeSliceBounds = safeSliceBounds |> Seq.toArray
+                    let savedSafeTableBounds = safeTableBounds |> Seq.toArray
 
-                    let provenSliceIndex =
+                    let provenBoundsTarget =
                         match initial.Kind, condition.Kind, increment.Kind with
                         | Variable(counter, _, Some { Kind = Integer 0 }),
                           Binary("<", { Kind = Name conditionCounter }, { Kind = Member({ Kind = Name sliceName }, "Length") }),
@@ -7347,11 +7355,22 @@ module WasmCompiler =
                                     | Some(_, Ty.Int) -> true
                                     | _ -> false)
                                 ->
-                                Some(sliceLocal.Index, counter)
+                                Some(true, sliceLocal.Index, counter)
+                            | Some((tableLocal: WasmLocal), Ty.Table _) when
+                                (match Map.tryFind counter loopLocals with
+                                 | Some(_, Ty.Int) -> true
+                                 | _ -> false)
+                                ->
+                                Some(false, tableLocal.Index, counter)
                             | _ -> None
                         | _ -> None
 
-                    provenSliceIndex |> Option.iter (fun value -> safeSliceBounds.Add value |> ignore)
+                    provenBoundsTarget
+                    |> Option.iter (fun (isSlice, localIndex, counter) ->
+                        if isSlice then
+                            safeSliceBounds.Add((localIndex, counter)) |> ignore
+                        else
+                            safeTableBounds.Add((localIndex, counter)) |> ignore)
 
                     let _, bodyOffset, bodyCode, bodyData =
                         try
@@ -7359,6 +7378,8 @@ module WasmCompiler =
                         finally
                             safeSliceBounds.Clear()
                             safeSliceBounds.UnionWith(savedSafeSliceBounds)
+                            safeTableBounds.Clear()
+                            safeTableBounds.UnionWith(savedSafeTableBounds)
 
                     let uncheckedIncrement =
                         match condition.Kind, increment.Kind with

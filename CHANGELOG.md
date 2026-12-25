@@ -64,6 +64,9 @@ compiler; see [roadmap.md](roadmap.md).
   functions without calls; `Remove`/`Copy` runtime helpers are emitted only when
   the IR actually contains those operations; slice-parameter generation checks
   are omitted when the function has no other table parameters.
+- Added a range-based proven-index pass for `for (var i = 0; i < table.Length; i += 1)`:
+  scalar `table:Get(i)` uses its unchecked inline path and scalarized slice
+  accesses omit bounds/generation checks.
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the
