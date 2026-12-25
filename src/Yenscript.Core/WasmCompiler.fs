@@ -2126,6 +2126,7 @@ module WasmCompiler =
             let divisorSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
             let safeSliceBounds = System.Collections.Generic.HashSet<int * string>()
             let safeTableBounds = System.Collections.Generic.HashSet<int * string>()
+            let mutable inlineDepth = 0
 
             let daoAspectList =
                 syntax.Members
@@ -2915,6 +2916,8 @@ module WasmCompiler =
                     | Intrinsic _
                     | PipeVariant _ -> true
                     | Member(receiver, _) -> check receiver
+                    | Call({ Kind = Name _ }, args) ->
+                        args |> List.forall check
                     | Call(callee, args) ->
                         check callee && (args |> List.forall check)
                     | ColonCall(receiver, _, args) ->
@@ -4519,7 +4522,7 @@ module WasmCompiler =
 
                                 match declaration.Body with
                                 | [ ({ Kind = Return(Some body) } as returnStatement) ] when
-                                    (collectFunctionCalls [ returnStatement ]).IsEmpty
+                                    inlineDepth < 4
                                     && not (
                                         declaration.Parameters
                                         |> List.exists (fun parameter -> parameter.Dao.IsSome)
@@ -4553,7 +4556,13 @@ module WasmCompiler =
                                     (fun current (parameterName, binding, _, _) -> Map.add parameterName binding current)
                                     locals
 
-                            let bodyType, rawBodyCode = expression inlineLocals body
+                            inlineDepth <- inlineDepth + 1
+
+                            let bodyType, rawBodyCode =
+                                try
+                                    expression inlineLocals body
+                                finally
+                                    inlineDepth <- inlineDepth - 1
 
                             if not (compatible ret bodyType) then
                                 abort

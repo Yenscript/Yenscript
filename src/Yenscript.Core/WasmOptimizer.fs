@@ -95,8 +95,19 @@ module WasmOptimizer =
             | LocalGet _ :: rest
             | Constant _ :: rest
             | Numeric _ :: rest -> loop (List.head remaining :: accumulated) rest
-            | instruction :: rest ->
+            | ((IfBlock _
+               | IfValue _
+               | WhileBlock _
+               | ForBlock _
+               | NewTable _
+               | NewManagedTable _
+               | NewRecord _
+               | NewManagedRecord _
+               | NewRecordTable _
+               | NewManagedRecordTable _) as instruction) :: rest ->
                 cache.Clear()
+                loop (instruction :: accumulated) rest
+            | instruction :: rest ->
                 loop (instruction :: accumulated) rest
             | [] -> List.rev accumulated
 

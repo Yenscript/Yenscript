@@ -73,7 +73,7 @@ compiler; see [roadmap.md](roadmap.md).
 - Added a local IR common-subexpression pass for repeated pure numeric binary
   operations on unchanged locals/constants, and extended simple single-return
   inlining to imported module functions (inter-module LTO for self-contained
-  helpers).
+  helpers, including small call chains with a bounded inline depth).
 - Ordinary `.ys` modules with `using module "path.ys" as alias;` and
   `from alias import *;`. Modules can export functions, records, and top-level
   constants, use packages/modules of their own, and are resolved relative to the
