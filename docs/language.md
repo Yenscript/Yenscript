@@ -1103,10 +1103,15 @@ value from the last `proceed()` and at least one `proceed()` must execute; an
 executed path that never proceeds traps deterministically. Around itself adds
 only ordinary Wasm locals and branches, never a function object or closure.
 
-`afterThrowing` is parsed and diagnosed explicitly as `E238`: Yenscript table
-operations fail with Wasm traps, which are not recoverable language
-exceptions, so running advice after a trap would require a hidden runtime or a
-different error model. No misleading fallback is generated.
+`afterThrowing` is woven for direct table operations whose failure can be
+pre-checked without evaluating complex arguments: `Read`, `Write`, `Resize`,
+`Remove`, and `Slice` with simple `int` indices/lengths. When the pre-check
+fails, the applicable after-throwing advice bodies run inner-to-outer and then
+the operation traps. Operations without a sound pre-check (for example
+`Iterate`, `Copy`, filtered loops, or table field targets) are rejected with
+`E238` instead of silently accepting advice that could never run. This is still
+a bounded implementation: it does not catch arbitrary traps in helper calls or
+user loop bodies, because Wasm traps are otherwise non-recoverable.
 
 ### Compilation, memory, and overhead
 

@@ -2527,8 +2527,9 @@ module WasmCompiler =
                     -> DaoOperation
                     -> Ty
                     -> WasmInstruction list
+                    -> WasmInstruction list option
                     -> Ty * WasmInstruction list =
-                fun _ _ _ _ _ _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
+                fun _ _ _ _ _ _ _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
 
             let daoMarkerInfo (name: string) =
                 if not (name.StartsWith("$daop$", System.StringComparison.Ordinal)) then
@@ -2885,12 +2886,6 @@ module WasmCompiler =
                              + " is not available in Yenscript")
                             advice.Span.Start
 
-                    if advice.AdviceKind = AfterThrowing then
-                        abort
-                            "E238"
-                            "afterThrowing is not supported: table failures are Wasm traps, which cannot be caught"
-                            advice.Span.Start
-
                     let mutableVariable, _, writePosition, resizePosition =
                         daoFindStateOrAllocation advice.Body
 
@@ -3156,8 +3151,91 @@ module WasmCompiler =
                 match expr.Kind with
                 | Call({ Kind = Name marker }, [ inner ]) when (daoMarkerInfo marker).IsSome ->
                     let operation, tableName = daoMarkerInfo marker |> Option.get
+                    let tableLocal, _ = Map.find tableName locals
+
+                    let simpleInt (value: Expr) =
+                        match value.Kind with
+                        | Name _
+                        | Integer _ -> Some value
+                        | _ -> None
+
+                    let integerCode (value: Expr) =
+                        let valueType, valueCode = expression locals value
+
+                        if valueType <> Ty.Int then
+                            abort "E105" "DAOP precheck requires an int index or length" value.Span.Start
+
+                        valueCode
+
+                    let indexFailure (indexExpr: Expr) =
+                        match simpleInt indexExpr with
+                        | Some value ->
+                            Some(
+                                integerCode value
+                                @ [ LocalGet tableLocal
+                                    Load(ValType.I32, 0)
+                                    Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
+                            )
+                        | None -> None
+
+                    let rec readRoot (value: Expr) =
+                        match value.Kind with
+                        | Member(receiver, _) -> readRoot receiver
+                        | ColonCall({ Kind = Name receiverName }, methodName, [ indexExpr ]) when
+                            receiverName = tableName
+                            && (ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView")
+                            ->
+                            Some indexExpr
+                        | _ -> None
+
+                    let precheck =
+                        match operation, inner.Kind with
+                        | Read, _ ->
+                            readRoot inner |> Option.bind indexFailure
+                        | Write, ColonCall({ Kind = Name receiverName }, methodName, [ indexExpr; _ ]) when
+                            receiverName = tableName && ignoreCaseEquals methodName "Set"
+                            ->
+                            indexFailure indexExpr
+                        | Remove, ColonCall({ Kind = Name receiverName }, methodName, [ indexExpr ]) when
+                            receiverName = tableName && ignoreCaseEquals methodName "Remove"
+                            ->
+                            indexFailure indexExpr
+                        | Resize, ColonCall({ Kind = Name receiverName }, methodName, [ lengthExpr ]) when
+                            receiverName = tableName && ignoreCaseEquals methodName "Resize"
+                            ->
+                            match simpleInt lengthExpr with
+                            | Some value ->
+                                Some(
+                                    integerCode value
+                                    @ [ i32 0; Numeric(ValType.I32, NumericOp.LessThan) ]
+                                )
+                            | None -> None
+                        | Slice, ColonCall({ Kind = Name receiverName }, methodName, [ startExpr; endExpr ]) when
+                            receiverName = tableName && ignoreCaseEquals methodName "__Slice"
+                            ->
+                            match simpleInt startExpr, simpleInt endExpr with
+                            | Some startValue, Some endValue ->
+                                let checks =
+                                    integerCode startValue
+                                    @ [ LocalGet tableLocal
+                                        Load(ValType.I32, 0)
+                                        Numeric(ValType.I32, NumericOp.UnsignedGreaterThan) ]
+                                    @ integerCode endValue
+                                    @ [ LocalGet tableLocal
+                                        Load(ValType.I32, 0)
+                                        Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
+                                        Numeric(ValType.I32, NumericOp.BitwiseOr) ]
+                                    @ integerCode endValue
+                                    @ integerCode startValue
+                                    @ [ Numeric(ValType.I32, NumericOp.LessThan)
+                                        Numeric(ValType.I32, NumericOp.BitwiseOr) ]
+
+                                Some checks
+                            | _ -> None
+                        | _ -> None
+
                     let actual, rawCode = expression locals inner
-                    weaveDaoForward locals expr.Span.Start tableName operation actual rawCode
+                    weaveDaoForward locals expr.Span.Start tableName operation actual rawCode precheck
                 | Call({ Kind = Name name }, []) when
                     ignoreCaseEquals name "proceed" && daoProceed.IsSome
                     ->
@@ -7109,7 +7187,7 @@ module WasmCompiler =
                     let rawLocals, rawOffset, rawCode, rawData =
                         statementCore (locals, offset, [], data) loops inner
 
-                    let _, wrapped = weaveDao locals statement.Span.Start tableName operation Ty.Void rawCode
+                    let _, wrapped = weaveDao locals statement.Span.Start tableName operation Ty.Void rawCode None
                     rawLocals, rawOffset, code @ wrapped, rawData
                 | While(condition, body) ->
                     let label = pendingLoopLabel.Value
@@ -8149,6 +8227,7 @@ module WasmCompiler =
                 (operation: DaoOperation)
                 (resultType: Ty)
                 (rawCode: WasmInstruction list)
+                (precheck: WasmInstruction list option)
                 =
                 match daoBindings.TryGetValue tableName with
                 | false, _ -> resultType, rawCode
@@ -8201,6 +8280,31 @@ module WasmCompiler =
                                 compileAdviceBody body
                             finally
                                 daoProceed <- savedProceed
+
+                        let failureAdvices =
+                            entries
+                            |> List.rev
+                            |> List.collect (fun entry ->
+                                entry.Aspect.Advices
+                                |> List.filter (fun advice ->
+                                    advice.AdviceKind = AfterThrowing
+                                    && equivalent advice.Operation operation)
+                                |> List.collect (fun advice -> compileRegular advice.Body))
+
+                        let guardedRaw =
+                            if failureAdvices.IsEmpty then
+                                rawCode
+                            else
+                                match precheck with
+                                | Some check ->
+                                    check
+                                    @ [ IfBlock(failureAdvices @ [ Unreachable ], []) ]
+                                    @ rawCode
+                                | None ->
+                                    abort
+                                        "E238"
+                                        "afterThrowing requires a simple direct table operation that can be checked before execution"
+                                        position
 
                         let compileAround (advice: DaoAdvice) (inner: WasmInstruction list) =
                             let resultLocal, flagLocal =
@@ -8321,7 +8425,7 @@ module WasmCompiler =
                                 else
                                     conditionCode @ [ IfValue(storageType resultType, layered, inner) ]
 
-                        let mutable current = rawCode
+                        let mutable current = guardedRaw
 
                         for entry in List.rev entries do
                             current <- weaveAspect entry current

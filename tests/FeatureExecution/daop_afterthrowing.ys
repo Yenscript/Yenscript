@@ -1,0 +1,18 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+aspect AfterThrow {
+    afterThrowing table.Read {
+        console:print("afterThrow");
+    }
+}
+
+fn readOut(e: table<int> !: AfterThrow): int {
+    return e:Get(5);
+}
+
+fn main() {
+    const values: table<int> = { 1 };
+    console:print(convert:intToString(readOut(values)));
+}

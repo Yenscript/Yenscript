@@ -15,6 +15,7 @@ CASES = [
     ("slice_oob.ys", [], False),
     ("slice_shrink.ys", [], False),
     ("table_api_success.ys", ["2", "30", "1", "-1", "1", "b", "a"], True),
+    ("daop_afterthrowing.ys", ["afterThrow"], False),
     (
         "daop_success.ys",
         [

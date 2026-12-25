@@ -42,8 +42,9 @@ compiler; see [roadmap.md](roadmap.md).
   and statically woven runtime bool conditions, and there is no runtime aspect
   registry. Add static safety diagnostics (`E021`, `E022`, `E115`, `E117`,
   `E118`, `E226`–`E229`, `E239`–`E248`, `E250`–`E252`), tests, and benchmarks.
-  `afterThrowing` is rejected with `E238`
-  because existing table failures are non-recoverable Wasm traps.
+  `afterThrowing` is woven with compile-time prechecks for simple direct
+  `Read`/`Write`/`Resize`/`Remove`/`Slice` operations; operations without a
+  sound precheck are rejected with `E238`.
 - New-syntax unit tests, executable integration tests, and a feature-abstraction
   benchmark suite.
 - Optimized the new abstractions: non-escaping local slices are scalarized into

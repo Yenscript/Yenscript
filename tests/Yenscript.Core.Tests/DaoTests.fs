@@ -92,10 +92,19 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         expectCode "E237" (aspects + "fn f(t: table<int> !: A !- B) { }")
 
     [<Fact>]
-    let ``afterThrowing and return in advice are rejected explicitly`` () =
+    let ``afterThrowing is woven for checkable operations and return is rejected`` () =
+        let header = "using package system; from system import *;\n"
+
+        compileOk(
+            header
+            + "aspect A { afterThrowing table.Read { console:print(\"caught\"); } } fn f(t: table<int> !: A): int { const x: int = t:Get(0); return x; } fn main() { }"
+        )
+        |> ignore
+
         expectCode
             "E238"
-            "aspect A { afterThrowing table.Read { console:print(\"x\"); } } fn f(t: table<int> !: A) { } fn main() { }"
+            (header
+             + "aspect A { afterThrowing table.Copy { console:print(\"x\"); } } fn f(t: table<int> !: A) { const c: table<int> = t:Copy(); } fn main() { }")
 
         expectCode
             "E234"
