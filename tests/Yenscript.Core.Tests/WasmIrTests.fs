@@ -454,3 +454,24 @@ module WasmIrTests =
 
         for block in reachable do
             Assert.True(Set.contains cfg.Entry dominators.[block])
+
+    [<Fact>]
+    let ``ForgeUseDef tracks reaching local definitions across branches`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let choose =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "choose")
+
+        let analysis = ForgeUseDef.analyze choose
+        let xDefinitions = ForgeUseDef.definitionsForLocal analysis 1
+        let xUses = ForgeUseDef.usesForLocal analysis 1
+
+        Assert.True(xDefinitions.Length >= 2)
+        Assert.True(xUses.Length >= 1)
+
+        let lastUse = List.last xUses
+        Assert.True(lastUse.ReachingDefinitions.Length >= 2)

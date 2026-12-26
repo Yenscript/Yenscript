@@ -63,3 +63,18 @@ inlining, release elimination and allocation checks must preserve them.
 
 This stage intentionally keeps stack values in the existing Wasm instructions;
 PHI construction and value numbering will be added on top of these blocks.
+
+## Second SSA-foundation step: `ForgeUseDef`
+
+`ForgeUseDef.fs` adds a reaching-definition dataflow over `ForgeCfg`:
+
+- parameters receive implicit definition ids at function entry;
+- every `LocalSet`/`LocalTee` gets a definition id tied to its block and
+  instruction position;
+- block entry/exit definition maps are solved by fixed-point iteration over
+  the CFG;
+- every `LocalGet` records the set of local definitions that may reach it;
+- `usesForLocal` and `definitionsForLocal` expose the resulting chains.
+
+This is still a local-variable use-def layer rather than full SSA: value ids for
+stack results and PHI nodes for merge blocks are the next step.
