@@ -513,3 +513,33 @@ module WasmIrTests =
             Assert.True(value.Operands |> List.forall Option.isSome)
 
         Assert.True(result.UnresolvedOperands = 0)
+
+    [<Fact>]
+    let ``ForgeValues links local reads to ForgeSsa values`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let choose =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "choose")
+
+        let ssa = choose |> ForgeUseDef.analyze |> ForgeSsa.build
+        let values = ForgeValues.analyzeWithSsa choose ssa
+
+        let localReadsOfX =
+            values.Values
+            |> List.filter (fun value ->
+                match value.Kind with
+                | ForgeValues.LocalRead 1 -> true
+                | _ -> false)
+
+        Assert.True(
+            localReadsOfX
+            |> List.exists (fun value ->
+                match value.SsaValue with
+                | Some valueId ->
+                    ssa.Phis |> List.exists (fun phi -> phi.ValueId = valueId)
+                | None -> false)
+        )

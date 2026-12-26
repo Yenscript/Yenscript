@@ -85,6 +85,8 @@ compiler; see [roadmap.md](roadmap.md).
   merge blocks and rewritten `LocalGet` values.
 - Added `ForgeValues`: explicit value ids and operand edges for constants,
   local reads, numeric operations, calls and memory values inside CFG blocks.
+- Linked `ForgeValues.LocalRead` values to `ForgeSsa` definition/PHI ids
+  through `analyzeWithSsa`.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

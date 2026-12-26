@@ -20,7 +20,8 @@ module ForgeValues =
           BlockId: int
           InstructionIndex: int
           Kind: ValueKind
-          Operands: int option list }
+          Operands: int option list
+          SsaValue: int option }
 
     type Consumed =
         { BlockId: int
@@ -33,7 +34,10 @@ module ForgeValues =
           UnresolvedOperands: int
           UnsupportedInstructions: int }
 
-    let analyze (function': WasmFunction) =
+    let private analyzeCore
+        (localSsa: Map<struct (int * int), int option>)
+        (function': WasmFunction)
+        =
         let cfg = ForgeCfg.build function'
         let values = ResizeArray<Value>()
         let consumed = ResizeArray<Consumed>()
@@ -49,7 +53,8 @@ module ForgeValues =
                   BlockId = blockId
                   InstructionIndex = instructionIndex
                   Kind = kind
-                  Operands = operands }
+                  Operands = operands
+                  SsaValue = None }
             )
             id
 
@@ -77,7 +82,18 @@ module ForgeValues =
                 | WasmInstruction.Constant constant ->
                     push (newValue block.Id instructionIndex (ValueKind.Constant constant) [])
                 | LocalGet local ->
-                    push (newValue block.Id instructionIndex (ValueKind.LocalRead local.Index) [])
+                    let valueId =
+                        newValue block.Id instructionIndex (ValueKind.LocalRead local.Index) []
+
+                    let ssaValue =
+                        match Map.tryFind (struct (block.Id, instructionIndex)) localSsa with
+                        | Some value -> value
+                        | None -> None
+
+                    values.[valueId] <-
+                        { values.[valueId] with SsaValue = ssaValue }
+
+                    push valueId
                 | LocalSet _
                 | LocalTee _ ->
                     let operand = pop ()
@@ -148,3 +164,15 @@ module ForgeValues =
           Consumed = List.ofSeq consumed
           UnresolvedOperands = unresolved
           UnsupportedInstructions = unsupported }
+
+    let analyze (function': WasmFunction) =
+        analyzeCore Map.empty function'
+
+    let analyzeWithSsa (function': WasmFunction) (ssa: ForgeSsa.Result) =
+        let localSsa =
+            ssa.Uses
+            |> List.map (fun localUse ->
+                struct (localUse.BlockId, localUse.InstructionIndex), localUse.Value)
+            |> Map.ofList
+
+        analyzeCore localSsa function'

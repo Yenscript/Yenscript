@@ -111,3 +111,7 @@ and builds the first explicit value graph:
 The graph currently resolves values within a single CFG block; merging stack
 values across branches/loops and replacing CSE with value numbering are the
 next steps.
+
+`ForgeValues.analyzeWithSsa function ssa` additionally attaches
+`SsaValue: int option` to every `LocalRead`, linking it to the matching
+`ForgeSsa` definition or PHI value for its block/instruction position.
