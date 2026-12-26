@@ -101,6 +101,9 @@ compiler; see [roadmap.md](roadmap.md).
   JSON host symbol; importing `system` no longer links the JSON parser into WAT.
   Wired `ssa-value-numbering` into `YenForge` at `O3` (including nested path
   edit ordering for the GVN transformation).
+- Refreshed the README, YenForge reference, roadmap, v0.2 checklist, language
+  and package notes, and benchmark documentation for the current optimizer,
+  helper emission, and slice metrics.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

@@ -40,6 +40,29 @@ Checkboxes describe development capabilities, not published release availability
 - [x] Embedded `config` and `operating_system` filesystem/date-time helpers,
       plus an end-to-end Yenscript-vs-C# benchmark suite.
 
+## YenForge optimizer (current development)
+
+- [x] Explicit optimizer entry point with `O0`-`O3` levels and per-phase
+      instruction metrics/trace output.
+- [x] Phases `structured-cse`, `peephole`, `dead-write-elimination`.
+- [x] Conditional helper emission: table `Remove`/`Copy`, slice helpers and
+      JSON runtime are included only when their operations are referenced.
+- [x] Range-based bounds/generation-check elision for the recognized counted
+      `for (var i = 0; i < length; i += 1)` loop pattern.
+- [x] CFG foundation with dominators (`ForgeCfg`), reaching-definition local
+      use-def (`ForgeUseDef`), minimal local SSA/PHI (`ForgeSsa`), explicit
+      value graph (`ForgeValues`) and cross-block value numbering
+      (`ForgeValueNumbering`).
+- [x] First conservative GVN transformation (`ForgeGvn`) and `ssa-value-numbering`
+      preview phase at `O3`; `O2` remains the default.
+- [ ] Make value-numbering GVN the default `O2` path after broader validation.
+- [ ] Full stack-value SSA across CFG boundaries and loop PHI resolution.
+- [ ] Global SSA CSE/value numbering over all stack values, not only the
+      conservative numeric subset.
+- [ ] Broader inter-module LTO, including loop/early-return functions and
+      recursion-aware call graph/SCC handling.
+- [ ] General range analysis beyond the recognized counted-loop pattern.
+
 ## M1 - ordered milestones
 
 Complete one milestone before starting the next. These items describe development

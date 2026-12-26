@@ -1135,7 +1135,7 @@ user loop bodies, because Wasm traps are otherwise non-recoverable.
 The compiler resolves the contract, inlines the selected advice bodies at the
 join point, and emits ordinary Wasm statements. There is no runtime aspect
 registry, proxy, dynamic contract lookup, or virtual dispatch. An unused aspect
-is rejected by `E241` instead of remaining dead code; a compile-time false `!?`
+is rejected by `E230` instead of remaining dead code; a compile-time false `!?`
 binding emits no code. Automatic
 ownership scopes are preserved around advice blocks, and the existing table,
 slice, and AOM lifetime rules are not changed. For a managed around result,

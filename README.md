@@ -3,9 +3,14 @@
 An embeddable, statically typed language that compiles `.ys` programs to **core WebAssembly**.
 The compiler core uses F# / .NET 9; the CLI uses C# / .NET 9.
 
-Pipeline: `.ys > Parser > type checking and lowering > WASM IR > WAT > wat2wasm > .wasm + .meta.json`.
+Pipeline: `.ys > Parser > type checking and lowering > WASM IR > YenForge optimizer > WAT > wat2wasm > .wasm + .meta.json`.
 The core never reads the filesystem or starts processes; the CLI assembles WAT with the
 WABT `wat2wasm` binary embedded in it.
+
+Optimization is organized through the [YenForge](docs/yenforge.md) pipeline. `O2` is the
+default (`structured-cse`, `peephole`, `dead-write-elimination`); `O3` adds the preview
+`ssa-value-numbering` phase built on `ForgeCfg`, `ForgeUseDef`, `ForgeSsa`,
+`ForgeValues`, `ForgeValueNumbering` and `ForgeGvn`. `O0` bypasses optimization.
 
 ## Example
 
@@ -106,6 +111,11 @@ using package "../packages/tools.ysp" as tools;
 using package "C:/Users/Me/Documents/host.ysp" as host;
 from tools import *;
 ```
+
+Importing a package only exposes its declarations. The JSON parser/stringifier
+runtime is linked into WAT only when the program actually uses a JSON host
+function; importing `system` alone does not include the JSON runtime. Optional
+table/slice helpers are likewise emitted per operation.
 
 A named package is located beside the `.ys` file as `custom.ysp`. Relative paths are
 resolved against the source file; dependencies are resolved against the package file.

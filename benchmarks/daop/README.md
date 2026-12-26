@@ -8,8 +8,9 @@ python benchmarks\daop\run.py --runs 3
 
 The benchmark compares table functions without a DAOP binding with the same
 functions after weaving a contract. `tick()` is a tiny ordinary function called
-by the advice; it makes the advice observably alive without introducing any
-runtime aspect system.
+by the advice. The current optimizer may inline it, so small advice cases can
+have identical instruction/call counts to their direct counterpart while still
+exercising the woven advice path.
 
 | Variant | Comparison |
 | --- | --- |
@@ -31,4 +32,4 @@ Measurements use the compiler's process-internal `monotonicMillis` clock; its
 The compile-time-false variant has the same instruction, call and allocation
 counts as the direct program. Its WAT byte count can differ by a few bytes only
 because each generated file embeds its own source file name. A declared aspect
-that is never bound is now rejected by `E241` instead of being benchmarked.
+that is never bound is rejected by `E230` instead of being benchmarked.

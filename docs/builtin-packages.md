@@ -366,8 +366,10 @@ fn main() {
 ## `json`
 
 The `json` package declares an opaque `Json` handle type and top-level functions. JSON
-values live in linear memory and are accessed only through `Json` methods. The package
-has no external host imports.
+values live in linear memory and are accessed only through `Json` methods. The JSON
+runtime code is emitted only when a JSON host function is referenced; importing
+`system` alone does not link the JSON parser/stringifier into the WAT module.
+The package has no external host imports.
 
 ```yenscript
 using package system;
