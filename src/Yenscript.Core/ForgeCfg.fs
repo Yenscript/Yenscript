@@ -13,7 +13,9 @@ module ForgeCfg =
         { Id: int
           Instructions: WasmInstruction list
           Successors: int list
-          Kind: BlockKind }
+          Kind: BlockKind
+          ListPath: int list
+          StartIndex: int }
 
     type Cfg =
         { Blocks: Block list
@@ -24,71 +26,84 @@ module ForgeCfg =
         let instructionLists = System.Collections.Generic.Dictionary<int, ResizeArray<WasmInstruction>>()
         let successorLists = System.Collections.Generic.Dictionary<int, ResizeArray<int>>()
         let kinds = System.Collections.Generic.Dictionary<int, BlockKind>()
+        let paths = System.Collections.Generic.Dictionary<int, int list>()
+        let startIndices = System.Collections.Generic.Dictionary<int, int>()
         let mutable nextId = 0
 
-        let newBlock kind =
+        let newBlock kind path =
             let id = nextId
             nextId <- nextId + 1
             instructionLists.[id] <- ResizeArray<WasmInstruction>()
             successorLists.[id] <- ResizeArray<int>()
             kinds.[id] <- kind
+            paths.[id] <- path
+            startIndices.[id] <- 0
             id
+
+        let appendInstruction blockId originalIndex instruction =
+            if instructionLists.[blockId].Count = 0 then
+                startIndices.[blockId] <- originalIndex
+
+            instructionLists.[blockId].Add instruction
 
         let addSuccessor source target =
             if not (successorLists.[source].Contains target) then
                 successorLists.[source].Add target
 
-        let rec emit (items: WasmInstruction list) (current: int) =
+        let rec emit (path: int list) (startIndex: int) (items: WasmInstruction list) (current: int) =
             match items with
             | [] -> current
             | (IfBlock(yes, no) | IfValue(_, yes, no)) :: rest ->
-                let yesBlock = newBlock Plain
-                let noBlock = newBlock Plain
-                let mergeBlock = newBlock Plain
+                let nodeIndex = startIndex
+                let yesBlock = newBlock Plain (path @ [ nodeIndex; 0 ])
+                let noBlock = newBlock Plain (path @ [ nodeIndex; 1 ])
+                let mergeBlock = newBlock Plain path
                 kinds.[current] <- Decision
                 addSuccessor current yesBlock
                 addSuccessor current noBlock
-                let yesEnd = emit yes yesBlock
+                let yesEnd = emit (path @ [ nodeIndex; 0 ]) 0 yes yesBlock
                 addSuccessor yesEnd mergeBlock
-                let noEnd = emit no noBlock
+                let noEnd = emit (path @ [ nodeIndex; 1 ]) 0 no noBlock
                 addSuccessor noEnd mergeBlock
-                emit rest mergeBlock
+                emit path (nodeIndex + 1) rest mergeBlock
             | WhileBlock(condition, body) :: rest ->
-                let conditionBlock = newBlock LoopHeader
-                let bodyBlock = newBlock Plain
-                let exitBlock = newBlock Plain
+                let nodeIndex = startIndex
+                let conditionBlock = newBlock LoopHeader (path @ [ nodeIndex; 0 ])
+                let bodyBlock = newBlock Plain (path @ [ nodeIndex; 1 ])
+                let exitBlock = newBlock Plain path
                 addSuccessor current conditionBlock
-                let conditionEnd = emit condition conditionBlock
+                let conditionEnd = emit (path @ [ nodeIndex; 0 ]) 0 condition conditionBlock
                 addSuccessor conditionEnd bodyBlock
                 addSuccessor conditionEnd exitBlock
-                let bodyEnd = emit body bodyBlock
+                let bodyEnd = emit (path @ [ nodeIndex; 1 ]) 0 body bodyBlock
                 addSuccessor bodyEnd conditionBlock
-                emit rest exitBlock
+                emit path (nodeIndex + 1) rest exitBlock
             | ForBlock(condition, body, step) :: rest ->
-                let conditionBlock = newBlock LoopHeader
-                let bodyBlock = newBlock Plain
-                let stepBlock = newBlock Plain
-                let exitBlock = newBlock Plain
+                let nodeIndex = startIndex
+                let conditionBlock = newBlock LoopHeader (path @ [ nodeIndex; 0 ])
+                let bodyBlock = newBlock Plain (path @ [ nodeIndex; 1 ])
+                let stepBlock = newBlock Plain (path @ [ nodeIndex; 2 ])
+                let exitBlock = newBlock Plain path
                 addSuccessor current conditionBlock
-                let conditionEnd = emit condition conditionBlock
+                let conditionEnd = emit (path @ [ nodeIndex; 0 ]) 0 condition conditionBlock
                 addSuccessor conditionEnd bodyBlock
                 addSuccessor conditionEnd exitBlock
-                let bodyEnd = emit body bodyBlock
+                let bodyEnd = emit (path @ [ nodeIndex; 1 ]) 0 body bodyBlock
                 addSuccessor bodyEnd stepBlock
-                let stepEnd = emit step stepBlock
+                let stepEnd = emit (path @ [ nodeIndex; 2 ]) 0 step stepBlock
                 addSuccessor stepEnd conditionBlock
-                emit rest exitBlock
+                emit path (nodeIndex + 1) rest exitBlock
             | FunctionReturn _ :: rest ->
-                instructionLists.[current].Add(List.head items)
-                let unreachableBlock = newBlock Plain
-                emit rest unreachableBlock
+                appendInstruction current startIndex (List.head items)
+                let unreachableBlock = newBlock Plain path
+                emit path (startIndex + 1) rest unreachableBlock
             | instruction :: rest ->
-                instructionLists.[current].Add instruction
-                emit rest current
+                appendInstruction current startIndex instruction
+                emit path (startIndex + 1) rest current
 
-        let entry = newBlock Plain
-        let finalBlock = emit function'.Body entry
-        let exit = newBlock Plain
+        let entry = newBlock Plain []
+        let finalBlock = emit [] 0 function'.Body entry
+        let exit = newBlock Plain []
         addSuccessor finalBlock exit
 
         let blocks =
@@ -96,7 +111,9 @@ module ForgeCfg =
                   { Id = id
                     Instructions = List.ofSeq instructionLists.[id]
                     Successors = List.ofSeq successorLists.[id]
-                    Kind = kinds.[id] } ]
+                    Kind = kinds.[id]
+                    ListPath = paths.[id]
+                    StartIndex = startIndices.[id] } ]
 
         { Blocks = blocks
           Entry = entry

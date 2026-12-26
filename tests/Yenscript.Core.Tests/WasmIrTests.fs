@@ -597,3 +597,19 @@ module WasmIrTests =
         )
         Assert.True(candidates.Head.FirstValueId <> candidates.Head.DuplicateValueId)
         Assert.True(candidates.Head.OperandCount = 2)
+
+    [<Fact>]
+    let ``ForgeGvn materializes a dominated duplicate with a scratch local`` () =
+        let ir =
+            WasmCompiler.lower
+                "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "calc")
+
+        let transformed, changes = ForgeGvn.eliminate calc
+
+        Assert.True(changes >= 1)
+        Assert.True(transformed.Locals.Length > calc.Locals.Length)

@@ -94,6 +94,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Added `ForgeValueNumbering.eliminationCandidates` with dominance and
   instruction-shape checks, plus a fix making dominator predecessor sets ignore
   unreachable blocks.
+- Added `ForgeGvn.eliminate`: materializes dominating duplicate values into
+  scratch locals via `LocalTee` and replaces dominated duplicates with
+  `LocalGet`, preserving structured Wasm IR paths.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

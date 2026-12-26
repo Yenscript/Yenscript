@@ -151,3 +151,19 @@ transformation:
 
 The result carries the first/duplicate value ids, duplicate block/instruction
 position and operand count, ready for scratch-local materialization.
+
+## First real GVN transformation: `ForgeGvn`
+
+`ForgeGvn.eliminate function` applies conservative value-number candidates:
+
+- allocates a fresh scratch `i32` local;
+- inserts `LocalTee scratch` after the first dominating computation;
+- replaces the duplicate operand/instruction sequence with `LocalGet scratch`;
+- works through the block's original structured instruction-list path, so
+  nested `if` branches remain structured in the resulting Wasm IR;
+- iterates while safe candidates remain (bounded to 64 transformations).
+
+The function returns the transformed `WasmFunction` and the number of applied
+changes. It is intentionally not yet the default compiler phase; it is the
+first transform that can be wired into `YenForge` after validation against the
+full execution test suite.
