@@ -48,3 +48,18 @@ run:
 
 DAOP contracts and owned values are explicit optimization barriers/effects:
 inlining, release elimination and allocation checks must preserve them.
+
+## First SSA-foundation step: `ForgeCfg`
+
+`ForgeCfg.fs` now builds a control-flow graph from the structured Wasm IR:
+
+- structured `IfBlock`/`IfValue` instructions become decision blocks and a
+  merge block;
+- `WhileBlock` and `ForBlock` become loop headers, body/step blocks, and exit
+  blocks;
+- function returns terminate their block;
+- every block records its successors, and `reachableBlocks` plus
+  `computeDominators` provide the first CFG analyses.
+
+This stage intentionally keeps stack values in the existing Wasm instructions;
+PHI construction and value numbering will be added on top of these blocks.

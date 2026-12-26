@@ -436,3 +436,21 @@ module WasmIrTests =
         let o2 = YenForge.optimizeFunctionWithMetrics YenForge.defaultOptions function'
         Assert.True(o2.Metrics.Length = WasmOptimizer.pipelinePhases.Length)
         Assert.Contains("structured-cse:", YenForge.formatTrace o2)
+
+    [<Fact>]
+    let ``ForgeCfg builds blocks and dominators for structured control flow`` () =
+        let ir =
+            WasmCompiler.lower
+                "fn main() { var total: int = 0; for (var i: int = 0; i < 3; i += 1) { if (i > 0) { total += i; } } }"
+            |> TestHelpers.unwrap
+
+        let cfg = ForgeCfg.build ir.Functions.Head
+        Assert.True(cfg.Blocks.Length >= 5)
+
+        let reachable = ForgeCfg.reachableBlocks cfg
+        Assert.True(Set.contains cfg.Entry reachable)
+
+        let dominators = ForgeCfg.computeDominators cfg
+
+        for block in reachable do
+            Assert.True(Set.contains cfg.Entry dominators.[block])

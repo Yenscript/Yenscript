@@ -31,6 +31,7 @@
     <Compile Include="WasmJson.fs" />
     <Compile Include="WasmMaps.fs" />
     <Compile Include="WasmOptimizer.fs" />
+    <Compile Include="ForgeCfg.fs" />
     <Compile Include="YenForge.fs" />
     <Compile Include="WasmEmitter.fs" />
     <Compile Include="WasmCompiler.fs" />

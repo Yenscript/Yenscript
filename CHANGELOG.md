@@ -77,6 +77,8 @@ compiler; see [roadmap.md](roadmap.md).
 - Added the public `YenForge` optimizer entry point with `O0`-`O3` levels,
   per-function metrics/trace output, and an explicit phase list; the compiler
   now routes optimization through `YenForge.defaultOptions` (`O2`).
+- Added `ForgeCfg`: the first YenForge SSA-backend stage builds a structured
+  control-flow graph with reachable-block and dominator analyses.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
