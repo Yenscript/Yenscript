@@ -1,0 +1,50 @@
+# YenForge
+
+YenForge is the optimizing pipeline of Yenscript. The current implementation is
+the first IR-level backend; it is intentionally a staged migration toward a
+typed SSA optimizer rather than a rewrite of the language frontend.
+
+## Public entry points
+
+`Yenscript.Core.YenForge` exposes:
+
+- `OptimizationLevel`: `O0`, `O1`, `O2`, `O3`;
+- `ForgeOptions`;
+- `optimizeFunction`;
+- `optimizeFunctionWithMetrics`;
+- `formatTrace`.
+
+The compiler currently runs `YenForge.defaultOptions` (`O2`).
+
+## Current phases
+
+| Phase | Purpose | Level |
+| --- | --- | --- |
+| `structured-cse` | value-numbering of repeated pure numeric operations on locals/constants, propagated through structured branches and loop bodies | O1/O2/O3 |
+| `peephole` | local stack-machine simplifications | O1/O2/O3 |
+| `dead-write-elimination` | remove unused local writes and tee results | O1/O2/O3 |
+
+`O0` bypasses the optimizer. `O1` runs CSE and peephole. `O2` adds dead-write
+elimination. `O3` currently shares the O2 phase set and is reserved for more
+aggressive loop and code-size passes.
+
+Every phase returns `OptimizationPhaseMetrics` with instruction counts before
+and after it. `YenForge.formatTrace` renders the phase trace; the same data is
+available structurally through `WasmOptimizer.OptimizationResult`.
+
+## Planned SSA pipeline
+
+The next backend phase is a separate typed SSA IR with basic blocks, PHI nodes,
+dominance frontiers and def-use chains. On that representation YenForge will
+run:
+
+1. canonicalization and SSA construction;
+2. dominator/loop/range/purity/escape analyses;
+3. global user-value numbering and CSE;
+4. inlining and inter-module LTO using a call graph and SCC analysis;
+5. loop optimizations and bounds-check elimination;
+6. ownership-aware release/retain cleanup;
+7. late code-size passes and granular helper outlining.
+
+DAOP contracts and owned values are explicit optimization barriers/effects:
+inlining, release elimination and allocation checks must preserve them.

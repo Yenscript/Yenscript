@@ -9621,7 +9621,7 @@ module WasmCompiler =
                                                 { Hosts = hosts
                                                   Functions =
                                                     loweredFunctions
-                                                    |> Seq.map WasmOptimizer.optimizeFunction
+                                                    |> Seq.map (YenForge.optimizeFunction YenForge.defaultOptions)
                                                     |> List.ofSeq
                                                   EntryPoint = entry.Index
                                                   Exports = exports

@@ -350,25 +350,37 @@ module WasmOptimizer =
 
             1 + (children |> List.sumBy countInstructions))
 
+    let runOptimizationPhase (name: string) (function': WasmFunction) =
+        match name with
+        | "structured-cse" -> { function' with Body = csePass function'.Body }
+        | "peephole" -> { function' with Body = peepholePass function'.Body }
+        | "dead-write-elimination" ->
+            let reads = collectReads Set.empty function'.Body
+            { function' with Body = removeDeadWrites reads function'.Body }
+        | _ -> invalidArg "name" ("Unknown optimizer phase: " + name)
+
+    let optimizeFunctionWithPhases
+        (phases: string list)
+        (function': WasmFunction)
+        =
+        let mutable current = function'
+        let metrics = ResizeArray<OptimizationPhaseMetrics>()
+
+        for phase in phases do
+            let before = countInstructions current.Body
+            current <- runOptimizationPhase phase current
+
+            metrics.Add(
+                { Name = phase
+                  InstructionsBefore = before
+                  InstructionsAfter = countInstructions current.Body }
+            )
+
+        { Function = current
+          Metrics = List.ofSeq metrics }
+
     let optimizeFunctionWithMetrics (function': WasmFunction) =
-        let afterCse = csePass function'.Body
-        let afterPeephole = peepholePass afterCse
-        let reads = collectReads Set.empty afterPeephole
-        let afterDeadWrites = removeDeadWrites reads afterPeephole
-
-        let metrics =
-            [ { Name = "structured-cse"
-                InstructionsBefore = countInstructions function'.Body
-                InstructionsAfter = countInstructions afterCse }
-              { Name = "peephole"
-                InstructionsBefore = countInstructions afterCse
-                InstructionsAfter = countInstructions afterPeephole }
-              { Name = "dead-write-elimination"
-                InstructionsBefore = countInstructions afterPeephole
-                InstructionsAfter = countInstructions afterDeadWrites } ]
-
-        { Function = { function' with Body = afterDeadWrites }
-          Metrics = metrics }
+        optimizeFunctionWithPhases pipelinePhases function'
 
     let optimizeFunction (function': WasmFunction) =
         (optimizeFunctionWithMetrics function').Function

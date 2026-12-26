@@ -416,3 +416,23 @@ module WasmIrTests =
 
         for metric in result.Metrics do
             Assert.True(metric.InstructionsAfter <= metric.InstructionsBefore)
+
+    [<Fact>]
+    let ``YenForge exposes optimization levels and trace output`` () =
+        let ir =
+            WasmCompiler.lower "fn main() { const x: int = 1 + 2; const y: int = 1 + 2; }"
+            |> TestHelpers.unwrap
+
+        let function' = ir.Functions.Head
+
+        let o0 =
+            YenForge.optimizeFunctionWithMetrics
+                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O0 }
+                function'
+
+        Assert.Empty(o0.Metrics)
+        Assert.True(o0.Function.Body = function'.Body)
+
+        let o2 = YenForge.optimizeFunctionWithMetrics YenForge.defaultOptions function'
+        Assert.True(o2.Metrics.Length = WasmOptimizer.pipelinePhases.Length)
+        Assert.Contains("structured-cse:", YenForge.formatTrace o2)
