@@ -543,3 +543,21 @@ module WasmIrTests =
                     ssa.Phis |> List.exists (fun phi -> phi.ValueId = valueId)
                 | None -> false)
         )
+
+    [<Fact>]
+    let ``ForgeValueNumbering finds equivalent values across branches`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn calc(a: int, b: int, flag: bool): int { if (flag) { return a + b; } return a + b; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "calc")
+
+        let ssa = calc |> ForgeUseDef.analyze |> ForgeSsa.build
+        let values = ForgeValues.analyzeWithSsa calc ssa
+        let numbered = ForgeValueNumbering.number values
+
+        Assert.True(numbered.Redundant >= 1)
+        Assert.True(numbered.Numbers |> List.exists (fun number -> number.FirstValue.IsSome))

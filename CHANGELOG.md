@@ -87,6 +87,8 @@ compiler; see [roadmap.md](roadmap.md).
   local reads, numeric operations, calls and memory values inside CFG blocks.
 - Linked `ForgeValues.LocalRead` values to `ForgeSsa` definition/PHI ids
   through `analyzeWithSsa`.
+- Added `ForgeValueNumbering`: cross-block value numbering for constants,
+  SSA-linked local reads, numeric operations and reinterpret casts.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

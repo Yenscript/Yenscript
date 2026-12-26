@@ -115,3 +115,19 @@ next steps.
 `ForgeValues.analyzeWithSsa function ssa` additionally attaches
 `SsaValue: int option` to every `LocalRead`, linking it to the matching
 `ForgeSsa` definition or PHI value for its block/instruction position.
+
+## Value numbering: `ForgeValueNumbering`
+
+`ForgeValueNumbering.number values` groups equivalent pure values from the
+explicit graph across CFG blocks:
+
+- constants;
+- SSA-linked local reads (`SsaKey`);
+- numeric operations with already-numbered operands;
+- reinterpret casts;
+- calls, memory operations and unknown values stay unique because their
+  effects are not modeled as pure.
+
+The result contains a value number per `ValueId`, `FirstValue` for a redundant
+value, and the `Redundant` count. This is the value-numbering foundation that
+can replace the current structured CSE with SSA-based elimination.
