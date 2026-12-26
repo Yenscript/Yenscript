@@ -22,6 +22,14 @@ module ForgeValueNumbering =
         { Numbers: Number list
           Redundant: int }
 
+    type EliminationCandidate =
+        { FirstValueId: int
+          DuplicateValueId: int
+          Number: int
+          BlockId: int
+          InstructionIndex: int
+          OperandCount: int }
+
     let number (values: ForgeValues.Result) =
         let valueNumbers = System.Collections.Generic.Dictionary<int, int>()
         let seen = System.Collections.Generic.Dictionary<ExprKey, int>()
@@ -98,3 +106,75 @@ module ForgeValueNumbering =
 
         { Numbers = List.ofSeq numbers
           Redundant = redundant }
+
+    let eliminationCandidates
+        (function': WasmFunction)
+        (values: ForgeValues.Result)
+        (numbered: Result)
+        =
+        let cfg = ForgeCfg.build function'
+        let blocks = cfg.Blocks |> List.map (fun block -> block.Id, block) |> Map.ofList
+        let dominators = ForgeCfg.computeDominators cfg
+        let valueById = values.Values |> List.map (fun value -> value.Id, value) |> Map.ofList
+
+        let valueAtSite =
+            values.Values
+            |> List.map (fun value ->
+                struct (value.BlockId, value.InstructionIndex), value.Id)
+            |> Map.ofList
+
+        let candidates = ResizeArray<EliminationCandidate>()
+
+        for number in numbered.Numbers do
+            match number.FirstValue with
+            | None -> ()
+            | Some firstValueId ->
+                match Map.tryFind firstValueId valueById, Map.tryFind number.ValueId valueById with
+                | Some firstValue, Some duplicateValue ->
+                    match firstValue.Kind, duplicateValue.Kind with
+                    | ForgeValues.Numeric(ValType.I32, _), ForgeValues.Numeric(ValType.I32, _) when
+                        firstValue.Operands.Length = duplicateValue.Operands.Length
+                        && firstValue.Operands.Length >= 1
+                        && firstValue.Operands.Length <= 2
+                        && firstValue.Operands |> List.forall Option.isSome
+                        && duplicateValue.BlockId <> firstValue.BlockId
+                        && (dominators.[duplicateValue.BlockId] |> Set.contains firstValue.BlockId)
+                        ->
+                        match Map.tryFind duplicateValue.BlockId blocks with
+                        | Some duplicateBlock ->
+                            let operands = duplicateValue.Operands |> List.choose id
+                            let mutable valid = true
+
+                            for operandIndex in 0 .. operands.Length - 1 do
+                                let instructionIndex =
+                                    duplicateValue.InstructionIndex - 1 - operandIndex
+
+                                if instructionIndex < 0 || instructionIndex >= duplicateBlock.Instructions.Length then
+                                    valid <- false
+                                else
+                                    match duplicateBlock.Instructions.[instructionIndex] with
+                                    | LocalGet _
+                                    | Constant _ ->
+                                        match
+                                            Map.tryFind
+                                                (struct (duplicateValue.BlockId, instructionIndex))
+                                                valueAtSite
+                                        with
+                                        | Some valueId when valueId = operands.[operandIndex] -> ()
+                                        | _ -> valid <- false
+                                    | _ -> valid <- false
+
+                            if valid then
+                                candidates.Add(
+                                    { FirstValueId = firstValueId
+                                      DuplicateValueId = duplicateValue.Id
+                                      Number = number.Number
+                                      BlockId = duplicateValue.BlockId
+                                      InstructionIndex = duplicateValue.InstructionIndex
+                                      OperandCount = operands.Length }
+                                )
+                        | None -> ()
+                    | _ -> ()
+                | _ -> ()
+
+        List.ofSeq candidates

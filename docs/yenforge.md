@@ -137,3 +137,17 @@ metrics through the public optimizer entry point: value/definition/PHI counts,
 redundant value numbers, unresolved uses/operands and unsupported instructions.
 `formatAnalysisTrace` renders a compact per-function report; actual value-number
 based instruction elimination is the next pipeline phase.
+
+## Elimination candidates
+
+`ForgeValueNumbering.eliminationCandidates function values numbered` filters
+redundant values to those that are safe to consider for the first real GVN
+transformation:
+
+- both values are `i32` numeric operations;
+- the first value's block dominates the duplicate's block;
+- the duplicate's operands are immediately preceding simple `LocalGet` /
+  `Constant` instructions with matching value ids.
+
+The result carries the first/duplicate value ids, duplicate block/instruction
+position and operand count, ready for scratch-local materialization.

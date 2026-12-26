@@ -127,6 +127,7 @@ module ForgeCfg =
 
         let predecessors =
             cfg.Blocks
+            |> List.filter (fun block -> Set.contains block.Id reachable)
             |> List.fold
                 (fun current block ->
                     block.Successors

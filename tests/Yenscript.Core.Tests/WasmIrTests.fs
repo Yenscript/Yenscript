@@ -574,3 +574,26 @@ module WasmIrTests =
         Assert.True(analysis.Totals.Values > 0)
         Assert.True(analysis.Totals.RedundantValueNumbers >= 1)
         Assert.Contains("calc:", YenForge.formatAnalysisTrace analysis)
+
+    [<Fact>]
+    let ``ForgeValueNumbering finds safe dominator elimination candidates`` () =
+        let ir =
+            WasmCompiler.lower
+                "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "calc")
+
+        let ssa = calc |> ForgeUseDef.analyze |> ForgeSsa.build
+        let values = ForgeValues.analyzeWithSsa calc ssa
+        let numbered = ForgeValueNumbering.number values
+        let candidates = ForgeValueNumbering.eliminationCandidates calc values numbered
+
+        Assert.True(
+            candidates.Length >= 1,
+            "candidates=" + string candidates.Length + ", redundant=" + string numbered.Redundant
+        )
+        Assert.True(candidates.Head.FirstValueId <> candidates.Head.DuplicateValueId)
+        Assert.True(candidates.Head.OperandCount = 2)

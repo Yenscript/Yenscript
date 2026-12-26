@@ -91,6 +91,9 @@ compiler; see [roadmap.md](roadmap.md).
   SSA-linked local reads, numeric operations and reinterpret casts.
 - Exposed `YenForge.analyzeFunction` / `analyzeFunctions` SSA metrics and
   `formatAnalysisTrace` for the value-numbering pipeline.
+- Added `ForgeValueNumbering.eliminationCandidates` with dominance and
+  instruction-shape checks, plus a fix making dominator predecessor sets ignore
+  unreachable blocks.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
