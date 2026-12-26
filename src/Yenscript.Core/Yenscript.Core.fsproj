@@ -34,6 +34,7 @@
     <Compile Include="ForgeCfg.fs" />
     <Compile Include="ForgeUseDef.fs" />
     <Compile Include="ForgeSsa.fs" />
+    <Compile Include="ForgeValues.fs" />
     <Compile Include="YenForge.fs" />
     <Compile Include="WasmEmitter.fs" />
     <Compile Include="WasmCompiler.fs" />

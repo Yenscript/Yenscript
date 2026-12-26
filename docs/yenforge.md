@@ -94,3 +94,20 @@ stack results and PHI nodes for merge blocks are the next step.
 This is intentionally an incremental SSA layer: stack values are not yet
 numbered as SSA values, and loop PHI resolution/nested SSA values remain future
 work.
+
+## Fourth SSA-foundation step: `ForgeValues`
+
+`ForgeValues.fs` symbolically executes the operand stack inside each CFG block
+and builds the first explicit value graph:
+
+- `Constant`, `LocalGet`, `Numeric`, `Reinterpret`, calls and comparisons get
+  stable `ValueId`s;
+- every value records its operand value ids (`Operands`);
+- consuming operations without a result (local writes, stores, drops) are
+  recorded in `Consumed`;
+- missing cross-block stack operands are counted as `UnresolvedOperands`, and
+  unsupported instructions as `UnsupportedInstructions`.
+
+The graph currently resolves values within a single CFG block; merging stack
+values across branches/loops and replacing CSE with value numbering are the
+next steps.

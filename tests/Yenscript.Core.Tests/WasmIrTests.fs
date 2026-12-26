@@ -486,3 +486,30 @@ module WasmIrTests =
                 |> List.exists (fun localUse ->
                     localUse.LocalIndex = 1 && localUse.Value = Some phi.ValueId))
         )
+
+    [<Fact>]
+    let ``ForgeValues assigns explicit value ids and operand edges`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn calc(a: int, b: int): int { return a + b * 2; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc =
+            ir.Functions
+            |> List.find (fun function' -> function'.Name = "calc")
+
+        let result = ForgeValues.analyze calc
+        let numericValues =
+            result.Values
+            |> List.filter (fun value ->
+                match value.Kind with
+                | ForgeValues.Numeric _ -> true
+                | _ -> false)
+
+        Assert.True(numericValues.Length >= 2)
+
+        for value in numericValues do
+            Assert.True(value.Operands.Length = 2)
+            Assert.True(value.Operands |> List.forall Option.isSome)
+
+        Assert.True(result.UnresolvedOperands = 0)

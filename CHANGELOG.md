@@ -83,6 +83,8 @@ compiler; see [roadmap.md](roadmap.md).
   parameter/local definition ids and per-`LocalGet` use chains.
 - Added `ForgeSsa`: minimal local-variable SSA with PHI insertion on unambiguous
   merge blocks and rewritten `LocalGet` values.
+- Added `ForgeValues`: explicit value ids and operand edges for constants,
+  local reads, numeric operations, calls and memory values inside CFG blocks.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
