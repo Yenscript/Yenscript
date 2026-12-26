@@ -89,6 +89,8 @@ compiler; see [roadmap.md](roadmap.md).
   through `analyzeWithSsa`.
 - Added `ForgeValueNumbering`: cross-block value numbering for constants,
   SSA-linked local reads, numeric operations and reinterpret casts.
+- Exposed `YenForge.analyzeFunction` / `analyzeFunctions` SSA metrics and
+  `formatAnalysisTrace` for the value-numbering pipeline.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

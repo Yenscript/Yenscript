@@ -14,6 +14,24 @@ module YenForge =
         { Level: OptimizationLevel
           CollectMetrics: bool }
 
+    type AnalysisMetrics =
+        { Values: int
+          Definitions: int
+          Phis: int
+          ValueNumbers: int
+          RedundantValueNumbers: int
+          UnresolvedUses: int
+          UnresolvedOperands: int
+          UnsupportedInstructions: int }
+
+    type FunctionAnalysis =
+        { Name: string
+          Metrics: AnalysisMetrics }
+
+    type ModuleAnalysis =
+        { Functions: FunctionAnalysis list
+          Totals: AnalysisMetrics }
+
     let defaultOptions =
         { Level = OptimizationLevel.O2
           CollectMetrics = false }
@@ -46,4 +64,53 @@ module YenForge =
             + string metric.InstructionsBefore
             + " -> "
             + string metric.InstructionsAfter)
+        |> String.concat "\n"
+
+    let analyzeFunction (function': WasmFunction) =
+        let useDef = ForgeUseDef.analyze function'
+        let ssa = ForgeSsa.build useDef
+        let values = ForgeValues.analyzeWithSsa function' ssa
+        let numbered = ForgeValueNumbering.number values
+
+        { Values = values.Values.Length
+          Definitions = ssa.Definitions.Length
+          Phis = ssa.Phis.Length
+          ValueNumbers = numbered.Numbers.Length
+          RedundantValueNumbers = numbered.Redundant
+          UnresolvedUses = ssa.UnresolvedUses
+          UnresolvedOperands = values.UnresolvedOperands
+          UnsupportedInstructions = values.UnsupportedInstructions }
+
+    let analyzeFunctions (functions: WasmFunction list) =
+        let analyzed =
+            functions
+            |> List.map (fun function' ->
+                { Name = function'.Name
+                  Metrics = analyzeFunction function' })
+
+        let sum pick =
+            analyzed |> List.sumBy (fun entry -> pick entry.Metrics)
+
+        { Functions = analyzed
+          Totals =
+            { Values = sum (fun metrics -> metrics.Values)
+              Definitions = sum (fun metrics -> metrics.Definitions)
+              Phis = sum (fun metrics -> metrics.Phis)
+              ValueNumbers = sum (fun metrics -> metrics.ValueNumbers)
+              RedundantValueNumbers = sum (fun metrics -> metrics.RedundantValueNumbers)
+              UnresolvedUses = sum (fun metrics -> metrics.UnresolvedUses)
+              UnresolvedOperands = sum (fun metrics -> metrics.UnresolvedOperands)
+              UnsupportedInstructions = sum (fun metrics -> metrics.UnsupportedInstructions) } }
+
+    let formatAnalysisTrace (analysis: ModuleAnalysis) =
+        [ for entry in analysis.Functions do
+              entry.Name
+              + ": values="
+              + string entry.Metrics.Values
+              + ", phis="
+              + string entry.Metrics.Phis
+              + ", redundant-values="
+              + string entry.Metrics.RedundantValueNumbers
+              + ", unresolved-operands="
+              + string entry.Metrics.UnresolvedOperands ]
         |> String.concat "\n"

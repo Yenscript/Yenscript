@@ -561,3 +561,16 @@ module WasmIrTests =
 
         Assert.True(numbered.Redundant >= 1)
         Assert.True(numbered.Numbers |> List.exists (fun number -> number.FirstValue.IsSome))
+
+    [<Fact>]
+    let ``YenForge exposes value-numbering analysis metrics`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn calc(a: int, b: int, flag: bool): int { if (flag) { return a + b; } return a + b; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let analysis = YenForge.analyzeFunctions ir.Functions
+
+        Assert.True(analysis.Totals.Values > 0)
+        Assert.True(analysis.Totals.RedundantValueNumbers >= 1)
+        Assert.Contains("calc:", YenForge.formatAnalysisTrace analysis)

@@ -131,3 +131,9 @@ explicit graph across CFG blocks:
 The result contains a value number per `ValueId`, `FirstValue` for a redundant
 value, and the `Redundant` count. This is the value-numbering foundation that
 can replace the current structured CSE with SSA-based elimination.
+
+`YenForge.analyzeFunction` / `analyzeFunctions` now expose the SSA pipeline
+metrics through the public optimizer entry point: value/definition/PHI counts,
+redundant value numbers, unresolved uses/operands and unsupported instructions.
+`formatAnalysisTrace` renders a compact per-function report; actual value-number
+based instruction elimination is the next pipeline phase.
