@@ -475,3 +475,14 @@ module WasmIrTests =
 
         let lastUse = List.last xUses
         Assert.True(lastUse.ReachingDefinitions.Length >= 2)
+
+        let ssa = ForgeSsa.build analysis
+        Assert.True(ssa.Phis.Length >= 1)
+
+        Assert.True(
+            ssa.Phis
+            |> List.exists (fun phi ->
+                ssa.Uses
+                |> List.exists (fun localUse ->
+                    localUse.LocalIndex = 1 && localUse.Value = Some phi.ValueId))
+        )

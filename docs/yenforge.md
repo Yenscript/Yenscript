@@ -78,3 +78,19 @@ PHI construction and value numbering will be added on top of these blocks.
 
 This is still a local-variable use-def layer rather than full SSA: value ids for
 stack results and PHI nodes for merge blocks are the next step.
+
+## Third SSA-foundation step: `ForgeSsa`
+
+`ForgeSsa.fs` builds a minimal local-variable SSA on top of the use-def result:
+
+- parameters and local writes become `Definition`s with `ValueId`;
+- merge blocks where each predecessor reaches a local with exactly one
+  definition receive a `Phi` definition with incoming `(predecessor, value)`
+  pairs;
+- matching `LocalGet` uses are rewritten to the PHI value;
+- unresolved uses (for example ambiguous loop back-edges) are counted and kept
+  with their original reaching-definition sets for the next SSA iteration.
+
+This is intentionally an incremental SSA layer: stack values are not yet
+numbered as SSA values, and loop PHI resolution/nested SSA values remain future
+work.

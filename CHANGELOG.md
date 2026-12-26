@@ -81,6 +81,8 @@ compiler; see [roadmap.md](roadmap.md).
   control-flow graph with reachable-block and dominator analyses.
 - Added `ForgeUseDef`: reaching-definition dataflow over CFG blocks with
   parameter/local definition ids and per-`LocalGet` use chains.
+- Added `ForgeSsa`: minimal local-variable SSA with PHI insertion on unambiguous
+  merge blocks and rewritten `LocalGet` values.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
