@@ -104,7 +104,8 @@ module ForgeGvn =
 
                 let mutable body = function'.Body
 
-                for KeyValue(path, pathEdits) in edits do
+                for path in edits.Keys |> Seq.toList |> List.sortDescending do
+                    let pathEdits = edits.[path]
                     body <-
                         replaceAtPath path (fun instructions -> applyEdits instructions (List.ofSeq pathEdits)) body
 

@@ -1,7 +1,7 @@
 [
   {
     "name": "read_direct",
-    "wat_bytes": 103009,
+    "wat_bytes": 53100,
     "wasm_instructions": 212,
     "calls": 37,
     "allocations": 1,
@@ -16,7 +16,7 @@
   },
   {
     "name": "read_before",
-    "wat_bytes": 103033,
+    "wat_bytes": 53124,
     "wasm_instructions": 212,
     "calls": 37,
     "allocations": 1,
@@ -31,7 +31,7 @@
   },
   {
     "name": "read_around",
-    "wat_bytes": 103092,
+    "wat_bytes": 53183,
     "wasm_instructions": 215,
     "calls": 37,
     "allocations": 1,
@@ -40,20 +40,20 @@
     "runs_ms": [
       1,
       1,
-      1
+      0
     ],
     "checksum": "639904"
   },
   {
     "name": "read_before_around",
-    "wat_bytes": 103112,
+    "wat_bytes": 53203,
     "wasm_instructions": 215,
     "calls": 37,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      1,
+      0,
       1,
       1
     ],
@@ -61,7 +61,7 @@
   },
   {
     "name": "read_conditional_off",
-    "wat_bytes": 103014,
+    "wat_bytes": 53105,
     "wasm_instructions": 212,
     "calls": 37,
     "allocations": 1,
@@ -76,7 +76,7 @@
   },
   {
     "name": "read_runtime_condition",
-    "wat_bytes": 103262,
+    "wat_bytes": 53353,
     "wasm_instructions": 227,
     "calls": 38,
     "allocations": 1,
@@ -85,20 +85,20 @@
     "runs_ms": [
       1,
       1,
-      1
+      0
     ],
     "checksum": "639904"
   },
   {
     "name": "append_direct",
-    "wat_bytes": 101105,
+    "wat_bytes": 51196,
     "wasm_instructions": 119,
     "calls": 26,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 0,
     "runs_ms": [
-      1,
+      2,
       0,
       0
     ],
@@ -106,14 +106,14 @@
   },
   {
     "name": "append_before",
-    "wat_bytes": 101128,
+    "wat_bytes": 51219,
     "wasm_instructions": 119,
     "calls": 26,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 0,
     "runs_ms": [
-      1,
+      0,
       0,
       1
     ],
@@ -121,7 +121,7 @@
   },
   {
     "name": "write_direct",
-    "wat_bytes": 103145,
+    "wat_bytes": 53236,
     "wasm_instructions": 222,
     "calls": 34,
     "allocations": 1,
@@ -136,22 +136,22 @@
   },
   {
     "name": "write_before",
-    "wat_bytes": 103169,
+    "wat_bytes": 53260,
     "wasm_instructions": 222,
     "calls": 34,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
+      0,
       1,
-      1,
-      0
+      1
     ],
     "checksum": "1254"
   },
   {
     "name": "iterate_direct",
-    "wat_bytes": 103423,
+    "wat_bytes": 53514,
     "wasm_instructions": 228,
     "calls": 41,
     "allocations": 1,
@@ -159,21 +159,21 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      1,
+      0,
       1
     ],
     "checksum": "639904"
   },
   {
     "name": "iterate_before",
-    "wat_bytes": 103447,
+    "wat_bytes": 53538,
     "wasm_instructions": 228,
     "calls": 41,
     "allocations": 1,
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      1,
+      0,
       1,
       1
     ],
@@ -181,29 +181,29 @@
   },
   {
     "name": "filter_direct",
-    "wat_bytes": 104638,
+    "wat_bytes": 54729,
     "wasm_instructions": 301,
     "calls": 48,
     "allocations": 3,
     "memory_pages": 1,
-    "median_ms": 0,
+    "median_ms": 1,
     "runs_ms": [
       0,
-      0,
-      0
+      1,
+      1
     ],
     "checksum": "170000"
   },
   {
     "name": "filter_around",
-    "wat_bytes": 105423,
+    "wat_bytes": 55514,
     "wasm_instructions": 342,
     "calls": 55,
     "allocations": 3,
     "memory_pages": 1,
-    "median_ms": 0,
+    "median_ms": 1,
     "runs_ms": [
-      0,
+      1,
       0,
       1
     ],

@@ -759,7 +759,13 @@ module WasmEmitter =
             + (if needsSliceRelease then WasmBuiltins.sliceReleaseFunction else "")
 
         let jsonFunctions =
-            if ir.AutomaticOwnership then
+            let usesJson =
+                ir.Hosts
+                |> List.exists (fun host -> host.Module = "__yenscript" && host.Name.StartsWith("json_"))
+
+            if not usesJson then
+                ""
+            elif ir.AutomaticOwnership then
                 WasmJson.functions.Replace("call $alloc", "call $managed_alloc")
             else
                 WasmJson.functions

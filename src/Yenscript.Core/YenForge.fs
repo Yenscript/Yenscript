@@ -38,20 +38,42 @@ module YenForge =
 
     let pipelineName = "YenForge"
 
-    let phasesForLevel level =
+    let private wasmPhasesForLevel level =
         match level with
         | OptimizationLevel.O0 -> []
         | OptimizationLevel.O1 -> [ "structured-cse"; "peephole" ]
         | OptimizationLevel.O2
         | OptimizationLevel.O3 -> WasmOptimizer.pipelinePhases
 
+    let phasesForLevel level =
+        match level with
+        | OptimizationLevel.O3 -> wasmPhasesForLevel level @ [ "ssa-value-numbering" ]
+        | _ -> wasmPhasesForLevel level
+
     let optimizeFunctionWithMetrics
         (options: ForgeOptions)
         (function': WasmFunction)
         =
-        WasmOptimizer.optimizeFunctionWithPhases
-            (phasesForLevel options.Level)
-            function'
+        let baseResult =
+            WasmOptimizer.optimizeFunctionWithPhases
+                (wasmPhasesForLevel options.Level)
+                function'
+
+        match options.Level with
+        | OptimizationLevel.O0
+        | OptimizationLevel.O1
+        | OptimizationLevel.O2 -> baseResult
+        | OptimizationLevel.O3 ->
+            let before = WasmOptimizer.countInstructions baseResult.Function.Body
+            let transformed, _ = ForgeGvn.eliminate baseResult.Function
+            let after = WasmOptimizer.countInstructions transformed.Body
+
+            { Function = transformed
+              Metrics =
+                baseResult.Metrics
+                @ [ { Name = "ssa-value-numbering"
+                      InstructionsBefore = before
+                      InstructionsAfter = after } ] }
 
     let optimizeFunction (options: ForgeOptions) (function': WasmFunction) =
         (optimizeFunctionWithMetrics options function').Function

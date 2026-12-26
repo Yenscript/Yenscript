@@ -47,7 +47,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``string equality lowers to bytewise comparison`` () =
         let source =
-            "fn main() { const a: string = \"x\"; const b: bool = a == \"x\"; const c: bool = a != \"y\"; }"
+            "export fn equal(a: string): bool { return a == \"x\"; } fn main() { }"
 
         match WasmCompiler.compile source with
         | Ok wat -> Assert.Contains("call $builtin_string_equal", wat)
@@ -148,7 +148,7 @@ module WasmCompilerTests =
 
     [<Fact>]
     let ``float arithmetic keeps floating-point opcodes`` () =
-        match WasmCompiler.compile "fn main() { const x: float = 1.0 + 2.0 * 3.0; }" with
+        match WasmCompiler.compile "export fn calc(x: float, y: float): float { return x + y * 3.0; } fn main() { }" with
         | Ok wat ->
             Assert.Contains("f32.add", wat)
             Assert.Contains("f32.mul", wat)

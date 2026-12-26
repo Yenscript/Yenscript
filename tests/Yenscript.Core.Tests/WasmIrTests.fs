@@ -434,8 +434,31 @@ module WasmIrTests =
         Assert.True(o0.Function.Body = function'.Body)
 
         let o2 = YenForge.optimizeFunctionWithMetrics YenForge.defaultOptions function'
-        Assert.True(o2.Metrics.Length = WasmOptimizer.pipelinePhases.Length)
+        Assert.True(o2.Metrics.Length = (YenForge.phasesForLevel YenForge.OptimizationLevel.O2).Length)
         Assert.Contains("structured-cse:", YenForge.formatTrace o2)
+
+        let ir3 =
+            WasmCompiler.lower
+                "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc =
+            ir3.Functions
+            |> List.find (fun function' -> function'.Name = "calc")
+
+        let o3 =
+            YenForge.optimizeFunctionWithMetrics
+                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O3 }
+                calc
+
+        let gvnMetric =
+            o3.Metrics
+            |> List.find (fun metric -> metric.Name = "ssa-value-numbering")
+
+        Assert.True(
+            gvnMetric.InstructionsAfter <= gvnMetric.InstructionsBefore,
+            "gvn=" + string gvnMetric.InstructionsBefore + "->" + string gvnMetric.InstructionsAfter
+        )
 
     [<Fact>]
     let ``ForgeCfg builds blocks and dominators for structured control flow`` () =

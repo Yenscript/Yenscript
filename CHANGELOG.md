@@ -97,6 +97,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Added `ForgeGvn.eliminate`: materializes dominating duplicate values into
   scratch locals via `LocalTee` and replaces dominated duplicates with
   `LocalGet`, preserving structured Wasm IR paths.
+- JSON runtime helpers are now emitted only when the IR actually references a
+  JSON host symbol; importing `system` no longer links the JSON parser into WAT.
+  Wired `ssa-value-numbering` into `YenForge` at `O3` (including nested path
+  edit ordering for the GVN transformation).
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

@@ -330,7 +330,7 @@ module WasmOptimizer =
     let pipelinePhases =
         [ "structured-cse"; "peephole"; "dead-write-elimination" ]
 
-    let rec private countInstructions (instructions: WasmInstruction list) =
+    let rec countInstructions (instructions: WasmInstruction list) =
         instructions
         |> List.sumBy (fun instruction ->
             let children =

@@ -164,6 +164,6 @@ position and operand count, ready for scratch-local materialization.
 - iterates while safe candidates remain (bounded to 64 transformations).
 
 The function returns the transformed `WasmFunction` and the number of applied
-changes. It is intentionally not yet the default compiler phase; it is the
-first transform that can be wired into `YenForge` after validation against the
-full execution test suite.
+changes. `YenForge` now exposes it as the `ssa-value-numbering` phase at `O3`;
+`O2` remains the conservative default so the new transform can be validated
+separately against the execution suite.

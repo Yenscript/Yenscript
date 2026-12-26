@@ -217,3 +217,23 @@ fn main() {
             Assert.DoesNotContain("$table_remove", wat)
             Assert.DoesNotContain("$table_copy_payload", wat)
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``JSON runtime helpers are emitted only when JSON is used`` () =
+        match
+            WasmCompiler.compile
+                "using package system; from system import *; fn main() { const x: int = 1; }"
+        with
+        | Ok wat ->
+            Assert.DoesNotContain("$json_parse_value", wat)
+            Assert.DoesNotContain("$builtin_json_parse", wat)
+        | Error errors -> failwithf "%A" errors
+
+        match
+            WasmCompiler.compile
+                "using package json; from json import *; fn main() { const value: Json = json:newNull(); }"
+        with
+        | Ok wat ->
+            Assert.Contains("$json_parse_value", wat)
+            Assert.Contains("$builtin_json_parse", wat)
+        | Error errors -> failwithf "%A" errors
