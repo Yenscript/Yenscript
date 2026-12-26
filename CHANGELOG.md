@@ -71,6 +71,13 @@ compiler; see [roadmap.md](roadmap.md).
   `$slice_create_manual` runtime helpers; user-function instruction count and
   caller descriptor code drop while preserving AOM ownership handling;
   primitive-element slices release through `$slice_release`.
+- Optimizer phases are explicit (`structured-cse`, `peephole`,
+  `dead-write-elimination`) and expose per-phase instruction metrics through
+  `WasmOptimizer.optimizeFunctionWithMetrics` and `pipelinePhases`.
+- Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
+  slice creation and slice release groups no longer pull each other into WAT.
+- `E022` detection now ignores comments/strings, balances nested `else` blocks,
+  and recognizes dangling pipelines before option-like closers.
 - Added a CFG-aware IR common-subexpression pass for repeated pure numeric binary
   operations on unchanged locals/constants (propagated into structured branches
   with intersection and into loop bodies), and extended simple single-return

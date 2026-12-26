@@ -215,16 +215,15 @@ module WasmOptimizer =
             )
         | other -> other
 
-    let rec private optimizeList (instructions: WasmInstruction list) =
+    let rec private csePass (instructions: WasmInstruction list) =
         let mapped = ResizeArray<WasmInstruction>()
 
         for instruction in instructions do
-            mapped.Add(mapChildren optimizeList instruction)
+            mapped.Add(mapChildren csePass instruction)
 
-        peephole
-            (cseListWith
-                (System.Collections.Generic.Dictionary<string, int * int list>())
-                (List.ofSeq mapped))
+        cseListWith
+            (System.Collections.Generic.Dictionary<string, int * int list>())
+            (List.ofSeq mapped)
 
     and private peephole (instructions: WasmInstruction list) =
         let rec loop accumulated remaining =
@@ -247,6 +246,11 @@ module WasmOptimizer =
             | [] -> List.rev accumulated
 
         loop [] instructions
+
+    let rec private peepholePass (instructions: WasmInstruction list) =
+        instructions
+        |> List.map (mapChildren peepholePass)
+        |> peephole
 
     let rec private collectReads
         (reads: Set<int>)
@@ -314,7 +318,57 @@ module WasmOptimizer =
 
         List.ofSeq result
 
+    type OptimizationPhaseMetrics =
+        { Name: string
+          InstructionsBefore: int
+          InstructionsAfter: int }
+
+    type OptimizationResult =
+        { Function: WasmFunction
+          Metrics: OptimizationPhaseMetrics list }
+
+    let pipelinePhases =
+        [ "structured-cse"; "peephole"; "dead-write-elimination" ]
+
+    let rec private countInstructions (instructions: WasmInstruction list) =
+        instructions
+        |> List.sumBy (fun instruction ->
+            let children =
+                match instruction with
+                | IfBlock(yes, no)
+                | IfValue(_, yes, no) -> [ yes; no ]
+                | WhileBlock(condition, body) -> [ condition; body ]
+                | ForBlock(condition, body, step) -> [ condition; body; step ]
+                | NewTable(_, _, elements)
+                | NewManagedTable(_, _, elements) -> elements
+                | NewRecord(_, fields)
+                | NewManagedRecord(_, fields) -> fields |> List.map snd
+                | NewRecordTable(_, _, elements)
+                | NewManagedRecordTable(_, _, elements) ->
+                    elements |> List.collect (List.map snd)
+                | _ -> []
+
+            1 + (children |> List.sumBy countInstructions))
+
+    let optimizeFunctionWithMetrics (function': WasmFunction) =
+        let afterCse = csePass function'.Body
+        let afterPeephole = peepholePass afterCse
+        let reads = collectReads Set.empty afterPeephole
+        let afterDeadWrites = removeDeadWrites reads afterPeephole
+
+        let metrics =
+            [ { Name = "structured-cse"
+                InstructionsBefore = countInstructions function'.Body
+                InstructionsAfter = countInstructions afterCse }
+              { Name = "peephole"
+                InstructionsBefore = countInstructions afterCse
+                InstructionsAfter = countInstructions afterPeephole }
+              { Name = "dead-write-elimination"
+                InstructionsBefore = countInstructions afterPeephole
+                InstructionsAfter = countInstructions afterDeadWrites } ]
+
+        { Function = { function' with Body = afterDeadWrites }
+          Metrics = metrics }
+
     let optimizeFunction (function': WasmFunction) =
-        let body = optimizeList function'.Body
-        let reads = collectReads Set.empty body
-        { function' with Body = removeDeadWrites reads body }
+        (optimizeFunctionWithMetrics function').Function

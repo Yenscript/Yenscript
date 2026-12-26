@@ -105,28 +105,50 @@ module WasmEmitter =
 
         let needsCheckedInt = ir.Functions |> List.exists (fun f -> usesCheckedInt f.Body)
 
-        let rec usesTableExtras instructions =
+        let rec containsInstruction predicate instructions =
             instructions
             |> List.exists (function
-                | TableRemove _
-                | TableCopyPayload _
-                | SliceCreateAuto _
-                | SliceCreateManual _
-                | SliceRelease _ -> true
+                | instruction when predicate instruction -> true
                 | IfValue(_, yes, no)
-                | IfBlock(yes, no) -> usesTableExtras yes || usesTableExtras no
-                | WhileBlock(condition, body) -> usesTableExtras condition || usesTableExtras body
+                | IfBlock(yes, no) ->
+                    containsInstruction predicate yes || containsInstruction predicate no
+                | WhileBlock(condition, body) ->
+                    containsInstruction predicate condition || containsInstruction predicate body
                 | ForBlock(condition, body, step) ->
-                    usesTableExtras condition || usesTableExtras body || usesTableExtras step
+                    containsInstruction predicate condition
+                    || containsInstruction predicate body
+                    || containsInstruction predicate step
                 | NewTable(_, _, elements)
-                | NewManagedTable(_, _, elements) -> elements |> List.exists usesTableExtras
+                | NewManagedTable(_, _, elements) -> elements |> List.exists (containsInstruction predicate)
                 | NewRecordTable(_, _, elements)
                 | NewManagedRecordTable(_, _, elements) ->
                     elements
-                    |> List.exists (List.exists (fun (_, body) -> usesTableExtras body))
+                    |> List.exists (List.exists (fun (_, body) -> containsInstruction predicate body))
                 | _ -> false)
 
-        let needsTableExtras = ir.Functions |> List.exists (fun f -> usesTableExtras f.Body)
+        let usesInstruction predicate =
+            ir.Functions |> List.exists (fun f -> containsInstruction predicate f.Body)
+
+        let needsTableRemove =
+            usesInstruction (function
+                | TableRemove _ -> true
+                | _ -> false)
+
+        let needsTableCopy =
+            usesInstruction (function
+                | TableCopyPayload _ -> true
+                | _ -> false)
+
+        let needsSliceCreate =
+            usesInstruction (function
+                | SliceCreateAuto _
+                | SliceCreateManual _ -> true
+                | _ -> false)
+
+        let needsSliceRelease =
+            usesInstruction (function
+                | SliceRelease _ -> true
+                | _ -> false)
 
         let checkedScratchBase = ref -1
 
@@ -730,10 +752,11 @@ module WasmEmitter =
                 else
                     WasmBuiltins.functions
 
-            if needsTableExtras then
-                baseFunctions + WasmBuiltins.tableExtras
-            else
-                baseFunctions
+            baseFunctions
+            + (if needsTableRemove then WasmBuiltins.tableRemoveFunction else "")
+            + (if needsTableCopy then WasmBuiltins.tableCopyFunction else "")
+            + (if needsSliceCreate then WasmBuiltins.sliceCreateFunctions else "")
+            + (if needsSliceRelease then WasmBuiltins.sliceReleaseFunction else "")
 
         let jsonFunctions =
             if ir.AutomaticOwnership then

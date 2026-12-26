@@ -862,26 +862,140 @@ module Parser =
                  | Some d -> d :: members
                  | None -> members) }
 
+    let private withoutCommentsAndStrings (source: string) =
+        let chars = source.ToCharArray()
+        let mutable index = 0
+        let mutable inLineComment = false
+        let mutable inBlockComment = false
+        let mutable quote = '\000'
+        let mutable escaped = false
+
+        let blank position =
+            if chars.[position] <> '\n' && chars.[position] <> '\r' then
+                chars.[position] <- ' '
+
+        while index < chars.Length do
+            if inLineComment then
+                if chars.[index] = '\n' then
+                    inLineComment <- false
+                else
+                    blank index
+                index <- index + 1
+            elif inBlockComment then
+                if index + 1 < chars.Length && chars.[index] = '*' && chars.[index + 1] = '/' then
+                    blank index
+                    blank (index + 1)
+                    inBlockComment <- false
+                    index <- index + 2
+                else
+                    blank index
+                    index <- index + 1
+            elif quote <> '\000' then
+                blank index
+                if escaped then
+                    escaped <- false
+                elif chars.[index] = '\\' then
+                    escaped <- true
+                elif chars.[index] = quote then
+                    quote <- '\000'
+                index <- index + 1
+            elif index + 1 < chars.Length && chars.[index] = '/' && chars.[index + 1] = '/' then
+                blank index
+                blank (index + 1)
+                inLineComment <- true
+                index <- index + 2
+            elif index + 1 < chars.Length && chars.[index] = '/' && chars.[index + 1] = '*' then
+                blank index
+                blank (index + 1)
+                inBlockComment <- true
+                index <- index + 2
+            elif chars.[index] = '"' || chars.[index] = '\'' then
+                quote <- chars.[index]
+                blank index
+                index <- index + 1
+            else
+                index <- index + 1
+
+        System.String(chars)
+
+    let private hasDuplicateElse (source: string) =
+        let text = withoutCommentsAndStrings source
+
+        let isKeywordAt (index: int) (keyword: string) =
+            index >= 0
+            && index + keyword.Length <= text.Length
+            && System.String.CompareOrdinal(text, index, keyword, 0, keyword.Length) = 0
+            && (index = 0
+                || not (System.Char.IsLetterOrDigit text.[index - 1] || text.[index - 1] = '_'))
+            && (index + keyword.Length = text.Length
+                || not (
+                    System.Char.IsLetterOrDigit text.[index + keyword.Length]
+                    || text.[index + keyword.Length] = '_'
+                ))
+
+        let skipWhitespace index =
+            let mutable current = index
+            while current < text.Length && System.Char.IsWhiteSpace text.[current] do
+                current <- current + 1
+            current
+
+        let matchingDelimiter start closer =
+            let mutable depth = 0
+            let mutable current = start
+            let mutable result = None
+
+            while current < text.Length && result.IsNone do
+                if text.[current] = '{' || text.[current] = '(' then
+                    depth <- depth + 1
+                elif text.[current] = '}' || text.[current] = ')' then
+                    if text.[current] = closer then
+                        depth <- depth - 1
+                        if depth = 0 then
+                            result <- Some current
+                    else
+                        depth <- depth - 1
+                current <- current + 1
+
+            result
+
+        let mutable index = 0
+        let mutable found = false
+
+        while index < text.Length && not found do
+            if isKeywordAt index "else" then
+                let afterElse = skipWhitespace (index + 4)
+
+                if afterElse < text.Length && text.[afterElse] = '{' then
+                    match matchingDelimiter afterElse '}' with
+                    | Some closingBrace ->
+                        let afterBlock = skipWhitespace (closingBrace + 1)
+
+                        if isKeywordAt afterBlock "else" then
+                            found <- true
+                    | None -> ()
+                elif isKeywordAt afterElse "else" then
+                    found <- true
+
+            index <- index + 1
+
+        found
+
     let parse source : Result<CompilationUnit, Diagnostic list> =
         match runDiagnostic "E020" compilationUnit source with
         | Result.Error [ diagnostic ] when diagnostic.Code = "E020" ->
             let danglingPipeline =
                 System.Text.RegularExpressions.Regex.IsMatch(
                     source,
-                    @"\|\>\s*(?:;|\}|$)",
+                    @"\|\>\s*(?:;|\}|\)|\]|,|else\b|$)",
                     System.Text.RegularExpressions.RegexOptions.Multiline
                 )
                 || System.Text.RegularExpressions.Regex.IsMatch(
                     source,
-                    @"(?:^|[=({])\s*\|\>",
+                    @"(?:^|[=({,\[])\s*\|\>",
                     System.Text.RegularExpressions.RegexOptions.Multiline
                 )
 
-            let doubleElse =
-                System.Text.RegularExpressions.Regex.IsMatch(
-                    source,
-                    @"\belse\b\s*(?:\{[^{}]*\}\s*)?else\b"
-                )
+            let doubleElse = hasDuplicateElse source
 
             if danglingPipeline || doubleElse then
                 Result.Error

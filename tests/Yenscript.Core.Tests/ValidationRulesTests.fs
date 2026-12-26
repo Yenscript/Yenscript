@@ -176,3 +176,44 @@ fn main() {
 }
 """
         expectCode "E229" loopAlloc
+
+    [<Fact>]
+    let ``E022 handles nested duplicate else and option-like closers`` () =
+        match
+            Parser.parse
+                "fn main() { if (true) { if (true) { } else { } } else { if (true) { } else { } } else { } }"
+        with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
+        | Ok _ -> failwith "expected E022"
+
+        match Parser.parse "fn main() { if (true) { } else { /* } */ if (true) {} else {} } else { } }" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
+        | Ok _ -> failwith "expected E022"
+
+        match Parser.parse "fn main() { const x: int = (1 |>); }" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
+        | Ok _ -> failwith "expected E022"
+
+    [<Fact>]
+    let ``optional table and slice helpers are emitted independently`` () =
+        let copySource =
+            "fn main() { const a: table<int> = {1}; const b: table<int> = a:Copy(); }"
+
+        match WasmCompiler.compile copySource with
+        | Ok wat ->
+            Assert.Contains("$table_copy_payload", wat)
+            Assert.DoesNotContain("$table_remove", wat)
+            Assert.DoesNotContain("$slice_create_auto", wat)
+            Assert.DoesNotContain("$slice_release", wat)
+        | Error errors -> failwithf "%A" errors
+
+        let sliceSource =
+            "@AutomaticOwnershipManagment; fn pass(s: slice<int>): int { return s:Get(0); } fn main() { const a: table<int> = {1, 2}; const x: int = pass(a[0..2]); }"
+
+        match WasmCompiler.compile sliceSource with
+        | Ok wat ->
+            Assert.Contains("$slice_create_auto", wat)
+            Assert.Contains("$slice_release", wat)
+            Assert.DoesNotContain("$table_remove", wat)
+            Assert.DoesNotContain("$table_copy_payload", wat)
+        | Error errors -> failwithf "%A" errors

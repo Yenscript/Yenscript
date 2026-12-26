@@ -401,3 +401,18 @@ module WasmIrTests =
         Assert.Throws<ArgumentException>(fun () ->
             emitBody [] [] [] [ Numeric(ValType.F32, NumericOp.Remainder) ] |> ignore)
         |> ignore
+
+    [<Fact>]
+    let ``optimizer exposes explicit phased metrics`` () =
+        let ir =
+            WasmCompiler.lower "fn main() { const x: int = 1 + 2; const y: int = 1 + 2; }"
+            |> TestHelpers.unwrap
+
+        let result = WasmOptimizer.optimizeFunctionWithMetrics ir.Functions.Head
+
+        Assert.True(
+            result.Metrics |> List.map (fun metric -> metric.Name) = WasmOptimizer.pipelinePhases
+        )
+
+        for metric in result.Metrics do
+            Assert.True(metric.InstructionsAfter <= metric.InstructionsBefore)

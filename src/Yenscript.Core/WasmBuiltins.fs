@@ -604,7 +604,7 @@ module WasmBuiltins =
 
     /// Self-assignment append. The managed header's reserved word stores
     /// string capacity in bytes. Only emitted for AutomaticOwnershipManagment.
-    let tableExtras =
+    let tableRemoveFunction =
         """
   (func $table_remove (param $table i32) (param $index i32) (param $elementSize i32)
     (local $length i32) (local $offset i32) (local $count i32)
@@ -620,6 +620,9 @@ module WasmBuiltins =
     (i32.store (call $nonnull (local.get $table)) (i32.sub (local.get $length) (i32.const 1)))
     (i32.store offset=12 (call $nonnull (local.get $table))
       (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
+"""
+    let tableCopyFunction =
+        """
   (func $table_copy_payload (param $dest i32) (param $source i32) (param $elementSize i32)
     (local $length i32) (local $bytes i32)
     (local.set $length (i32.load (call $nonnull (local.get $source))))
@@ -628,6 +631,9 @@ module WasmBuiltins =
       (then (memory.copy (i32.load offset=8 (call $nonnull (local.get $dest)))
                          (i32.load offset=8 (call $nonnull (local.get $source)))
                          (local.get $bytes)))))
+"""
+    let sliceCreateFunction =
+        """
   (func $slice_create_auto (param $source i32) (param $start i32) (param $end i32) (param $elementSize i32) (result i32)
     (local $length i32) (local $sourceLength i32) (local $ptr i32) (local $data i32)
     (local.set $sourceLength (i32.load (local.get $source)))
@@ -642,6 +648,9 @@ module WasmBuiltins =
     (i32.store offset=8 (local.get $ptr) (local.get $length))
     (i32.store offset=12 (local.get $ptr) (i32.load offset=12 (local.get $source)))
     (local.get $ptr))
+"""
+    let sliceCreateManualFunction =
+        """
   (func $slice_create_manual (param $source i32) (param $start i32) (param $end i32) (param $elementSize i32) (result i32)
     (local $length i32) (local $sourceLength i32) (local $ptr i32) (local $data i32)
     (local.set $sourceLength (i32.load (local.get $source)))
@@ -656,6 +665,9 @@ module WasmBuiltins =
     (i32.store offset=8 (local.get $ptr) (local.get $length))
     (i32.store offset=12 (local.get $ptr) (i32.load offset=12 (local.get $source)))
     (local.get $ptr))
+"""
+    let sliceReleaseFunction =
+        """
   (func $slice_release (param $ptr i32) (param $elementSize i32)
     (local $source i32)
     (if (call $managed_dec (local.get $ptr))
@@ -667,6 +679,8 @@ module WasmBuiltins =
             (call $managed_free (local.get $source))))
         (call $managed_free (local.get $ptr)))))
 """
+    let sliceCreateFunctions = sliceCreateFunction + sliceCreateManualFunction
+    let tableExtras = tableRemoveFunction + tableCopyFunction + sliceCreateFunctions + sliceReleaseFunction
 
     let appendFunction =
         """
