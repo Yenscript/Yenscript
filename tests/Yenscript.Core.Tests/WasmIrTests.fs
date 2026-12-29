@@ -438,7 +438,8 @@ module WasmIrTests =
         Assert.Contains("structured-cse:", YenForge.formatTrace o2)
 
         let ir3 =
-            WasmCompiler.lower
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 
@@ -601,7 +602,8 @@ module WasmIrTests =
     [<Fact>]
     let ``ForgeValueNumbering finds safe dominator elimination candidates`` () =
         let ir =
-            WasmCompiler.lower
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 
@@ -624,7 +626,8 @@ module WasmIrTests =
     [<Fact>]
     let ``ForgeGvn materializes a dominated duplicate with a scratch local`` () =
         let ir =
-            WasmCompiler.lower
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 

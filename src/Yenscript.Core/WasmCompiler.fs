@@ -9401,6 +9401,7 @@ module WasmCompiler =
         (packages: Map<string, WasmPackage>)
         source
         (report: string -> unit)
+        (optimization: YenForge.ForgeOptions)
         : Result<WasmModule, Diagnostic list> =
         report "parse"
 
@@ -9621,7 +9622,7 @@ module WasmCompiler =
                                                 { Hosts = hosts
                                                   Functions =
                                                     loweredFunctions
-                                                    |> Seq.map (YenForge.optimizeFunction YenForge.defaultOptions)
+                                                    |> Seq.map (YenForge.optimizeFunction optimization)
                                                     |> List.ofSeq
                                                   EntryPoint = entry.Index
                                                   Exports = exports
@@ -9658,6 +9659,7 @@ module WasmCompiler =
         (identities: Map<string, string>)
         source
         (report: string -> unit)
+        (optimization: YenForge.ForgeOptions)
         =
         let parsed =
             sources
@@ -9859,7 +9861,7 @@ module WasmCompiler =
                 if not diagnostics.IsEmpty then
                     Error diagnostics
                 else
-                    lowerPackages packages source report)
+                    lowerPackages packages source report optimization)
 
     /// Resource limits for untrusted input. They are checked before parsing so
     /// that oversized sources cannot force unbounded work. The values are
@@ -9874,6 +9876,7 @@ module WasmCompiler =
         (identities: Map<string, string>)
         source
         (report: string -> unit)
+        (optimization: YenForge.ForgeOptions)
         =
         let sourceBytes = Encoding.UTF8.GetByteCount(source: string)
 
@@ -9896,17 +9899,17 @@ module WasmCompiler =
                  + " UTF-8 bytes in total")
                 { Line = 1; Column = 1 }
         else
-            lowerUnchecked sources modules identities source report
+            lowerUnchecked sources modules identities source report optimization
 
     let lowerWithPackages (sources: Map<string, string>) source =
-        lowerWithPackagesCore sources Map.empty Map.empty source ignore
+        lowerWithPackagesCore sources Map.empty Map.empty source ignore YenForge.defaultOptions
 
     /// Same as lowerWithPackages, reporting the frontend stage names as they start.
     let lowerWithPackagesProgress (sources: Map<string, string>) source report =
-        lowerWithPackagesCore sources Map.empty Map.empty source report
+        lowerWithPackagesCore sources Map.empty Map.empty source report YenForge.defaultOptions
 
     let lowerWithPackagesAndModules (sources: Map<string, string>) (modules: Map<string, string>) source =
-        lowerWithPackagesCore sources modules Map.empty source ignore
+        lowerWithPackagesCore sources modules Map.empty source ignore YenForge.defaultOptions
 
     let lowerWithPackagesAndModulesProgress
         (sources: Map<string, string>)
@@ -9914,10 +9917,10 @@ module WasmCompiler =
         source
         report
         =
-        lowerWithPackagesCore sources modules Map.empty source report
+        lowerWithPackagesCore sources modules Map.empty source report YenForge.defaultOptions
 
     let lowerWithPackageIdentities (sources: Map<string, string>) (identities: Map<string, string>) source =
-        lowerWithPackagesCore sources Map.empty identities source ignore
+        lowerWithPackagesCore sources Map.empty identities source ignore YenForge.defaultOptions
 
     let lowerWithPackageIdentitiesAndModules
         (sources: Map<string, string>)
@@ -9925,10 +9928,14 @@ module WasmCompiler =
         (identities: Map<string, string>)
         source
         =
-        lowerWithPackagesCore sources modules identities source ignore
+        lowerWithPackagesCore sources modules identities source ignore YenForge.defaultOptions
 
     /// Exposes typed IR for tests and embedders without invoking tools or performing I/O.
     let lower source = lowerWithPackages Map.empty source
+
+    /// Lowers typed IR with an explicit YenForge optimization level.
+    let lowerWithOptions (options: YenForge.ForgeOptions) source =
+        lowerWithPackagesCore Map.empty Map.empty Map.empty source ignore options
 
     let compileWithPackages sources source =
         lowerWithPackages sources source |> Result.map WasmEmitter.emit
@@ -9948,7 +9955,7 @@ module WasmCompiler =
 
     /// Compiles and reports frontend stages: parse, resolve, lower, emit.
     let compileWithPackagesProgress (sources: Map<string, string>) source (report: string -> unit) =
-        lowerWithPackagesCore sources Map.empty Map.empty source report
+        lowerWithPackagesCore sources Map.empty Map.empty source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -9959,7 +9966,7 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules Map.empty source report
+        lowerWithPackagesCore sources modules Map.empty source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -9971,7 +9978,7 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules identities source report
+        lowerWithPackagesCore sources modules identities source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -9984,7 +9991,7 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules identities source report
+        lowerWithPackagesCore sources modules identities source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir, ir.Warnings)

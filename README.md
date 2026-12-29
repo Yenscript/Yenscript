@@ -8,9 +8,12 @@ The core never reads the filesystem or starts processes; the CLI assembles WAT w
 WABT `wat2wasm` binary embedded in it.
 
 Optimization is organized through the [YenForge](docs/yenforge.md) pipeline. `O2` is the
-default (`structured-cse`, `peephole`, `dead-write-elimination`); `O3` adds the preview
-`ssa-value-numbering` phase built on `ForgeCfg`, `ForgeUseDef`, `ForgeSsa`,
-`ForgeValues`, `ForgeValueNumbering` and `ForgeGvn`. `O0` bypasses optimization.
+default (`structured-cse`, `peephole`, `dead-write-elimination`, and
+`ssa-value-numbering` for functions up to 128 instructions); `O3` currently uses the
+same phases and is reserved for broader passes. The SSA phase is built on `ForgeCfg`,
+`ForgeUseDef`, `ForgeSsa`, `ForgeValues`, `ForgeValueNumbering` and `ForgeGvn`.
+`O0` bypasses optimization. `WasmCompiler.lowerWithOptions` lets embedders choose a
+`YenForge` level explicitly.
 
 ## Example
 

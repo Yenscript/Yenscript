@@ -121,7 +121,7 @@ module ForgeGvn =
         let mutable changes = 0
         let mutable keepGoing = true
 
-        while keepGoing && changes < 64 do
+        while keepGoing && changes < 4 do
             let cfg = ForgeCfg.build current
             let ssa = current |> ForgeUseDef.analyze |> ForgeSsa.build
             let values = ForgeValues.analyzeWithSsa current ssa

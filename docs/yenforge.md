@@ -24,11 +24,12 @@ The compiler uses `YenForge.defaultOptions` (`O2`).
 | `structured-cse` | value-numbering of repeated pure numeric operations on locals/constants, propagated through structured branches and loop bodies | yes | yes | yes |
 | `peephole` | local stack-machine simplifications | yes | yes | yes |
 | `dead-write-elimination` | remove/neutralize unused local writes |  | yes | yes |
-| `ssa-value-numbering` | apply safe GVN candidates with scratch-local materialization |  |  | yes |
+| `ssa-value-numbering` | apply safe GVN candidates with scratch-local materialization |  | yes | yes |
 
 `O0` bypasses optimization. `O2` is the conservative compiler default.
-`ssa-value-numbering` is an `O3` preview: it is validated separately so a new
-transform does not silently change the default code generation path.
+`O2` and `O3` run the SSA GVN phase for functions up to 128 instructions; larger
+functions are skipped by this first GVN budget. `O3` currently shares the `O2`
+phase set and is reserved for broader loop/code-size passes later.
 
 Every Wasm IR phase reports `OptimizationPhaseMetrics` with instruction counts
 before and after. `WasmOptimizer.optimizeFunctionWithMetrics` and
@@ -113,7 +114,8 @@ safe candidates:
 - updates the original structured instruction tree through `ListPath`
   (nested paths are edited from deepest to shallowest so parent insertions do
   not shift child paths);
-- iterates while safe candidates remain, bounded to 64 transformations;
+- iterates while safe candidates remain, bounded to 4 transformations per
+  function;
 - returns the transformed function and applied-change count.
 
 ### Analysis metrics
@@ -129,8 +131,8 @@ per-function report.
   over all values.
 - Stack values are resolved inside a single CFG block; cross-block stack values
   and loop PHIs are not fully modeled.
-- The SSA GVN phase is `O3`-only; `O2` keeps the older structured-CSE
-  pipeline as default.
+- The SSA GVN phase is enabled in `O2`/`O3`, but is limited to functions of at
+  most 128 instructions and four transformations per function.
 - Full inter-module LTO with loops/recursion is not present; the compiler has
   conservative function inlining and reachability pruning.
 - Range-based bounds-check elision covers the recognized

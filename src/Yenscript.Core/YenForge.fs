@@ -47,6 +47,7 @@ module YenForge =
 
     let phasesForLevel level =
         match level with
+        | OptimizationLevel.O2
         | OptimizationLevel.O3 -> wasmPhasesForLevel level @ [ "ssa-value-numbering" ]
         | _ -> wasmPhasesForLevel level
 
@@ -61,12 +62,17 @@ module YenForge =
 
         match options.Level with
         | OptimizationLevel.O0
-        | OptimizationLevel.O1
-        | OptimizationLevel.O2 -> baseResult
+        | OptimizationLevel.O1 -> baseResult
+        | OptimizationLevel.O2
         | OptimizationLevel.O3 ->
             let before = WasmOptimizer.countInstructions baseResult.Function.Body
-            let transformed, _ = ForgeGvn.eliminate baseResult.Function
-            let after = WasmOptimizer.countInstructions transformed.Body
+
+            let transformed, after =
+                if before <= 128 then
+                    let transformed, _ = ForgeGvn.eliminate baseResult.Function
+                    transformed, WasmOptimizer.countInstructions transformed.Body
+                else
+                    baseResult.Function, before
 
             { Function = transformed
               Metrics =

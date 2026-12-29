@@ -54,8 +54,10 @@ Checkboxes describe development capabilities, not published release availability
       value graph (`ForgeValues`) and cross-block value numbering
       (`ForgeValueNumbering`).
 - [x] First conservative GVN transformation (`ForgeGvn`) and `ssa-value-numbering`
-      preview phase at `O3`; `O2` remains the default.
-- [ ] Make value-numbering GVN the default `O2` path after broader validation.
+      enabled in the default `O2` path (up to 128 instructions / 4 changes per
+      function), with `WasmCompiler.lowerWithOptions` for explicit levels.
+- [ ] Lift the GVN size budget and expand it from the conservative numeric subset
+      to all eligible stack values.
 - [ ] Full stack-value SSA across CFG boundaries and loop PHI resolution.
 - [ ] Global SSA CSE/value numbering over all stack values, not only the
       conservative numeric subset.
