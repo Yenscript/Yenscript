@@ -92,9 +92,10 @@ module WasmCompiler =
     let private i32 value = Constant(WasmConstant.I32 value)
 
     // Source reference/handle values are i32; float values are IEEE f32.
-    let private storageType (ty: Ty) =
+    let rec private storageType (ty: Ty) =
         match ty with
         | Ty.Float -> ValType.F32
+        | Ty.Unit(_, baseType, _) -> storageType baseType
         | _ -> ValType.I32
 
     let private format = Ty.format
@@ -255,6 +256,71 @@ module WasmCompiler =
         pos
         typeRef
         : Ty =
+        let unitDeclarations =
+            syntax.Members
+            |> List.choose (function
+                | Unit unit -> Some unit
+                | _ -> None)
+
+        let rec resolveUnit (visiting: Set<string>) (unitExpr: UnitExpr) =
+            let combine multiply left right =
+                let leftBase, leftDims =
+                    match left with
+                    | Ty.Unit(_, b, d) -> b, d
+                    | _ -> Ty.Float, Map.empty
+
+                let rightBase, rightDims =
+                    match right with
+                    | Ty.Unit(_, b, d) -> b, d
+                    | _ -> Ty.Float, Map.empty
+
+                let dims =
+                    if multiply then
+                        (leftDims, rightDims)
+                        ||> Map.fold (fun state key value ->
+                            Map.add key ((defaultArg (Map.tryFind key state) 0) + value) state)
+                    else
+                        (leftDims, rightDims)
+                        ||> Map.fold (fun state key value ->
+                            Map.add key ((defaultArg (Map.tryFind key state) 0) - value) state)
+
+                let normalized = dims |> Map.filter (fun _ value -> value <> 0)
+
+                if normalized.IsEmpty then
+                    leftBase
+                else
+                    let name =
+                        unitDeclarations
+                        |> List.tryFind (fun unit ->
+                            if visiting.Contains unit.Name then
+                                false
+                            else
+                                match resolveUnit (Set.add unit.Name visiting) unit.Definition with
+                                | Ty.Unit(_, baseType, dimensions) ->
+                                    baseType = leftBase && dimensions = normalized
+                                | _ -> false)
+                        |> Option.map (fun unit -> unit.Name)
+                        |> Option.defaultValue ""
+
+                    Ty.Unit(name, leftBase, normalized)
+
+            match unitExpr with
+            | UnitBase "int" -> Ty.Int
+            | UnitBase "float" -> Ty.Float
+            | UnitBase name -> abort "E102" ("Unknown unit base type: " + name) pos
+            | UnitReference name ->
+                match unitDeclarations |> List.tryFind (fun unit -> unit.Name = name) with
+                | None -> abort "E102" ("Unknown unit: " + name) pos
+                | Some unit ->
+                    if visiting.Contains name then
+                        abort "E028" ("Cyclic unit declaration: " + name) unit.Span.Start
+                    else
+                        match resolveUnit (Set.add name visiting) unit.Definition with
+                        | Ty.Unit(_, baseType, dimensions) -> Ty.Unit(name, baseType, dimensions)
+                        | primitive -> Ty.Unit(name, primitive, Map.ofList [ name, 1 ])
+            | UnitMultiply(left, right) -> combine true (resolveUnit visiting left) (resolveUnit visiting right)
+            | UnitDivide(left, right) -> combine false (resolveUnit visiting left) (resolveUnit visiting right)
+
         let aliases, imports = typeBindings packages syntax
 
         let tryNative reference name : Ty option =
@@ -348,6 +414,14 @@ module WasmCompiler =
                     | _ -> false))
             ->
             Ty.UserEnum name
+        | NamedType [ name ] when
+            unitDeclarations |> List.exists (fun unit -> unit.Name = name)
+            ->
+            let unit = unitDeclarations |> List.find (fun unit -> unit.Name = name)
+
+            match resolveUnit (Set.singleton name) unit.Definition with
+            | Ty.Unit(_, baseType, dimensions) -> Ty.Unit(name, baseType, dimensions)
+            | primitive -> Ty.Unit(name, primitive, Map.ofList [ name, 1 ])
         | NamedType [ name ] when
             syntax.Members
             |> List.exists (function
@@ -503,6 +577,7 @@ module WasmCompiler =
                         | Record _ -> Ok(aliases, imported)
                         | Enum _ -> Ok(aliases, imported)
                         | Variant _ -> Ok(aliases, imported)
+                        | Unit _ -> Ok(aliases, imported)
                         | Aspect _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
@@ -787,6 +862,26 @@ module WasmCompiler =
                                   "E213"
                                   ("Cyrillic characters are not allowed in enum case names: " + caseName)
                                   e.Span.Start ]
+
+        let units =
+            syntax.Members
+            |> List.choose (function
+                | Unit unit -> Some unit
+                | _ -> None)
+
+        let rec references (visiting: Set<string>) (unitExpr: UnitExpr) =
+            match unitExpr with
+            | UnitBase _ -> false
+            | UnitReference name -> visiting.Contains name
+            | UnitMultiply(left, right)
+            | UnitDivide(left, right) -> references visiting left || references visiting right
+
+        let unitErrors =
+            [ for unit in units do
+                  if references (Set.singleton unit.Name) unit.Definition then
+                      yield diagnostic "E028" ("Cyclic unit declaration: " + unit.Name) unit.Span.Start ]
+
+        let errors = errors @ unitErrors
 
         if errors.IsEmpty then Ok() else Error errors
 
@@ -4509,6 +4604,27 @@ module WasmCompiler =
                             Store(ValType.I32, 0)
                             LocalGet resultTable ]
                         @ collectionCleanup
+                | Call({ Kind = Name name }, [ argument ])
+                    when syntax.Members
+                         |> List.exists (function
+                             | Unit unit -> unit.Name = name
+                             | _ -> false) ->
+                    let unitType = primitive expr.Span.Start (NamedType [ name ])
+                    let actualType, code = expression locals argument
+
+                    match unitType with
+                    | Ty.Unit(_, baseType, _) when actualType = baseType -> unitType, code
+                    | _ -> abort "E105" ("Unit constructor " + name + " expects its primitive base type") argument.Span.Start
+                | Call({ Kind = Name name }, [ argument ]) when
+                    ignoreCaseEquals name "int" || ignoreCaseEquals name "float"
+                    ->
+                    let target = if ignoreCaseEquals name "int" then Ty.Int else Ty.Float
+
+                    let actualType, code = expression locals argument
+
+                    match actualType with
+                    | Ty.Unit(_, baseType, _) when baseType = target -> target, code
+                    | _ -> abort "E105" "Explicit unit conversion requires a matching unit" expr.Span.Start
                 | Call({ Kind = Name name }, args) ->
                     if Map.containsKey name locals then
                         abort "E108" "A local value is not callable" expr.Span.Start
@@ -6682,7 +6798,15 @@ module WasmCompiler =
                 | Binary(op, left, right) ->
                     let lt, lc = expression locals left
                     let rt, rc = expression locals right
-                    require lt rt
+
+                    if
+                        not (
+                            match lt, rt with
+                            | Ty.Unit _, Ty.Unit _ when op = "*" || op = "/" -> true
+                            | _ -> false
+                        )
+                    then
+                        require lt rt
 
                     if owner.IsNone && (op = "==" || op = "!=") && lt = Ty.Float then
                         let isNaNCheck =
@@ -6905,42 +7029,98 @@ module WasmCompiler =
                             | _ -> abort "E105" "Operator requires int or float operands" expr.Span.Start
 
                         let resultType, instruction =
-                            match op with
-                            | "+" when lt = Ty.Int ->
-                                Ty.Int,
-                                if uncheckedArithmetic then
-                                    NumericOp.Add
-                                else
-                                    NumericOp.CheckedAdd
-                            | "-" when lt = Ty.Int ->
-                                Ty.Int,
-                                if uncheckedArithmetic then
-                                    NumericOp.Subtract
-                                else
-                                    NumericOp.CheckedSubtract
-                            | "*" when lt = Ty.Int ->
-                                Ty.Int,
-                                if uncheckedArithmetic then
-                                    NumericOp.Multiply
-                                else
-                                    NumericOp.CheckedMultiply
-                            | "+" -> requireNumeric lt NumericOp.Add
-                            | "-" -> requireNumeric lt NumericOp.Subtract
-                            | "*" -> requireNumeric lt NumericOp.Multiply
-                            | "/" -> requireNumeric lt NumericOp.Divide
-                            | "%" ->
-                                if lt = Ty.Int then
-                                    Ty.Int, NumericOp.Remainder
-                                else
-                                    abort "E105" "Remainder requires int operands" expr.Span.Start
-                            | "==" -> Ty.Bool, NumericOp.Equal
-                            | "!=" -> Ty.Bool, NumericOp.NotEqual
-                            | "<" -> requireNumeric Ty.Bool NumericOp.LessThan
-                            | ">" -> requireNumeric Ty.Bool NumericOp.GreaterThan
-                            | "<=" -> requireNumeric Ty.Bool NumericOp.LessOrEqual
-                            | ">=" -> requireNumeric Ty.Bool NumericOp.GreaterOrEqual
+                            match lt, rt with
+                            | Ty.Unit _, Ty.Unit _ ->
+                                match op with
+                                | "+"
+                                | "-" ->
+                                    match Ty.unitBinaryOperation op lt rt with
+                                    | Some result
+                                        when match lt with
+                                             | Ty.Unit(_, Ty.Float, _) -> true
+                                             | _ -> false
+                                        ->
+                                        result,
+                                        (if op = "+" then
+                                             NumericOp.Add
+                                         else
+                                             NumericOp.Subtract)
+                                    | Some result ->
+                                        result,
+                                        (if op = "+" then
+                                             if uncheckedArithmetic then NumericOp.Add else NumericOp.CheckedAdd
+                                         elif uncheckedArithmetic then
+                                             NumericOp.Subtract
+                                         else
+                                             NumericOp.CheckedSubtract)
+                                    | None ->
+                                        abort "E105" "Unit addition/subtraction requires identical units" expr.Span.Start
+                                | "*"
+                                | "/" ->
+                                    match Ty.unitBinaryOperation op lt rt with
+                                    | Some result -> result, (if op = "*" then NumericOp.Multiply else NumericOp.Divide)
+                                    | None -> abort "E105" "Unit multiplication/division requires compatible units" expr.Span.Start
+                                | "=="
+                                | "!=" ->
+                                    if compatible lt rt then
+                                        Ty.Bool,
+                                        (if op = "==" then
+                                             NumericOp.Equal
+                                         else
+                                             NumericOp.NotEqual)
+                                    else
+                                        abort "E105" "Unit comparison requires identical units" expr.Span.Start
+                                | "<"
+                                | ">"
+                                | "<="
+                                | ">=" when compatible lt rt ->
+                                    Ty.Bool,
+                                    (match op with
+                                     | "<" -> NumericOp.LessThan
+                                     | ">" -> NumericOp.GreaterThan
+                                     | "<=" -> NumericOp.LessOrEqual
+                                     | _ -> NumericOp.GreaterOrEqual)
+                                | _ -> abort "E105" "Unsupported unit operator" expr.Span.Start
+                            | Ty.Unit _, _
+                            | _, Ty.Unit _ ->
+                                abort "E105" "Units cannot be mixed with primitive values without an explicit conversion" expr.Span.Start
                             | _ ->
-                                abort "E204" "This operator is not implemented by the WASM backend yet" expr.Span.Start
+                                match op with
+                                | "+" when lt = Ty.Int ->
+                                    Ty.Int,
+                                    if uncheckedArithmetic then
+                                        NumericOp.Add
+                                    else
+                                        NumericOp.CheckedAdd
+                                | "-" when lt = Ty.Int ->
+                                    Ty.Int,
+                                    if uncheckedArithmetic then
+                                        NumericOp.Subtract
+                                    else
+                                        NumericOp.CheckedSubtract
+                                | "*" when lt = Ty.Int ->
+                                    Ty.Int,
+                                    if uncheckedArithmetic then
+                                        NumericOp.Multiply
+                                    else
+                                        NumericOp.CheckedMultiply
+                                | "+" -> requireNumeric lt NumericOp.Add
+                                | "-" -> requireNumeric lt NumericOp.Subtract
+                                | "*" -> requireNumeric lt NumericOp.Multiply
+                                | "/" -> requireNumeric lt NumericOp.Divide
+                                | "%" ->
+                                    if lt = Ty.Int then
+                                        Ty.Int, NumericOp.Remainder
+                                    else
+                                        abort "E105" "Remainder requires int operands" expr.Span.Start
+                                | "==" -> Ty.Bool, NumericOp.Equal
+                                | "!=" -> Ty.Bool, NumericOp.NotEqual
+                                | "<" -> requireNumeric Ty.Bool NumericOp.LessThan
+                                | ">" -> requireNumeric Ty.Bool NumericOp.GreaterThan
+                                | "<=" -> requireNumeric Ty.Bool NumericOp.LessOrEqual
+                                | ">=" -> requireNumeric Ty.Bool NumericOp.GreaterOrEqual
+                                | _ ->
+                                    abort "E204" "This operator is not implemented by the WASM backend yet" expr.Span.Start
 
                         match lt, op, right.Kind with
                         | Ty.Int, ("+" | "-"), Integer k ->
@@ -9385,6 +9565,7 @@ module WasmCompiler =
             | Variant variant ->
                 variant.Cases
                 |> List.exists (fun case -> case.Fields |> List.exists (fun (_, typ) -> typeRef typ))
+            | Unit _ -> false
             | Aspect aspect ->
                 aspect.Advices
                 |> List.exists (fun advice -> List.exists checkStatement advice.Body)

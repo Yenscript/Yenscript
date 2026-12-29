@@ -367,6 +367,7 @@ module WasmPackages =
             | TopLevel.UncheckedArithmeticDirective _
             | TopLevel.UsingPackage _
             | TopLevel.Variant _
+            | TopLevel.Unit _
             | TopLevel.UsingModule _
             | TopLevel.ImportAll _
             | TopLevel.ImportNames _

@@ -453,6 +453,8 @@ module StrictAnalysis =
                     case.Fields |> List.iter (fun (fieldName, typ) ->
                         identifiers.Add(fieldName) |> ignore
                         addTypeRef typ)
+            | Unit unit ->
+                identifiers.Add(unit.Name) |> ignore
             | Statement { Kind = StatementKind.Constant(_, typeRef, initial) } ->
                 addTypeRef typeRef
                 addExpr initial

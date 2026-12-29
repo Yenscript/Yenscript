@@ -296,3 +296,53 @@ fn main() {
         match WasmCompiler.compile "record R { x: int; x: int; } fn main() {}" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E026")
         | Ok _ -> failwith "Expected E026"
+
+    [<Fact>]
+    let ``E227 rejects constant zero and expression divisors and covers user modules`` () =
+        let expectE227 source modules =
+            match WasmCompiler.compileWithPackagesAndModules Map.empty modules source with
+            | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E227")
+            | Ok _ -> failwith "Expected E227"
+
+        match WasmCompiler.compile "fn main() { const x: int = 1 / 0; }" with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+        expectE227
+            "using module \"divmod.ys\" as m; from m import *; fn main() { const x: int = divide(4, 2); }"
+            (Map.ofList [ "divmod.ys", "fn divide(a: int, b: int): int { return a / b; }" ])
+
+        expectE227
+            "using module \"divconst.ys\" as m; from m import *; fn main() { const x: int = f(4); }"
+            (Map.ofList [ "divconst.ys", "const ZERO: int = 0; fn f(a: int): int { return a / ZERO; }" ])
+
+        match WasmCompiler.compile "fn main() { const d: int = 2; const x: int = 4 / d; }" with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``unit constructors erase to primitives and dimensions are checked`` () =
+        let valid =
+            """unit Meter = float;
+unit Second = float;
+unit Velocity = Meter / Second;
+fn main() {
+    const speed: Velocity = Meter(10.0) / Second(2.0);
+    const distance: Meter = Meter(1.0) + Meter(2.0);
+}"""
+
+        match WasmCompiler.compile valid with
+        | Ok wat ->
+            Assert.DoesNotContain("unit:", wat)
+            Assert.Contains("f32.div", wat)
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+        match
+            WasmCompiler.compile "unit First = int; unit Second = int; fn main() { const a: First = First(1); const b: Second = a; }"
+        with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E105")
+        | Ok _ -> failwith "Expected nominal unit mismatch"
+
+        match WasmCompiler.compile "unit Cycle = Cycle; fn main() {}" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E028")
+        | Ok _ -> failwith "Expected cyclic unit diagnostic"

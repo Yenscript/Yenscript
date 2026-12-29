@@ -162,6 +162,7 @@ type TopLevel =
     | Record of RecordDeclaration
     | Enum of EnumDeclaration
     | Variant of VariantDeclaration
+    | Unit of UnitDeclaration
     | Aspect of DaoAspect
 
 and RecordDeclaration =
@@ -182,6 +183,17 @@ and VariantCase =
 and VariantDeclaration =
     { Name: string
       Cases: VariantCase list
+      Span: SourceSpan }
+
+and UnitExpr =
+    | UnitBase of string
+    | UnitReference of string
+    | UnitMultiply of UnitExpr * UnitExpr
+    | UnitDivide of UnitExpr * UnitExpr
+
+and UnitDeclaration =
+    { Name: string
+      Definition: UnitExpr
       Span: SourceSpan }
 
 type CompilationUnit = { Members: TopLevel list }

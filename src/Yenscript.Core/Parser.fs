@@ -38,6 +38,7 @@ module Parser =
               "switch"
               "enum"
               "variant"
+              "unit"
               "class"
               "interface" ]
 
@@ -833,6 +834,34 @@ module Parser =
                       Cases = cases
                       Span = span start finish })
 
+    let private unitExpr, private unitExprImpl = createParserForwardedToRef<UnitExpr, ParserState>()
+
+    do
+        let atom =
+            (attempt (between (symbol "(") (symbol ")") unitExpr))
+            <|> (keyword "int" >>% UnitBase "int")
+            <|> (keyword "float" >>% UnitBase "float")
+            <|> (name |>> UnitReference)
+
+        unitExprImpl.Value <-
+            atom
+            .>>. many ((symbol "*" >>% true) <|> (symbol "/" >>% false) .>>. atom)
+            |>> fun (first, rest) ->
+                rest
+                |> List.fold (fun left (multiply, right) ->
+                    if multiply then UnitMultiply(left, right) else UnitDivide(left, right)) first
+
+    let internal unitDeclaration =
+        pipe3
+            getPosition
+            (keyword "unit" >>. name .>> symbol "=" .>>. unitExpr .>> symbol ";")
+            getPosition
+            (fun start (name, definition) finish ->
+                Unit
+                    { Name = name
+                      Definition = definition
+                      Span = span start finish })
+
     let private daoAdviceKind =
         choice
             [ keyword "before" >>% Before
@@ -879,6 +908,7 @@ module Parser =
             <|> recordDeclaration
             <|> enumDeclaration
             <|> variantDeclaration
+            <|> unitDeclaration
             <|> aspectDeclaration
             <|> functionDeclaration
             <|> (statement |>> Statement)

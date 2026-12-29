@@ -1,5 +1,31 @@
 # Yenscript language reference
 
+## Units and dimensions
+
+`unit` declares a nominal primitive wrapper with optional derived dimensions:
+
+```yenscript
+unit PlayerId = int;
+unit Meter = float;
+unit Second = float;
+unit Velocity = Meter / Second;
+unit Acceleration = Meter / (Second * Second);
+```
+
+Construction and explicit unwrap are zero-cost no-ops in Wasm IR:
+
+```yenscript
+const id: PlayerId = PlayerId(10);
+const speed: Velocity = Meter(10.0) / Second(2.0);
+const meters: int = int(id);
+```
+
+Nominal wrappers are not implicitly interchangeable with bare `int`/`float` or
+other units. `+`/`-` require equal units; `*`/`/` combine normalized dimension
+maps, and empty dimensions collapse back to the base primitive. Cyclic unit
+declarations report `E028`. Units have the same `i32`/`f32` machine
+representation as their base primitive and emit no wrapper instructions.
+
 ## Tagged unions (`variant`)
 
 `variant` declares a compile-time tagged union in addition to `enum`; unlike

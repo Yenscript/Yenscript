@@ -129,6 +129,10 @@ compiler; see [roadmap.md](roadmap.md).
   reject constant-zero and non-proven divisor expressions, closing the
   module-code bypass while preserving built-in trap helpers and intentional
   trap literals in the entry module.
+- Added zero-cost `unit` declarations for nominal and dimensional types over
+  `int`/`float`: constructors and explicit unwrap are stack no-ops, dimensions
+  are normalized through `*`/`/`, nominal mismatches are rejected, and cyclic
+  units report `E028`.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

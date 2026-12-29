@@ -48,12 +48,40 @@ type Ty =
     | UserEnum of name: string
     /// User-declared record (struct); a reference to a flat field payload.
     | Record of name: string
+    | Unit of name: string * baseType: Ty * dimensions: Map<string, int>
     /// Element type of an empty table literal. Never valid in a declaration.
     | Unknown
     /// Type of the null literal. Never valid in a declaration.
     | Null
 
 module Ty =
+    let unitBinaryOperation (op: string) (left: Ty) (right: Ty) =
+        match left, right with
+        | Ty.Unit(leftName, leftBase, leftDimensions), Ty.Unit(_, rightBase, rightDimensions) when
+            leftBase = rightBase
+            ->
+            match op with
+            | "+"
+            | "-" when leftDimensions = rightDimensions -> Some left
+            | "*"
+            | "/" ->
+                let dimensions =
+                    if op = "*" then
+                        (leftDimensions, rightDimensions)
+                        ||> Map.fold (fun state key value ->
+                            Map.add key ((defaultArg (Map.tryFind key state) 0) + value) state)
+                    else
+                        (leftDimensions, rightDimensions)
+                        ||> Map.fold (fun state key value ->
+                            Map.add key ((defaultArg (Map.tryFind key state) 0) - value) state)
+
+                let normalized = dimensions |> Map.filter (fun _ value -> value <> 0)
+
+                if normalized.IsEmpty then Some leftBase
+                else Some(Ty.Unit("", leftBase, normalized))
+            | _ -> None
+        | _ -> None
+
     /// Diagnostic rendering is kept identical to the previous string encoding.
     let rec format (ty: Ty) =
         match ty with
@@ -78,6 +106,8 @@ module Ty =
             | Some(variantName, caseName) -> "variant:" + variantName + "." + caseName
             | None -> "record:" + name
         | Ty.Record name -> "record:" + name
+        | Ty.Unit(name, _, _) when name = "" -> "unit<anonymous>"
+        | Ty.Unit(name, _, _) -> "unit:" + name
         | Ty.Unknown -> "?"
         | Ty.Null -> "null"
 
@@ -92,6 +122,10 @@ module Ty =
                 match VariantEncoding.layoutVariant expectedName, VariantEncoding.caseParts actualName with
                 | Some expectedVariant, Some(actualVariant, _) -> expectedVariant = actualVariant
                 | _ -> false
+            | _ -> false)
+        || (match expected, actual with
+            | Ty.Unit(_, expectedBase, expectedDimensions), Ty.Unit(_, actualBase, actualDimensions) ->
+                expectedBase = actualBase && expectedDimensions = actualDimensions
             | _ -> false)
         || (actual = Ty.Null
             && (match expected with
