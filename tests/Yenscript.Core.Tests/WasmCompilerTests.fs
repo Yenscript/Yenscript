@@ -74,7 +74,7 @@ module WasmCompilerTests =
     [<Theory>]
     [<InlineData("using package system; from system import *; fn main() { const s: string = CONVERT:INTTOSTRING(5); }")>]
     [<InlineData("using package system; from system import *; fn main() { const s: string = convert:IntToString(5); console:PRINT(s); }")>]
-    [<InlineData("using package math; from math import *; fn main() { const n: int = math:FACTORIAL(5); const p: int = math:PoW(2, 3); const r: float = math:SQRT(9.0); }")>]
+    [<InlineData("using package math; from math import *; fn main() { const f: result<int, InvalidFactorial> = math:FACTORIAL(5); if (f:IsOk()) { const n: int = f:Unwrap(); } const p: int = math:PoW(2, 3); const r: float = math:SQRT(9.0); }")>]
     [<InlineData("using package json; from json import *; fn main() { const doc: JSON = json:PARSE(\"null\"); const ok: bool = doc:ISNULL(); const s: string = json:STRINGIFY(doc); }")>]
     [<InlineData("using package json; from json import *; fn main() { const doc: Json = json:NewObject(); const n: int = doc.LENGTH; const s: string = json:Stringify(doc); }")>]
     [<InlineData("fn main() { const a: table<int> = {1,2,3}; const x: int = a:GET(0); a:set(1,4); const n: int = a.length; const s: string = \"abc\"; const l: int = s.length; }")>]
@@ -168,7 +168,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``math factorial uses checked integer multiplication`` () =
         let source =
-            "using package math; from math import *; fn main() { const n: int = factorial(5); }"
+            "using package math; from math import *; fn main() { const r: result<int, InvalidFactorial> = factorial(5); if (r:IsOk()) { const n: int = r:Unwrap(); } }"
 
         match WasmCompiler.compile source with
         | Ok wat ->
@@ -1052,3 +1052,51 @@ fn main() {
         Assert.Contains("managed_release", wat)
         Assert.DoesNotContain("Detailed", wat)
         Assert.DoesNotContain("call_indirect", wat)
+
+    [<Fact>]
+    let ``built-in validation APIs return package custom errors`` () =
+        let source =
+            """
+using package system;
+from system import *;
+using package math;
+from math import *;
+using package text;
+from text import *;
+using package encoding;
+from encoding import *;
+using package collections;
+from collections import *;
+using package config;
+from config import *;
+using package operating_system as os;
+from os import *;
+fn main() {
+    const factorialResult: result<int, InvalidFactorial> = factorial(-1);
+    if (factorialResult:IsErr()) {
+        const _factorialError: InvalidFactorial = factorialResult:UnwrapErr();
+    }
+    const splitResult: result<table<string>, TextPatternError> = split("abc", "");
+    if (splitResult:IsErr()) {
+        const _splitError: TextPatternError = splitResult:UnwrapErr();
+    }
+    const decodeResult: result<string, EncodingError> = hexDecode("zz");
+    if (decodeResult:IsErr()) {
+        const _encodingError: EncodingError = decodeResult:UnwrapErr();
+    }
+    const popResult: result<int, EmptyCollection> = popInt({});
+    if (popResult:IsErr()) {
+        const _collectionError: EmptyCollection = popResult:UnwrapErr();
+    }
+    const loadResult: result<ConfigValue, ConfigError> = load("missing.toml");
+    if (loadResult:IsErr()) {
+        const _configError: ConfigError = loadResult:UnwrapErr();
+    }
+    const dateResult: result<DateTime, InvalidDateTime> = parseIso("bad");
+    if (dateResult:IsErr()) {
+        const _dateError: InvalidDateTime = dateResult:UnwrapErr();
+    }
+}
+"""
+
+        compileWat source |> ignore

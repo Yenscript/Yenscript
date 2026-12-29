@@ -4,17 +4,30 @@ from system import *;
 using package encoding;
 from encoding import *;
 
+fn textValue(value: result<string, EncodingError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn mustAppend(value: result<bool, EncodingError>): void {
+    if (value:IsErr()) {
+        console:print("append-failed");
+    }
+}
+
 fn main() {
     for (var i: int = 0; i < 10; i++) {
         const a: string = hexEncode("Привет");
-        const b: string = hexDecode(a);
+        const b: string = textValue(hexDecode(a));
         const c: string = base64Encode(b);
-        const d: string = base64Decode(c);
+        const d: string = textValue(base64Decode(c));
         const bytes: table<int> = utf8Encode(d);
-        const e: string = utf8Decode(bytes);
+        const e: string = textValue(utf8Decode(bytes));
         const buf: table<int> = bytesFromString(e);
-        appendByte(buf, 33);
-        const f: string = stringFromBytes(buf);
+        mustAppend(appendByte(buf, 33));
+        const f: string = textValue(stringFromBytes(buf));
         clearBytes(buf);
     }
     console:print("encoding-auto-ok");

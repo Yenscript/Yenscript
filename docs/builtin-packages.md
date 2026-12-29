@@ -15,9 +15,10 @@ without `.ysp` files:
 | `operating_system` | host-backed args/env/cwd/filesystem/date-time/sleep/exit; import it `as os` |
 
 The built-in packages do not duplicate low-level host bindings: `text` and
-`encoding` import the shared byte methods from `system.strings`, while common
-internal trap/UTF-8 validation helpers are defined once in `system` and imported
-by `encoding`, `text`, `collections`, and `operating_system`.
+`encoding` import the shared byte methods from `system.strings`. Fallible
+package APIs report `result<T, Error>` values with package-specific custom errors
+instead of using deliberate division-by-zero traps. Lower-level/native package
+functions whose tables still document `traps` keep core WASM/host trap behavior.
 
 `table<T>` is a built-in language type, documented at the end of this page. It is not a
 package. See [Language](language.md) for the syntax used below and
@@ -224,7 +225,7 @@ plus `sqrt`/`floor`/etc.
 | `max(a, b)` | `(a: int, b: int): int` | Signed maximum |
 | `clamp(value, low, high)` | `(value: int, low: int, high: int): int` | Limits to `[low, high]`; traps if `low > high` |
 | `pow(value, exponent)` | `(value: int, exponent: int): int` | Integer exponentiation; negative exponent traps; exponent zero returns `1`; signed overflow traps as integer overflow |
-| `factorial(value)` | `(value: int): int` | Iterative product `1 * 2 * ... * value`; `0` and `1` return `1`; negative input traps; signed overflow traps as integer overflow |
+| `factorial(value)` | `(value: int): result<int, InvalidFactorial>` | Iterative product `1 * 2 * ... * value`; `0` and `1` return `ok(1)`; negative input or signed overflow returns `err(InvalidFactorial { value })` |
 | `sign(value)` | `(value: int): int` | Returns `-1`, `0`, or `1` |
 
 `factorial`, `sign`, and the transcendental functions below are ordinary Yenscript
@@ -496,22 +497,24 @@ A byte buffer is an ordinary `table<int>` whose elements must be in `0..255`.
 | Function | Signature | Behavior |
 | --- | --- | --- |
 | `bytesFromString(value)` | `(value: string): table<int>` | Copies the UTF-8 bytes of a string into a new byte table |
-| `stringFromBytes(bytes)` | `(bytes: table<int>): string` | Builds a string from a byte table; traps on values outside `0..255`; does not validate UTF-8 |
-| `appendByte(buffer, value)` | `(buffer: table<int>, value: int): void` | Appends one validated byte |
-| `appendBytes(buffer, bytes)` | `(buffer: table<int>, bytes: table<int>): void` | Appends all validated bytes |
+| `stringFromBytes(bytes)` | `(bytes: table<int>): result<string, EncodingError>` | Builds a string from a byte table; returns `EncodingError` for values outside `0..255`; does not validate UTF-8 |
+| `appendByte(buffer, value)` | `(buffer: table<int>, value: int): result<bool, EncodingError>` | Appends one validated byte; returns `EncodingError` for invalid bytes |
+| `appendBytes(buffer, bytes)` | `(buffer: table<int>, bytes: table<int>): result<bool, EncodingError>` | Appends validated bytes; returns `EncodingError` on the first invalid byte |
 | `clearBytes(buffer)` | `(buffer: table<int>): void` | Sets the buffer length to zero |
 | `bytesEqual(left, right)` | `(left: table<int>, right: table<int>): bool` | Bytewise equality of two buffers |
 | `utf8Encode(value)` | `(value: string): table<int>` | Returns the UTF-8 bytes of a string |
-| `utf8Decode(bytes)` | `(bytes: table<int>): string` | Strictly validates UTF-8 and returns a string; traps on malformed or truncated sequences |
+| `utf8Decode(bytes)` | `(bytes: table<int>): result<string, EncodingError>` | Strictly validates UTF-8; returns `EncodingError` for malformed or truncated sequences |
 | `hexEncode(value)` | `(value: string): string` | Lowercase hexadecimal encoding of the string bytes |
-| `hexDecode(value)` | `(value: string): string` | Decodes hexadecimal (upper or lower case); traps on odd length or invalid digits |
+| `hexDecode(value)` | `(value: string): result<string, EncodingError>` | Decodes hexadecimal (upper or lower case); returns `EncodingError` for odd length or invalid digits |
 | `base64Encode(value)` | `(value: string): string` | Standard padded base64 encoding |
-| `base64Decode(value)` | `(value: string): string` | Strict padded base64 decoding; traps on invalid length, characters, or padding |
+| `base64Decode(value)` | `(value: string): result<string, EncodingError>` | Strict padded base64 decoding; returns `EncodingError` for invalid length, characters, or padding |
 
-Byte-buffer operations trap on invalid values. `utf8Decode` rejects overlong forms,
-surrogates, values above `U+10FFFF`, and malformed continuation bytes. Hex and
-base64 decoding return raw bytes as strings; use `utf8Decode` if the result must be
-validated as UTF-8.
+Byte-buffer operations return `EncodingError { index, value }` for invalid values.
+`utf8Decode` rejects overlong forms, surrogates, values above `U+10FFFF`, and
+malformed continuation bytes. Hex and base64 decoding return raw bytes as strings;
+use `utf8Decode` if the result must be validated as UTF-8. Use `IsOk()`/
+`Unwrap()` or `IsErr()`/`UnwrapErr()` to handle these results (the required
+result-handling diagnostics still apply).
 
 ```yenscript
 using package system;
@@ -521,11 +524,17 @@ from encoding import *;
 
 fn main() {
     const encoded: string = hexEncode("Yen");       // "59656e"
-    const decoded: string = hexDecode(encoded);     // "Yen"
-    const packed: string = base64Encode(decoded);  // "WWVu"
-    const bytes: table<int> = utf8Encode(decoded);
-    if (utf8Decode(bytes) == decoded) {
-        console:print(packed);
+    const decodedResult: result<string, EncodingError> = hexDecode(encoded);
+    if (decodedResult:IsOk()) {
+        const decoded: string = decodedResult:Unwrap();
+        const packed: string = base64Encode(decoded);  // "WWVu"
+        const bytes: table<int> = utf8Encode(decoded);
+        const utf8Result: result<string, EncodingError> = utf8Decode(bytes);
+        if (utf8Result:IsOk()) {
+            if (utf8Result:Unwrap() == decoded) {
+                console:print(packed);
+            }
+        }
     }
 }
 ```
@@ -534,7 +543,8 @@ fn main() {
 
 `text` is an embedded Yenscript package built on the portable byte/string runtime.
 String indices are **byte indices**, not codepoint indices. `charCount` and
-`codePointAt` validate UTF-8 and trap on malformed or out-of-range input.
+`codePointAt` validate UTF-8 and return custom errors for malformed or
+out-of-range input.
 
 | Function | Signature | Behavior |
 | --- | --- | --- |
@@ -545,13 +555,13 @@ String indices are **byte indices**, not codepoint indices. `charCount` and
 | `slice(value, start, end)` | `(string, int, int): string` | Copy byte range `[start, end)`; invalid range traps |
 | `substring(value, start, length)` | `(string, int, int): string` | Copy `length` bytes from `start`; invalid range traps |
 | `trim(value)`, `trimStart(value)`, `trimEnd(value)` | `(string): string` | Strip ASCII whitespace (`space`, tab, LF, CR, VT, FF) |
-| `repeat(value, count)` | `(string, int): string` | Repeat the string; negative count traps |
+| `repeat(value, count)` | `(string, int): result<string, TextRepeatError>` | Repeat the string; negative count returns `TextRepeatError` |
 | `toLowerAscii(value)`, `toUpperAscii(value)` | `(string): string` | Change ASCII letters only; other bytes are unchanged |
-| `split(value, separator)` | `(string, string): table<string>` | Split on bytewise occurrences; empty separator traps |
+| `split(value, separator)` | `(string, string): result<table<string>, TextPatternError>` | Split on bytewise occurrences; empty separator returns `TextPatternError` |
 | `join(parts, separator)` | `(table<string>, string): string` | Join strings with a separator |
-| `replace(value, search, replacement)` | `(string, string, string): string` | Replace all non-overlapping matches; empty search traps |
-| `charCount(value)` | `(string): int` | Number of UTF-8 codepoints; invalid UTF-8 traps |
-| `codePointAt(value, byteIndex)` | `(string, int): int` | Decode the codepoint starting at a leading byte; invalid input traps |
+| `replace(value, search, replacement)` | `(string, string, string): result<string, TextPatternError>` | Replace all non-overlapping matches; empty search returns `TextPatternError` |
+| `charCount(value)` | `(string): result<int, TextUtf8Error>` | Number of UTF-8 codepoints; invalid UTF-8 returns `TextUtf8Error` |
+| `codePointAt(value, byteIndex)` | `(string, int): result<int, TextCodePointError>` | Decode the codepoint starting at a leading byte; invalid input returns `TextCodePointError` |
 
 UTF-8 validation for complete byte buffers is in `encoding:utf8Decode`;
 `text` does not perform Unicode case folding or grapheme segmentation.
@@ -563,21 +573,22 @@ element is the top, so `Length`, `Get`, `Set`, `Append`, and `Resize` remain ava
 
 | Function | Signature | Behavior |
 | --- | --- | --- |
-| `pushInt`, `popInt`, `peekInt`, `clearInt` | `table<int>` | Stack operations |
-| `pushFloat`, `popFloat`, `peekFloat`, `clearFloat` | `table<float>` | Stack operations |
-| `pushString`, `popString`, `peekString`, `clearString` | `table<string>` | Stack operations |
+| `pushInt`, `popInt`, `peekInt`, `clearInt` | `table<int>` | Stack operations; `popInt`/`peekInt` return `result<int, EmptyCollection>` |
+| `pushFloat`, `popFloat`, `peekFloat`, `clearFloat` | `table<float>` | Stack operations; `popFloat`/`peekFloat` return `result<float, EmptyCollection>` |
+| `pushString`, `popString`, `peekString`, `clearString` | `table<string>` | Stack operations; `popString`/`peekString` return `result<string, EmptyCollection>` |
 | `newIntQueue()` | `(): table<int>` | Create an int queue |
-| `queuePush(queue, value)`, `queuePop(queue)`, `queuePeek(queue)` | `table<int>` / `int` | FIFO operations |
-| `queueLength(queue)`, `queueClear(queue)` | `table<int>` | Length and reset |
+| `queuePush(queue, value)`, `queuePop(queue)`, `queuePeek(queue)` | `table<int>` / `int` | FIFO operations; `queuePop`/`queuePeek` return `result<int, EmptyCollection>` |
+| `queueLength(queue)`, `queueClear(queue)` | `table<int>` | Length and reset; `queueLength` returns `result<int, EmptyCollection>` |
 | `newIntDeque()`, `newFloatDeque()`, `newStringDeque()` | `(): IntDeque` / `FloatDeque` / `StringDeque` | Create a double-ended queue (two-stack representation) |
 | `dequePushFront{Int,Float,String}`, `dequePushBack{Int,Float,String}` | `(Deque, value): void` | Push at either end |
-| `dequePopFront{Int,Float,String}`, `dequePopBack{Int,Float,String}` | `(Deque): value` | Pop from either end; empty traps |
-| `dequePeekFront{Int,Float,String}`, `dequePeekBack{Int,Float,String}` | `(Deque): value` | Inspect either end; empty traps |
+| `dequePopFront{Int,Float,String}`, `dequePopBack{Int,Float,String}` | `(Deque): value` | Pop from either end; empty returns `result<value, EmptyCollection>` |
+| `dequePeekFront{Int,Float,String}`, `dequePeekBack{Int,Float,String}` | `(Deque): value` | Inspect either end; empty returns `result<value, EmptyCollection>` |
 | `dequeLength{Int,Float,String}`, `dequeClear{Int,Float,String}` | `(Deque): int/void` | Length and reset |
 | `newIntPriorityQueue()`, `priorityQueuePushInt(queue, value, priority)` | `(): IntPriorityQueue` / `(...): void` | Max-priority queue: higher priority is popped first |
-| `priorityQueuePopInt`, `priorityQueuePeekInt`, `priorityQueueLengthInt`, `priorityQueueClearInt` | `IntPriorityQueue` | Remove/inspect/length/reset; empty pop/peek traps |
+| `priorityQueuePopInt`, `priorityQueuePeekInt`, `priorityQueueLengthInt`, `priorityQueueClearInt` | `IntPriorityQueue` | Remove/inspect/length/reset; empty pop/peek return `result<int, EmptyCollection>` |
 
-`pop*`/`peek*` and queue operations trap on empty collections. Queue operations require
+`pop*`/`peek*` and queue operations return `err(EmptyCollection { })` on empty
+collections. Queue operations require
 a table created by `newIntQueue` (slot 0 holds the head offset). Generic collections are
 planned after the language gains generics; for now stacks are specialized for the three
 common element types, deques are specialized for int/float/string, and the priority
@@ -596,12 +607,21 @@ using package config;
 from config import *;
 
 fn main() {
-    const document: ConfigValue = load("app.toml");
-    const host: option<ConfigValue> = lookup(document, "server.host");
-    if (host:IsSome()) {
-        console:print(asString(host:Unwrap()));
+    const loaded: result<ConfigValue, ConfigError> = load("app.toml");
+    if (loaded:IsOk()) {
+        const document: ConfigValue = loaded:Unwrap();
+        const host: option<ConfigValue> = lookup(document, "server.host");
+        if (host:IsSome()) {
+            const text: result<string, ConfigError> = asString(host:Unwrap());
+            if (text:IsOk()) {
+                console:print(text:Unwrap());
+            }
+        }
+        const debugResult: result<bool, ConfigError> = getBool(document, "debug");
+        if (debugResult:IsOk()) {
+            const debug: bool = debugResult:Unwrap();
+        }
     }
-    const debug: bool = getBool(document, "debug");
 }
 ```
 
@@ -610,14 +630,17 @@ fn main() {
 maps to `ConfigKind.Null`; this is a data value, not the removed language `null`.
 Object values are flat keyed collections and arrays are flat child lists.
 
-- `load(path)` detects the format from the extension: `.env`, `.ini`, `.toml`,
-  `.yaml`, or `.yml`. Missing/unreadable files and unknown extensions trap.
+- `load(path): result<ConfigValue, ConfigError>` detects the format from the
+  extension: `.env`, `.ini`, `.toml`, `.yaml`, or `.yml`. Missing/unreadable files
+  and unknown extensions return `ConfigError { key: path, index: 0 }`.
 - `parseEnv(text)`, `parseIni(text)`, `parseToml(text)`, `parseYaml(text)` parse
   supplied text directly.
-- `get(value, key): option<ConfigValue>`, `at(value, index): ConfigValue`,
+- `get(value, key): option<ConfigValue>`, `at(value, index): result<ConfigValue, ConfigError>`,
   `length(value)`, `lookup(value, "a.b")`;
 - `isNull`/`isBool`/`isInt`/`isFloat`/`isString`/`isArray`/`isObject`;
-- `asBool`/`asInt`/`asFloat`/`asString`; `getString`/`getInt`/`getFloat`/`getBool`.
+- `asBool`/`asInt`/`asFloat`/`asString` and
+  `getString`/`getInt`/`getFloat`/`getBool` return `result<T, ConfigError>`;
+  type mismatches and missing keys return `ConfigError`.
 
 Format coverage:
 
@@ -685,11 +708,14 @@ requested code, while embedding hosts may choose to isolate it.
 
 ```yenscript
 const epoch: DateTime = dateTimeFromEpochSeconds(946684800);
-const parsed: DateTime = parseIso("2024-02-29T12:34:56Z");
-console:print(formatIso(parsed));
+const parsedResult: result<DateTime, InvalidDateTime> = parseIso("2024-02-29T12:34:56Z");
+if (parsedResult:IsOk()) {
+    const parsed: DateTime = parsedResult:Unwrap();
+    console:print(formatIso(parsed));
+}
 ```
 
-- `isLeapYear(year)`, `daysInMonth(year, month)`;
+- `isLeapYear(year)`, `daysInMonth(year, month): result<int, InvalidMonth>`;
 - `dateTimeFromEpochSeconds(seconds)`, `epochSecondsFromDateTime(value)`;
 - `nowUtc()`, `nowLocal(offsetSeconds)` (UTC plus an explicit offset);
 - `addSeconds(value, seconds)`, `addDays(value, days)`,
@@ -697,11 +723,13 @@ console:print(formatIso(parsed));
 - `toDateTimeOffset(value, offsetSeconds)`, `toUtcDateTime(value)`;
 - `durationFromSeconds`, `durationSeconds`, `durationAdd`, `durationSub`;
 - `formatDateIso(date)`, `formatTimeIso(time)`, `formatIso(dateTime)`,
-  `parseIso(text)` (strict `YYYY-MM-DDTHH:MM:SS` with optional trailing `Z`).
+  `parseIso(text): result<DateTime, InvalidDateTime>` (strict
+  `YYYY-MM-DDTHH:MM:SS` with optional trailing `Z`).
 
 Calendar conversion is implemented in Yenscript with the civil-date algorithm;
 the host only supplies `nowSeconds`. There is no automatic timezone database in
-the package: local time uses an explicit offset, and invalid ISO input traps.
+the package: local time uses an explicit offset, and invalid ISO input returns
+`InvalidDateTime { text }`.
 `nowSeconds` is i32 epoch seconds, so the full represented range is bounded by
 the 32-bit epoch.
 

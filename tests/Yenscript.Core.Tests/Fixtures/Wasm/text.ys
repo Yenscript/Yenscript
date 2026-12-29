@@ -3,6 +3,41 @@ from system import *;
 using package text;
 from text import *;
 
+fn repeatValue(value: result<string, TextRepeatError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn patternString(value: result<string, TextPatternError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn splitValue(value: result<table<string>, TextPatternError>): table<string> {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return {};
+}
+
+fn charCountValue(value: result<int, TextUtf8Error>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
+fn codePointValue(value: result<int, TextCodePointError>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
 fn main() {
     if (trim("  hi \t\n") == "hi") {
         console:print("trim-ok");
@@ -22,23 +57,23 @@ fn main() {
     if (slice("abcdef", 1, 4) == "bcd" && substring("abcdef", 2, 3) == "cde") {
         console:print("slice-ok");
     }
-    if (repeat("ab", 3) == "ababab" && repeat("x", 0) == "") {
+    if (repeatValue(repeat("ab", 3)) == "ababab" && repeatValue(repeat("x", 0)) == "") {
         console:print("repeat-ok");
     }
     if (toLowerAscii("HeLLo-Привет") == "hello-Привет" && toUpperAscii("HeLLo-Привет") == "HELLO-Привет") {
         console:print("case-ok");
     }
-    const parts: table<string> = split("a,b,c", ",");
+    const parts: table<string> = splitValue(split("a,b,c", ","));
     if (parts.Length == 3 && parts:Get(0) == "a" && parts:Get(2) == "c" && join(parts, "|") == "a|b|c") {
         console:print("split-join-ok");
     }
-    if (split("abc", ";").Length == 1 && split("", ",").Length == 1) {
+    if (splitValue(split("abc", ";")).Length == 1 && splitValue(split("", ",")).Length == 1) {
         console:print("split-edge-ok");
     }
-    if (replace("a-b-c", "-", "--") == "a--b--c" && replace("aaa", "aa", "b") == "ba") {
+    if (patternString(replace("a-b-c", "-", "--")) == "a--b--c" && patternString(replace("aaa", "aa", "b")) == "ba") {
         console:print("replace-ok");
     }
-    if (charCount("Привет") == 6 && charCount("A😀") == 2 && codePointAt("Привет", 0) == 1055 && codePointAt("A😀", 1) == 128512) {
+    if (charCountValue(charCount("Привет")) == 6 && charCountValue(charCount("A😀")) == 2 && codePointValue(codePointAt("Привет", 0)) == 1055 && codePointValue(codePointAt("A😀", 1)) == 128512) {
         console:print("utf8-ok");
     }
 }

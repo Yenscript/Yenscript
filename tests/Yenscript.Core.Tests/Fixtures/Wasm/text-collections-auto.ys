@@ -6,22 +6,50 @@ from text import *;
 using package collections;
 from collections import *;
 
+fn splitValue(value: result<table<string>, TextPatternError>): table<string> {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return {};
+}
+
+fn patternString(value: result<string, TextPatternError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn collectionString(value: result<string, EmptyCollection>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn collectionInt(value: result<int, EmptyCollection>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
 fn main() {
     for (var i: int = 0; i < 20; i++) {
-        const parts: table<string> = split("a,b,c", ",");
+        const parts: table<string> = splitValue(split("a,b,c", ","));
         const joined: string = join(parts, "-");
-        const replaced: string = replace(joined, "-", "::");
+        const replaced: string = patternString(replace(joined, "-", "::"));
         const upper: string = toUpperAscii(replaced);
         const sliced: string = slice(upper, 1, 4);
         const words: table<string> = {};
         pushString(words, sliced + "x");
         pushString(words, "y");
-        const word: string = popString(words);
+        const word: string = collectionString(popString(words));
     }
     const queue: table<int> = newIntQueue();
     for (var j: int = 0; j < 200; j += 1) {
         queuePush(queue, j);
-        if (queuePop(queue) != j) {
+        if (collectionInt(queuePop(queue)) != j) {
             console:print("queue-fail");
         }
     }

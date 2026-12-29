@@ -2,7 +2,15 @@ package operating_system;
 version "0.1.0";
 
 using package system;
-from system import convert, strings, _fail;
+from system import convert, strings;
+
+error InvalidMonth {
+    year: int;
+    month: int;
+}
+error InvalidDateTime {
+    text: string;
+}
 
 // Host bridge. Byte-indexed accessors avoid host-side string allocation.
 native function _argsCount(): int @host "env" "os_args_count";
@@ -122,21 +130,20 @@ fn isLeapYear(year: int): bool {
     return year % 4 == 0;
 }
 
-fn daysInMonth(year: int, month: int): int {
+fn daysInMonth(year: int, month: int): result<int, InvalidMonth> {
     if (month == 2) {
         if (isLeapYear(year)) {
-            return 29;
+            return ok(29);
         }
-        return 28;
+        return ok(28);
     }
     if (month == 4 || month == 6 || month == 9 || month == 11) {
-        return 30;
+        return ok(30);
     }
     if (month >= 1 && month <= 12) {
-        return 31;
+        return ok(31);
     }
-    _fail();
-    return 0;
+    return err(InvalidMonth { year: year, month: month });
 }
 
 fn _daysFromCivil(year: int, month: int, day: int): int {
@@ -304,37 +311,46 @@ fn formatIso(value: DateTime): string {
 fn _digitAt(value: string, index: int): int {
     const byte: int = strings:byteAt(value, index);
     if (byte < 48 || byte > 57) {
-        _fail();
+        return -1;
     }
     return byte - 48;
 }
 
 fn _twoDigits(value: string, index: int): int {
-    return _digitAt(value, index) * 10 + _digitAt(value, index + 1);
+    const first: int = _digitAt(value, index);
+    const second: int = _digitAt(value, index + 1);
+    if (first < 0 || second < 0) {
+        return -1;
+    }
+    return first * 10 + second;
 }
 
 fn _fourDigits(value: string, index: int): int {
-    return _digitAt(value, index) * 1000
-        + _digitAt(value, index + 1) * 100
-        + _digitAt(value, index + 2) * 10
-        + _digitAt(value, index + 3);
+    const first: int = _digitAt(value, index);
+    const second: int = _digitAt(value, index + 1);
+    const third: int = _digitAt(value, index + 2);
+    const fourth: int = _digitAt(value, index + 3);
+    if (first < 0 || second < 0 || third < 0 || fourth < 0) {
+        return -1;
+    }
+    return first * 1000 + second * 100 + third * 10 + fourth;
 }
 
-fn parseIso(value: string): DateTime {
+fn parseIso(value: string): result<DateTime, InvalidDateTime> {
     const length: int = strings:byteLength(value);
     if (length == 20) {
         if (strings:byteAt(value, 19) != 90) {
-            _fail();
+            return err(InvalidDateTime { text: value });
         }
     } else if (length != 19) {
-        _fail();
+        return err(InvalidDateTime { text: value });
     }
     if (strings:byteAt(value, 4) != 45
         || strings:byteAt(value, 7) != 45
         || strings:byteAt(value, 10) != 84
         || strings:byteAt(value, 13) != 58
         || strings:byteAt(value, 16) != 58) {
-        _fail();
+        return err(InvalidDateTime { text: value });
     }
     const year: int = _fourDigits(value, 0);
     const month: int = _twoDigits(value, 5);
@@ -342,23 +358,27 @@ fn parseIso(value: string): DateTime {
     const hour: int = _twoDigits(value, 11);
     const minute: int = _twoDigits(value, 14);
     const second: int = _twoDigits(value, 17);
-    if (month < 1 || month > 12) {
-        _fail();
+    if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0 || second < 0) {
+        return err(InvalidDateTime { text: value });
     }
-    if (day < 1 || day > daysInMonth(year, month)) {
-        _fail();
+    if (month < 1 || month > 12) {
+        return err(InvalidDateTime { text: value });
+    }
+    const maxDay: result<int, InvalidMonth> = daysInMonth(year, month);
+    if (day < 1 || day > maxDay:Unwrap()) {
+        return err(InvalidDateTime { text: value });
     }
     if (hour > 23 || minute > 59 || second > 59) {
-        _fail();
+        return err(InvalidDateTime { text: value });
     }
-    return DateTime {
+    return ok(DateTime {
         year: year,
         month: month,
         day: day,
         hour: hour,
         minute: minute,
         second: second
-    };
+    });
 }
 
 fn parseArgs(values: table<string>): ParsedArgs {

@@ -143,6 +143,11 @@ compiler; see [roadmap.md](roadmap.md).
 - Added nominal user-declared `error` types with typed fields, named literals,
   flat zero-cost lowering, full `result<T, E>` integration, automatic ownership
   of managed fields, and module/package imports.
+- Replaced built-in package division-by-zero trap helpers with custom errors and
+  `result<T, E>` APIs in `math`, `text`, `encoding`, `collections`, `config`, and
+  `operating_system`; `math:factorial` now reports `InvalidFactorial` and the
+  byte/string/collection/config/date validation helpers return their package
+  error types instead of opening intentional traps.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

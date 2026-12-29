@@ -59,28 +59,6 @@ native object strings {
     method equals(left: string, right: string): bool @host "__yenscript" "string_equal";
 }
 
-// Internal validation/trap helpers shared by the byte-oriented packages.
-fn _trap(): int {
-    const zero: int = 0;
-    return 1 / zero;
-}
-
-fn _fail(): void {
-    const invalid: int = _trap();
-}
-
-fn _checkContinuation(value: int): void {
-    if (value < 128 || value > 191) {
-        _fail();
-    }
-}
-
-fn _checkRange(value: int, low: int, high: int): void {
-    if (value < low || value > high) {
-        _fail();
-    }
-}
-
 native object convert {
     method intToString(value: int): string @host "__yenscript" "int_to_string";
     method boolToString(value: bool): string @host "__yenscript" "bool_to_string";

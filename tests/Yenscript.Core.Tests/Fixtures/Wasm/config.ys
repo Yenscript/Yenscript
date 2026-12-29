@@ -14,22 +14,98 @@ fn must(value: option<ConfigValue>): ConfigValue {
     return must(value);
 }
 
+fn configLoad(path: string): ConfigValue {
+    const loaded: result<ConfigValue, ConfigError> = load(path);
+    if (loaded:IsOk()) {
+        return loaded:Unwrap();
+    }
+    return ConfigValue { entries: {}, root: 0 };
+}
+
+fn configAt(value: ConfigValue, index: int): ConfigValue {
+    const item: result<ConfigValue, ConfigError> = at(value, index);
+    if (item:IsOk()) {
+        return item:Unwrap();
+    }
+    return ConfigValue { entries: {}, root: 0 };
+}
+
+fn textOf(value: result<string, ConfigError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn intOf(value: result<int, ConfigError>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
+fn floatOf(value: result<float, ConfigError>): float {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0.0;
+}
+
+fn boolOf(value: result<bool, ConfigError>): bool {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return false;
+}
+
+fn getText(value: ConfigValue, key: string): string {
+    const r: result<string, ConfigError> = getString(value, key);
+    if (r:IsOk()) {
+        return r:Unwrap();
+    }
+    return "";
+}
+
+fn getNumber(value: ConfigValue, key: string): int {
+    const r: result<int, ConfigError> = getInt(value, key);
+    if (r:IsOk()) {
+        return r:Unwrap();
+    }
+    return 0;
+}
+
+fn getFloatValue(value: ConfigValue, key: string): float {
+    const r: result<float, ConfigError> = getFloat(value, key);
+    if (r:IsOk()) {
+        return r:Unwrap();
+    }
+    return 0.0;
+}
+
+fn getBoolValue(value: ConfigValue, key: string): bool {
+    const r: result<bool, ConfigError> = getBool(value, key);
+    if (r:IsOk()) {
+        return r:Unwrap();
+    }
+    return false;
+}
+
 fn main() {
     writeText(".ys-config-fixture.env", "NAME=Yen\nPORT=8080\n");
-    const env: ConfigValue = load(".ys-config-fixture.env");
-    if (getString(env, "NAME") == "Yen" && convert:stringToInt(getString(env, "PORT")) == 8080) {
+    const env: ConfigValue = configLoad(".ys-config-fixture.env");
+    if (getText(env, "NAME") == "Yen" && convert:stringToInt(getText(env, "PORT")) == 8080) {
         console:print("config-env-ok");
     }
     removeFile(".ys-config-fixture.env");
 
     writeText(".ys-config-fixture.ini", "[server]\nhost = localhost\nport = 8080\n[db]\nname = app\n");
-    const ini: ConfigValue = load(".ys-config-fixture.ini");
+    const ini: ConfigValue = configLoad(".ys-config-fixture.ini");
     const server: option<ConfigValue> = lookup(ini, "server");
     const db: option<ConfigValue> = lookup(ini, "db.name");
     if (server:IsSome()
-        && getString(must(server), "host") == "localhost"
+        && getText(must(server), "host") == "localhost"
         && db:IsSome()
-        && asString(must(db)) == "app") {
+        && textOf(asString(must(db))) == "app") {
         console:print("config-ini-ok");
     }
     removeFile(".ys-config-fixture.ini");
@@ -38,19 +114,19 @@ fn main() {
         ".ys-config-fixture.toml",
         "title = \"Yen\"\ncount = 3\nenabled = true\nratio = 1.5\nnames = [\"a\", \"b\"]\ninline = { x = 1, y = \"ok\" }\n[server]\nhost = \"localhost\"\n[server.db]\nname = 'app'\n"
     );
-    const toml: ConfigValue = load(".ys-config-fixture.toml");
+    const toml: ConfigValue = configLoad(".ys-config-fixture.toml");
     const names: ConfigValue = must(get(toml, "names"));
     const inline: ConfigValue = must(get(toml, "inline"));
     const tomlDb: ConfigValue = must(lookup(toml, "server.db"));
-    if (getString(toml, "title") == "Yen"
-        && getInt(toml, "count") == 3
-        && getBool(toml, "enabled")
-        && getFloat(toml, "ratio") > 1.4 && getFloat(toml, "ratio") < 1.6
+    if (getText(toml, "title") == "Yen"
+        && getNumber(toml, "count") == 3
+        && getBoolValue(toml, "enabled")
+        && getFloatValue(toml, "ratio") > 1.4 && getFloatValue(toml, "ratio") < 1.6
         && length(names) == 2
-        && asString(at(names, 0)) == "a"
-        && getString(inline, "y") == "ok"
-        && asString(must(lookup(toml, "server.host"))) == "localhost"
-        && getString(tomlDb, "name") == "app") {
+        && textOf(asString(configAt(names, 0))) == "a"
+        && getText(inline, "y") == "ok"
+        && textOf(asString(must(lookup(toml, "server.host")))) == "localhost"
+        && getText(tomlDb, "name") == "app") {
         console:print("config-toml-ok");
     }
     removeFile(".ys-config-fixture.toml");
@@ -59,27 +135,27 @@ fn main() {
         ".ys-config-fixture.yaml",
         "name: Yen\ncount: 3\nenabled: true\nratio: 2.5\nitems:\n  - one\n  - two\nserver:\n  host: localhost\n  ports:\n    - 80\n    - 443\nnested:\n  deep:\n    value: ok\nquoted: \"hello # world\"\nblock: |\n  line1\n  line2\n"
     );
-    const yaml: ConfigValue = load(".ys-config-fixture.yaml");
+    const yaml: ConfigValue = configLoad(".ys-config-fixture.yaml");
     const items: ConfigValue = must(get(yaml, "items"));
     const ports: ConfigValue = must(lookup(yaml, "server.ports"));
     const deep: ConfigValue = must(lookup(yaml, "nested.deep"));
-    if (getString(yaml, "name") == "Yen"
-        && getInt(yaml, "count") == 3
-        && getBool(yaml, "enabled")
-        && getFloat(yaml, "ratio") > 2.4 && getFloat(yaml, "ratio") < 2.6
+    if (getText(yaml, "name") == "Yen"
+        && getNumber(yaml, "count") == 3
+        && getBoolValue(yaml, "enabled")
+        && getFloatValue(yaml, "ratio") > 2.4 && getFloatValue(yaml, "ratio") < 2.6
         && length(items) == 2
-        && asString(at(items, 1)) == "two"
-        && asInt(at(ports, 1)) == 443
-        && getString(deep, "value") == "ok"
-        && getString(yaml, "quoted") == "hello # world"
-        && getString(yaml, "block") == "line1\nline2\n") {
+        && textOf(asString(configAt(items, 1))) == "two"
+        && intOf(asInt(configAt(ports, 1))) == 443
+        && getText(deep, "value") == "ok"
+        && getText(yaml, "quoted") == "hello # world"
+        && getText(yaml, "block") == "line1\nline2\n") {
         console:print("config-yaml-ok");
     }
     removeFile(".ys-config-fixture.yaml");
 
     writeText(".ys-config-fixture.yml", "answer: 42\n");
-    const yml: ConfigValue = load(".ys-config-fixture.yml");
-    if (getInt(yml, "answer") == 42) {
+    const yml: ConfigValue = configLoad(".ys-config-fixture.yml");
+    if (getNumber(yml, "answer") == 42) {
         console:print("config-yml-ok");
     }
     removeFile(".ys-config-fixture.yml");

@@ -38,9 +38,19 @@ record _YamlResult {
     next: int;
 }
 
-fn _configFail(): void {
-    const zero: int = 0;
-    const invalid: int = 1 / zero;
+error ConfigError {
+    key: string;
+    index: int;
+}
+
+fn _splitResult(value: string, separator: string): table<string> {
+    const resultValue: result<table<string>, TextPatternError> = split(value, separator);
+    return resultValue:Unwrap();
+}
+
+fn _replaceResult(value: string, search: string, replacement: string): string {
+    const resultValue: result<string, TextPatternError> = replace(value, search, replacement);
+    return resultValue:Unwrap();
 }
 
 fn _newEntry(
@@ -139,30 +149,35 @@ fn isString(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.
 fn isArray(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Array; }
 fn isObject(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Object; }
 
-fn asBool(value: ConfigValue): bool {
+fn asBool(value: ConfigValue): result<bool, ConfigError> {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Bool) { _configFail(); }
-    return entry.booleanValue;
+    if (entry.kind != ConfigKind.Bool) {
+        return err(ConfigError { key: "", index: 0 });
+    }
+    return ok(entry.booleanValue);
 }
 
-fn asInt(value: ConfigValue): int {
+fn asInt(value: ConfigValue): result<int, ConfigError> {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Int) { _configFail(); }
-    return entry.intValue;
+    if (entry.kind != ConfigKind.Int) {
+        return err(ConfigError { key: "", index: 0 });
+    }
+    return ok(entry.intValue);
 }
 
-fn asFloat(value: ConfigValue): float {
+fn asFloat(value: ConfigValue): result<float, ConfigError> {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind == ConfigKind.Float) { return entry.floatValue; }
-    if (entry.kind == ConfigKind.Int) { return convert:intToFloat(entry.intValue); }
-    _configFail();
-    return 0.0;
+    if (entry.kind == ConfigKind.Float) { return ok(entry.floatValue); }
+    if (entry.kind == ConfigKind.Int) { return ok(convert:intToFloat(entry.intValue)); }
+    return err(ConfigError { key: "", index: 0 });
 }
 
-fn asString(value: ConfigValue): string {
+fn asString(value: ConfigValue): result<string, ConfigError> {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.String) { _configFail(); }
-    return entry.stringValue;
+    if (entry.kind != ConfigKind.String) {
+        return err(ConfigError { key: "", index: 0 });
+    }
+    return ok(entry.stringValue);
 }
 
 fn get(value: ConfigValue, key: string): option<ConfigValue> {
@@ -173,11 +188,15 @@ fn get(value: ConfigValue, key: string): option<ConfigValue> {
     return some(_handle(value.entries, entry.children:Get(position)));
 }
 
-fn at(value: ConfigValue, index: int): ConfigValue {
+fn at(value: ConfigValue, index: int): result<ConfigValue, ConfigError> {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Array) { _configFail(); }
-    if (index < 0 || index >= entry.children.Length) { _configFail(); }
-    return _handle(value.entries, entry.children:Get(index));
+    if (entry.kind != ConfigKind.Array) {
+        return err(ConfigError { key: "", index: index });
+    }
+    if (index < 0 || index >= entry.children.Length) {
+        return err(ConfigError { key: "", index: index });
+    }
+    return ok(_handle(value.entries, entry.children:Get(index)));
 }
 
 fn length(value: ConfigValue): int {
@@ -186,7 +205,7 @@ fn length(value: ConfigValue): int {
 
 fn lookup(value: ConfigValue, path: string): option<ConfigValue> {
     var current: ConfigValue = value;
-    const parts: table<string> = split(path, ".");
+    const parts: table<string> = _splitResult(path, ".");
     for (var i: int = 0; i < parts.Length; i += 1) {
         const next: option<ConfigValue> = get(current, parts:Get(i));
         if (next:IsNone()) { return none(); }
@@ -195,28 +214,52 @@ fn lookup(value: ConfigValue, path: string): option<ConfigValue> {
     return some(current);
 }
 
-fn getString(value: ConfigValue, key: string): string {
+fn getString(value: ConfigValue, key: string): result<string, ConfigError> {
     const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) { _configFail(); }
-    return asString(found:Unwrap());
+    if (found:IsNone()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    const converted: result<string, ConfigError> = asString(found:Unwrap());
+    if (converted:IsErr()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    return ok(converted:Unwrap());
 }
 
-fn getInt(value: ConfigValue, key: string): int {
+fn getInt(value: ConfigValue, key: string): result<int, ConfigError> {
     const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) { _configFail(); }
-    return asInt(found:Unwrap());
+    if (found:IsNone()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    const converted: result<int, ConfigError> = asInt(found:Unwrap());
+    if (converted:IsErr()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    return ok(converted:Unwrap());
 }
 
-fn getFloat(value: ConfigValue, key: string): float {
+fn getFloat(value: ConfigValue, key: string): result<float, ConfigError> {
     const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) { _configFail(); }
-    return asFloat(found:Unwrap());
+    if (found:IsNone()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    const converted: result<float, ConfigError> = asFloat(found:Unwrap());
+    if (converted:IsErr()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    return ok(converted:Unwrap());
 }
 
-fn getBool(value: ConfigValue, key: string): bool {
+fn getBool(value: ConfigValue, key: string): result<bool, ConfigError> {
     const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) { _configFail(); }
-    return asBool(found:Unwrap());
+    if (found:IsNone()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    const converted: result<bool, ConfigError> = asBool(found:Unwrap());
+    if (converted:IsErr()) {
+        return err(ConfigError { key: key, index: 0 });
+    }
+    return ok(converted:Unwrap());
 }
 
 fn _setPathAt(
@@ -270,7 +313,7 @@ fn _makeRoot(entries: table<ConfigEntry>, root: int): ConfigValue {
 fn parseEnv(value: string): ConfigValue {
     const entries: table<ConfigEntry> = {};
     const root: int = _objectEntry(entries);
-    const lines: table<string> = split(value, "\n");
+    const lines: table<string> = _splitResult(value, "\n");
     for (var i: int = 0; i < lines.Length; i += 1) {
         var line: string = trim(lines:Get(i));
         if (line.Length == 0 || _hasCommentStart(line)) { continue; }
@@ -290,12 +333,12 @@ fn parseIni(value: string): ConfigValue {
     const entries: table<ConfigEntry> = {};
     const root: int = _objectEntry(entries);
     var sectionPath: table<string> = {};
-    const lines: table<string> = split(value, "\n");
+    const lines: table<string> = _splitResult(value, "\n");
     for (var i: int = 0; i < lines.Length; i += 1) {
         const line: string = trim(lines:Get(i));
         if (line.Length == 0 || _hasCommentStart(line)) { continue; }
         if (startsWith(line, "[") && endsWith(line, "]")) {
-            sectionPath = split(trim(substring(line, 1, line.Length - 2)), ".");
+            sectionPath = _splitResult(trim(substring(line, 1, line.Length - 2)), ".");
             continue;
         }
         var separator: int = indexOf(line, "=");
@@ -307,7 +350,7 @@ fn parseIni(value: string): ConfigValue {
         for (var j: int = 0; j < sectionPath.Length; j += 1) {
             path:Append(sectionPath:Get(j));
         }
-        const keyParts: table<string> = split(key, ".");
+        const keyParts: table<string> = _splitResult(key, ".");
         for (var j: int = 0; j < keyParts.Length; j += 1) {
             path:Append(keyParts:Get(j));
         }
@@ -488,7 +531,7 @@ fn _isFloatText(value: string): bool {
         fractional = true;
         i += 1;
         if (i < length && (strings:byteAt(value, i) == 43 || strings:byteAt(value, i) == 45)) {
-            i += 1;
+            i = i + 1;
         }
         const exponentStart: int = i;
         while (i < length) {
@@ -560,7 +603,7 @@ fn _tomlParseValue(raw: string, entries: table<ConfigEntry>): int {
     }
     if (value == "true") { return _boolEntry(entries, true); }
     if (value == "false") { return _boolEntry(entries, false); }
-    const clean: string = replace(value, "_", "");
+    const clean: string = _replaceResult(value, "_", "");
     if (_isIntText(clean)) { return _intEntry(entries, convert:stringToInt(clean)); }
     if (_isFloatText(clean)) { return _floatEntry(entries, convert:stringToFloat(clean)); }
     return _stringEntry(entries, value);
@@ -570,7 +613,7 @@ fn parseToml(value: string): ConfigValue {
     const entries: table<ConfigEntry> = {};
     const root: int = _objectEntry(entries);
     var tablePath: table<string> = {};
-    const lines: table<string> = split(value, "\n");
+    const lines: table<string> = _splitResult(value, "\n");
     var i: int = 0;
     while (i < lines.Length) {
         const line: string = trim(_stripTomlComment(lines:Get(i)));
@@ -787,7 +830,7 @@ fn _yamlParseBlock(
 fn parseYaml(value: string): ConfigValue {
     const entries: table<ConfigEntry> = {};
     const lines: table<string> = {};
-    const rawLines: table<string> = split(value, "\n");
+    const rawLines: table<string> = _splitResult(value, "\n");
     for (var i: int = 0; i < rawLines.Length; i += 1) {
         const clean: string = _yamlClean(rawLines:Get(i));
         const text: string = trim(clean);
@@ -806,14 +849,15 @@ fn parseYaml(value: string): ConfigValue {
     return _makeRoot(entries, parsed.root);
 }
 
-fn load(path: string): ConfigValue {
-    if (!exists(path) || !isFile(path)) { _configFail(); }
+fn load(path: string): result<ConfigValue, ConfigError> {
+    if (!exists(path) || !isFile(path)) {
+        return err(ConfigError { key: path, index: 0 });
+    }
     const content: string = os:readText(path);
     const lowerPath: string = toLowerAscii(path);
-    if (endsWith(lowerPath, ".toml")) { return parseToml(content); }
-    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return parseYaml(content); }
-    if (endsWith(lowerPath, ".env")) { return parseEnv(content); }
-    if (endsWith(lowerPath, ".ini")) { return parseIni(content); }
-    _configFail();
-    return _singleNull();
+    if (endsWith(lowerPath, ".toml")) { return ok(parseToml(content)); }
+    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return ok(parseYaml(content)); }
+    if (endsWith(lowerPath, ".env")) { return ok(parseEnv(content)); }
+    if (endsWith(lowerPath, ".ini")) { return ok(parseIni(content)); }
+    return err(ConfigError { key: path, index: 0 });
 }

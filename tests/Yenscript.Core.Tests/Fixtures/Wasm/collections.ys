@@ -3,11 +3,32 @@ from system import *;
 using package collections;
 from collections import *;
 
+fn intValue(value: result<int, EmptyCollection>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
+fn floatValue(value: result<float, EmptyCollection>): float {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0.0;
+}
+
+fn stringValue(value: result<string, EmptyCollection>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
 fn main() {
     const ints: table<int> = {};
     pushInt(ints, 1);
     pushInt(ints, 2);
-    if (ints.Length == 2 && peekInt(ints) == 2 && popInt(ints) == 2 && popInt(ints) == 1 && ints.Length == 0) {
+    if (ints.Length == 2 && intValue(peekInt(ints)) == 2 && intValue(popInt(ints)) == 2 && intValue(popInt(ints)) == 1 && ints.Length == 0) {
         console:print("int-stack-ok");
     }
     clearInt(ints);
@@ -15,14 +36,14 @@ fn main() {
     const floats: table<float> = {};
     pushFloat(floats, 1.5);
     pushFloat(floats, 2.5);
-    if (peekFloat(floats) == 2.5 && popFloat(floats) == 2.5 && popFloat(floats) == 1.5) {
+    if (floatValue(peekFloat(floats)) == 2.5 && floatValue(popFloat(floats)) == 2.5 && floatValue(popFloat(floats)) == 1.5) {
         console:print("float-stack-ok");
     }
 
     const words: table<string> = {};
     pushString(words, "a");
     pushString(words, "b");
-    if (peekString(words) == "b" && popString(words) == "b" && popString(words) == "a" && words.Length == 0) {
+    if (stringValue(peekString(words)) == "b" && stringValue(popString(words)) == "b" && stringValue(popString(words)) == "a" && words.Length == 0) {
         console:print("string-stack-ok");
     }
     clearString(words);
@@ -30,22 +51,22 @@ fn main() {
     const queue: table<int> = newIntQueue();
     queuePush(queue, 10);
     queuePush(queue, 20);
-    if (queueLength(queue) == 2 && queuePeek(queue) == 10 && queuePop(queue) == 10) {
+    if (intValue(queueLength(queue)) == 2 && intValue(queuePeek(queue)) == 10 && intValue(queuePop(queue)) == 10) {
         console:print("queue-ok");
     }
     queuePush(queue, 30);
-    if (queueLength(queue) == 2 && queuePop(queue) == 20 && queuePop(queue) == 30 && queueLength(queue) == 0) {
+    if (intValue(queueLength(queue)) == 2 && intValue(queuePop(queue)) == 20 && intValue(queuePop(queue)) == 30 && intValue(queueLength(queue)) == 0) {
         console:print("queue-order-ok");
     }
     for (var i: int = 0; i < 200; i += 1) {
         queuePush(queue, i);
-        if (queuePop(queue) != i) {
+        if (intValue(queuePop(queue)) != i) {
             console:print("queue-churn-fail");
         }
     }
     queuePush(queue, 42);
     queueClear(queue);
-    if (queueLength(queue) == 0) {
+    if (intValue(queueLength(queue)) == 0) {
         console:print("queue-clear-ok");
     }
 
@@ -54,11 +75,11 @@ fn main() {
     dequePushBackInt(intDeque, 3);
     dequePushFrontInt(intDeque, 1);
     if (dequeLengthInt(intDeque) == 3
-        && dequePeekFrontInt(intDeque) == 1
-        && dequePeekBackInt(intDeque) == 3
-        && dequePopFrontInt(intDeque) == 1
-        && dequePopBackInt(intDeque) == 3
-        && dequePopFrontInt(intDeque) == 2
+        && intValue(dequePeekFrontInt(intDeque)) == 1
+        && intValue(dequePeekBackInt(intDeque)) == 3
+        && intValue(dequePopFrontInt(intDeque)) == 1
+        && intValue(dequePopBackInt(intDeque)) == 3
+        && intValue(dequePopFrontInt(intDeque)) == 2
         && dequeLengthInt(intDeque) == 0) {
         console:print("int-deque-ok");
     }
@@ -67,7 +88,7 @@ fn main() {
     }
     var dequeFailed: bool = false;
     for (var i: int = 0; i < 300; i += 1) {
-        if (dequePopFrontInt(intDeque) != i) {
+        if (intValue(dequePopFrontInt(intDeque)) != i) {
             dequeFailed = true;
         }
     }
@@ -80,11 +101,11 @@ fn main() {
     dequePushBackFloat(floatDeque, 2.5);
     dequePushFrontFloat(floatDeque, 0.5);
     if (dequeLengthFloat(floatDeque) == 3
-        && dequePeekFrontFloat(floatDeque) == 0.5
-        && dequePeekBackFloat(floatDeque) == 2.5
-        && dequePopFrontFloat(floatDeque) == 0.5
-        && dequePopBackFloat(floatDeque) == 2.5
-        && dequePopFrontFloat(floatDeque) == 1.5
+        && floatValue(dequePeekFrontFloat(floatDeque)) == 0.5
+        && floatValue(dequePeekBackFloat(floatDeque)) == 2.5
+        && floatValue(dequePopFrontFloat(floatDeque)) == 0.5
+        && floatValue(dequePopBackFloat(floatDeque)) == 2.5
+        && floatValue(dequePopFrontFloat(floatDeque)) == 1.5
         && dequeLengthFloat(floatDeque) == 0) {
         console:print("float-deque-ok");
     }
@@ -94,11 +115,11 @@ fn main() {
     dequePushBackString(stringDeque, "c");
     dequePushFrontString(stringDeque, "a");
     if (dequeLengthString(stringDeque) == 3
-        && dequePeekFrontString(stringDeque) == "a"
-        && dequePeekBackString(stringDeque) == "c"
-        && dequePopFrontString(stringDeque) == "a"
-        && dequePopBackString(stringDeque) == "c"
-        && dequePopFrontString(stringDeque) == "b"
+        && stringValue(dequePeekFrontString(stringDeque)) == "a"
+        && stringValue(dequePeekBackString(stringDeque)) == "c"
+        && stringValue(dequePopFrontString(stringDeque)) == "a"
+        && stringValue(dequePopBackString(stringDeque)) == "c"
+        && stringValue(dequePopFrontString(stringDeque)) == "b"
         && dequeLengthString(stringDeque) == 0) {
         console:print("string-deque-ok");
     }
@@ -109,11 +130,11 @@ fn main() {
     priorityQueuePushInt(priorityQueue, 30, 3);
     priorityQueuePushInt(priorityQueue, 40, 4);
     if (priorityQueueLengthInt(priorityQueue) == 4
-        && priorityQueuePeekInt(priorityQueue) == 20
-        && priorityQueuePopInt(priorityQueue) == 20
-        && priorityQueuePopInt(priorityQueue) == 40
-        && priorityQueuePopInt(priorityQueue) == 30
-        && priorityQueuePopInt(priorityQueue) == 10
+        && intValue(priorityQueuePeekInt(priorityQueue)) == 20
+        && intValue(priorityQueuePopInt(priorityQueue)) == 20
+        && intValue(priorityQueuePopInt(priorityQueue)) == 40
+        && intValue(priorityQueuePopInt(priorityQueue)) == 30
+        && intValue(priorityQueuePopInt(priorityQueue)) == 10
         && priorityQueueLengthInt(priorityQueue) == 0) {
         console:print("priority-queue-ok");
     }

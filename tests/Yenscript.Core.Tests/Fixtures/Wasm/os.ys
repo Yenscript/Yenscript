@@ -3,6 +3,20 @@ from system import *;
 using package operating_system as os;
 from os import *;
 
+fn dateTimeOf(value: result<DateTime, InvalidDateTime>): DateTime {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return DateTime { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
+}
+
+fn monthDays(value: result<int, InvalidMonth>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return 0;
+}
+
 fn main() {
     const here: string = cwd();
     if (here.Length > 0) {
@@ -24,9 +38,9 @@ fn main() {
         console:print("args-ok");
     }
     const epochDateTime: DateTime = dateTimeFromEpochSeconds(946684800);
-    const parsedDateTime: DateTime = parseIso("2024-02-29T12:34:56Z");
+    const parsedDateTime: DateTime = dateTimeOf(parseIso("2024-02-29T12:34:56Z"));
     const offsetDateTime: DateTimeOffset = toDateTimeOffset(
-        parseIso("2000-01-01T03:00:00"),
+        dateTimeOf(parseIso("2000-01-01T03:00:00")),
         10800
     );
     const durationA: Duration = durationFromSeconds(60);
@@ -38,11 +52,11 @@ fn main() {
         && epochDateTime.hour == 0
         && epochDateTime.minute == 0
         && epochDateTime.second == 0
-        && parseIso("2000-01-01T00:00:00Z").year == 2000
+        && dateTimeOf(parseIso("2000-01-01T00:00:00Z")).year == 2000
         && isLeapYear(2000)
         && !isLeapYear(1900)
-        && daysInMonth(2000, 2) == 29
-        && daysInMonth(1900, 2) == 28
+        && monthDays(daysInMonth(2000, 2)) == 29
+        && monthDays(daysInMonth(1900, 2)) == 28
         && parsedDateTime.year == 2024
         && parsedDateTime.month == 2
         && parsedDateTime.day == 29

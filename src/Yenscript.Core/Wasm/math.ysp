@@ -7,6 +7,10 @@ record Vec4 { x: float; y: float; z: float; w: float; }
 record Mat4 { r0: Vec4; r1: Vec4; r2: Vec4; r3: Vec4; }
 record Quat { x: float; y: float; z: float; w: float; }
 
+error InvalidFactorial {
+    value: int;
+}
+
 // __yenscript bindings are implemented by the compiler's portable WASM runtime.
 native function abs(value: int): int @host "__yenscript" "abs";
 native function min(a: int, b: int): int @host "__yenscript" "min";
@@ -32,17 +36,18 @@ native function seedRandom(seed: int): void @host "__yenscript" "seed_random";
 native function randomBits(): int @host "env" "random_bits";
 
 // Implemented in Yenscript and compiled with the importing module.
-// Negative input traps; signed overflow traps as integer overflow.
-fn factorial(value: int): int {
+fn factorial(value: int): result<int, InvalidFactorial> {
     if (value < 0) {
-        const zero: int = 0;
-        return value / zero;
+        return err(InvalidFactorial { value: value });
     }
     var result: int = 1;
     for (var i: int = 2; i <= value; i++) {
+        if (result > 2147483647 / i) {
+            return err(InvalidFactorial { value: value });
+        }
         result *= i;
     }
-    return result;
+    return ok(result);
 }
 
 // Transcendental functions are implemented in Yenscript (using the portable

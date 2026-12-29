@@ -75,7 +75,8 @@ module WasmPackageTests =
         Assert.False(math.Functions |> List.exists (fun f -> f.Name = "factorial"))
 
         let wat =
-            WasmCompiler.compile "using package math; from math import *; fn main() { const n: int = factorial(5); }"
+            WasmCompiler.compile
+                "using package math; from math import *; fn main() { const r: result<int, InvalidFactorial> = factorial(5); if (r:IsOk()) { const n: int = r:Unwrap(); } }"
             |> TestHelpers.unwrap
 
         Assert.Contains("call $f", wat)
@@ -216,7 +217,7 @@ module WasmPackageTests =
     [<Fact>]
     let ``encoding package functions compile through system byte builtins`` () =
         let source =
-            "using package system; from system import *; using package encoding; from encoding import *; fn main() { const s: string = hexEncode(\"Yen\"); const t: table<int> = utf8Encode(s); const d: string = utf8Decode(t); console:print(strings:sliceBytes(d, 0, 1)); }"
+            "using package system; from system import *; using package encoding; from encoding import *; fn main() { const s: string = hexEncode(\"Yen\"); const t: table<int> = utf8Encode(s); const r: result<string, EncodingError> = utf8Decode(t); if (r:IsOk()) { const d: string = r:Unwrap(); console:print(strings:sliceBytes(d, 0, 1)); } }"
 
         let wat = WasmCompiler.compile source |> TestHelpers.unwrap
         Assert.Contains("call $f", wat)

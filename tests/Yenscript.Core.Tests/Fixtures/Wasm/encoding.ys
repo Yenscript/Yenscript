@@ -3,6 +3,19 @@ from system import *;
 using package encoding;
 from encoding import *;
 
+fn textValue(value: result<string, EncodingError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn mustAppend(value: result<bool, EncodingError>): void {
+    if (value:IsErr()) {
+        console:print("append-failed");
+    }
+}
+
 fn main() {
     if (strings:byteAt("Yen", 0) == 89 && strings:byteAt("Yen", 2) == 110) {
         console:print("byte-at-ok");
@@ -16,13 +29,13 @@ fn main() {
     }
 
     const bytes: table<int> = bytesFromString("Yen");
-    if (bytes.Length == 3 && bytes:Get(0) == 89 && stringFromBytes(bytes) == "Yen") {
+    if (bytes.Length == 3 && bytes:Get(0) == 89 && textValue(stringFromBytes(bytes)) == "Yen") {
         console:print("bytes-ok");
     }
     const buffer: table<int> = {};
-    appendByte(buffer, 65);
-    appendBytes(buffer, bytesFromString("BC"));
-    if (stringFromBytes(buffer) == "ABC" && bytesEqual(buffer, bytesFromString("ABC"))) {
+    mustAppend(appendByte(buffer, 65));
+    mustAppend(appendBytes(buffer, bytesFromString("BC")));
+    if (textValue(stringFromBytes(buffer)) == "ABC" && bytesEqual(buffer, bytesFromString("ABC"))) {
         console:print("buffer-ok");
     }
     clearBytes(buffer);
@@ -30,20 +43,20 @@ fn main() {
         console:print("clear-ok");
     }
 
-    if (hexEncode("Yen") == "59656e" && hexDecode("59656E") == "Yen" && hexDecode("") == "") {
+    if (hexEncode("Yen") == "59656e" && textValue(hexDecode("59656E")) == "Yen" && textValue(hexDecode("")) == "") {
         console:print("hex-ok");
     }
     if (base64Encode("") == "" && base64Encode("a") == "YQ==" && base64Encode("ab") == "YWI=" && base64Encode("abc") == "YWJj") {
         console:print("b64-encode-ok");
     }
-    if (base64Decode("YQ==") == "a" && base64Decode("YWI=") == "ab" && base64Decode("YWJj") == "abc" && base64Decode("") == "") {
+    if (textValue(base64Decode("YQ==")) == "a" && textValue(base64Decode("YWI=")) == "ab" && textValue(base64Decode("YWJj")) == "abc" && textValue(base64Decode("")) == "") {
         console:print("b64-decode-ok");
     }
     const utf8: table<int> = utf8Encode("Привет € 😀");
-    if (utf8Decode(utf8) == "Привет € 😀") {
+    if (textValue(utf8Decode(utf8)) == "Привет € 😀") {
         console:print("utf8-ok");
     }
-    if (base64Decode(base64Encode("Привет")) == "Привет" && hexDecode(hexEncode("Привет")) == "Привет") {
+    if (textValue(base64Decode(base64Encode("Привет"))) == "Привет" && textValue(hexDecode(hexEncode("Привет"))) == "Привет") {
         console:print("unicode-roundtrip-ok");
     }
 }

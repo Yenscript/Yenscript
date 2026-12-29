@@ -355,7 +355,8 @@ the right operand is not evaluated when the result is already known (`false && .
 - Int `+`, `-`, `*` and unary `-` trap on signed 32-bit overflow. Int `/` truncates
   toward zero and traps on division by zero or signed overflow (`-2147483648 / -1`).
   Int `%` traps when the divisor is zero. `math:abs`, `math:pow`, and
-  `math:factorial` also trap on integer overflow instead of wrapping.
+  `math:factorial` returns `result<int, InvalidFactorial>` for negative input or
+  integer overflow instead of trapping.
 - A top-level `@UncheckedArithmetic;` directive opts a compilation unit into
   two's-complement wrapping for int `+`, `-`, `*`, unary `-`, compound assignment,
   and constant-offset arithmetic. Division/remainder by zero still traps. Use it
