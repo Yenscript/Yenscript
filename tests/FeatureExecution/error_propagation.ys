@@ -43,6 +43,14 @@ fn userBalance(flag: bool): result<int, Failure> {
     return ok(makeUser(flag)?.balance);
 }
 
+fn choose(flag: bool): result<int, Failure> {
+    return ok(if (flag) first(true)? else first(false)?);
+}
+
+fn both(flag: bool): result<bool, Failure> {
+    return ok(first(true)? > 0 && first(flag)? > 0);
+}
+
 fn maybe(flag: bool): option<int> {
     const value: option<int> = some(5);
     if (!flag) {
@@ -112,4 +120,13 @@ fn main() {
 
     const succeededStep: result<void, StepFailure> = runStep(true);
     if (succeededStep:IsOk()) { console:print("step-ok"); }
+
+    const chosen: result<int, Failure> = choose(true);
+    if (chosen:IsOk()) { console:print(convert:intToString(chosen:Unwrap())); }
+
+    const wrongChoice: result<int, Failure> = choose(false);
+    if (wrongChoice:IsErr()) { console:print(convert:intToString(wrongChoice:UnwrapErr().code)); }
+
+    const shortCircuit: result<bool, Failure> = both(false);
+    if (shortCircuit:IsErr()) { console:print(convert:intToString(shortCircuit:UnwrapErr().code)); }
 }

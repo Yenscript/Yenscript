@@ -1304,3 +1304,40 @@ fn main() {
         Assert.True(run.Success)
         Assert.True(run.Value.Contains("call $managed_retain"))
         Assert.True(run.Value.Contains("call $managed_release"))
+
+    [<Fact>]
+    let ``functions containing error propagation are inlined`` () =
+        let source =
+            """
+error Failure { code: int; }
+fn first(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+fn choose(flag: bool): result<int, Failure> {
+    return ok(if (flag) first(true)? else first(false)?);
+}
+fn both(flag: bool): result<bool, Failure> {
+    return ok(first(true)? > 0 && first(flag)? > 0);
+}
+fn inner(flag: bool): result<int, Failure> {
+    return ok(first(flag)?);
+}
+fn outer(flag: bool): result<int, Failure> {
+    return ok(inner(flag)?);
+}
+fn main() {
+    const a: result<int, Failure> = choose(true);
+    if (a:IsErr()) { const _: int = a:UnwrapErr().code; }
+    const b: result<bool, Failure> = both(false);
+    if (b:IsErr()) { const _: int = b:UnwrapErr().code; }
+    const c: result<int, Failure> = outer(true);
+    if (c:IsErr()) { const _: int = c:UnwrapErr().code; }
+}
+"""
+
+        let wat = compileWat source
+
+        for name in [ "choose"; "both"; "inner"; "outer" ] do
+            Assert.False(Regex.IsMatch(wat, @"\(func \$f\d+_" + name + @"\b"), name)
+            Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)

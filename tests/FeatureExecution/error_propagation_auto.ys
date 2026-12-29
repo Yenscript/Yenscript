@@ -20,6 +20,14 @@ fn work(flag: bool): result<string, Failure> {
     return ok(first + second);
 }
 
+fn inlinedThrough(value: string, flag: bool): result<string, Failure> {
+    return ok(produce(flag)? + value);
+}
+
+fn inlinedCall(value: string, flag: bool): result<string, Failure> {
+    return ok(inlinedThrough(value, flag)?);
+}
+
 fn optional(flag: bool): option<string> {
     const value: option<string> = some("ok");
     if (!flag) {
@@ -50,6 +58,16 @@ fn main() {
         const missing: option<string> = optional(false);
         if (missing:IsNone()) {
             total += 1;
+        }
+
+        const inlinedGood: result<string, Failure> = inlinedCall("x", true);
+        if (inlinedGood:IsOk()) {
+            total += strings:byteLength(inlinedGood:Unwrap());
+        }
+
+        const inlinedBad: result<string, Failure> = inlinedCall("x", false);
+        if (inlinedBad:IsErr()) {
+            total += strings:byteLength(inlinedBad:UnwrapErr().text);
         }
     }
 

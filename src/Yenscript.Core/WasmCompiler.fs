@@ -71,6 +71,12 @@ module WasmCompiler =
           DeferDepth: int
           BlockResult: (WasmLocal * WasmLocal * Ty) option }
 
+    type private InlineReturnTarget =
+        { ResultLocal: WasmLocal
+          FlagLocal: WasmLocal
+          ReturnType: Ty
+          BaseBlockDepth: int }
+
     /// Cyrillic identifiers are rejected in variable and parameter names.
     let private containsCyrillic (name: string) =
         let isCyrillic (rune: Rune) =
@@ -1347,6 +1353,16 @@ module WasmCompiler =
             let stableTableNames = ScalarReplacement.stableTableNames main
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
+            let inlineReturnTargets = ref (List.empty<InlineReturnTarget>)
+            let expressionBlockDepth = ref 0
+
+            let withExpressionBlockDepth count action =
+                expressionBlockDepth.Value <- expressionBlockDepth.Value + count
+
+                try
+                    action ()
+                finally
+                    expressionBlockDepth.Value <- expressionBlockDepth.Value - count
 
             let emptyRecordNames =
                 let names = ResizeArray<string>()
@@ -3283,8 +3299,8 @@ module WasmCompiler =
                 statements' statements
                 calls |> Seq.toList
 
-            let expressionUsesOnlyParameters (parameterNames: Set<string>) (expr: Expr) =
-                let rec check (value: Expr) =
+            let expressionUsesOnlyParameters allowErrorPropagation (parameterNames: Set<string>) (expr: Expr) =
+                let rec check allowPropagation (value: Expr) =
                     match value.Kind with
                     | Name name -> parameterNames.Contains name
                     | Integer _
@@ -3294,31 +3310,122 @@ module WasmCompiler =
                     | Null
                     | Intrinsic _
                     | PipeVariant _ -> true
-                    | Member(receiver, _) -> check receiver
-                    | Call({ Kind = Name _ }, args) -> args |> List.forall check
-                    | Call(callee, args) -> check callee && (args |> List.forall check)
-                    | ColonCall(receiver, _, args) -> check receiver && (args |> List.forall check)
-                    | Table elements -> elements |> List.forall check
-                    | Binary(_, left, right) -> check left && check right
-                    | Unary(_, operand) -> check operand
+                    | Member(receiver, _) -> check allowPropagation receiver
+                    | Call({ Kind = Name _ }, args) -> args |> List.forall (check allowPropagation)
+                    | Call(callee, args) ->
+                        check allowPropagation callee && (args |> List.forall (check allowPropagation))
+                    | ColonCall(receiver, methodName, args) ->
+                        check allowPropagation receiver
+                        && (let argumentPropagation =
+                                allowPropagation && not (ignoreCaseEquals methodName "__FilterBy")
+
+                            args |> List.forall (check argumentPropagation))
+                    | Table elements -> elements |> List.forall (check allowPropagation)
+                    | Binary(_, left, right) -> check allowPropagation left && check allowPropagation right
+                    | Unary(_, operand) -> check allowPropagation operand
                     | Interpolated parts ->
                         parts
                         |> List.forall (function
-                            | HolePart hole -> check hole
+                            | HolePart hole -> check allowPropagation hole
                             | LiteralPart _ -> true)
-                    | IfExpression(condition, yes, no) -> check condition && check yes && check no
+                    | IfExpression(condition, yes, no) ->
+                        check allowPropagation condition
+                        && check allowPropagation yes
+                        && check allowPropagation no
                     | SwitchExpression(discriminant, cases, defaultArm) ->
-                        check discriminant
+                        check allowPropagation discriminant
                         && (cases
-                            |> List.forall (fun case -> List.forall check case.Values && check case.Arm))
-                        && (defaultArm |> Option.forall check)
-                    | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check)
-                    | Lambda(_, body) -> check body
-                    | DaoReset(receiver, _) -> check receiver
-                    | ErrorPropagation _ -> false
+                            |> List.forall (fun case ->
+                                List.forall (check allowPropagation) case.Values
+                                && check allowPropagation case.Arm))
+                        && (defaultArm |> Option.forall (check allowPropagation))
+                    | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check allowPropagation)
+                    | Lambda(_, body) -> check false body
+                    | DaoReset(receiver, _) -> check allowPropagation receiver
+                    | ErrorPropagation inner -> allowPropagation && check allowPropagation inner
                     | LabeledBlock _ -> false
 
-                check expr
+                check allowErrorPropagation expr
+
+            let rec expressionContainsErrorPropagation (expr: Expr) =
+                let any = List.exists expressionContainsErrorPropagation
+
+                match expr.Kind with
+                | ErrorPropagation _ -> true
+                | Member(receiver, _) -> expressionContainsErrorPropagation receiver
+                | Call(callee, arguments) -> expressionContainsErrorPropagation callee || any arguments
+                | ColonCall(receiver, _, arguments) -> expressionContainsErrorPropagation receiver || any arguments
+                | Table elements -> any elements
+                | Binary(_, left, right) ->
+                    expressionContainsErrorPropagation left
+                    || expressionContainsErrorPropagation right
+                | Unary(_, operand) -> expressionContainsErrorPropagation operand
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> expressionContainsErrorPropagation hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, yes, no) ->
+                    expressionContainsErrorPropagation condition
+                    || expressionContainsErrorPropagation yes
+                    || expressionContainsErrorPropagation no
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    expressionContainsErrorPropagation discriminant
+                    || cases
+                       |> List.exists (fun case -> any case.Values || expressionContainsErrorPropagation case.Arm)
+                    || defaultArm |> Option.exists expressionContainsErrorPropagation
+                | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionContainsErrorPropagation)
+                | Lambda(_, body) -> expressionContainsErrorPropagation body
+                | DaoReset(receiver, _) -> expressionContainsErrorPropagation receiver
+                | LabeledBlock(_, body) -> List.exists statementContainsErrorPropagation body
+                | Integer _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null
+                | Name _
+                | Intrinsic _
+                | PipeVariant _ -> false
+
+            and statementContainsErrorPropagation (statement: Statement) =
+                match statement.Kind with
+                | Variable(_, _, initial) -> initial |> Option.exists expressionContainsErrorPropagation
+                | StatementKind.Constant(_, _, initial) -> expressionContainsErrorPropagation initial
+                | Assignment(target, value)
+                | CompoundAssignment(target, _, value) ->
+                    expressionContainsErrorPropagation target
+                    || expressionContainsErrorPropagation value
+                | ExpressionStatement expr -> expressionContainsErrorPropagation expr
+                | Defer body -> List.exists statementContainsErrorPropagation body
+                | Return value -> value |> Option.exists expressionContainsErrorPropagation
+                | If(condition, yes, no) ->
+                    expressionContainsErrorPropagation condition
+                    || List.exists statementContainsErrorPropagation yes
+                    || List.exists statementContainsErrorPropagation no
+                | While(condition, body) ->
+                    expressionContainsErrorPropagation condition
+                    || List.exists statementContainsErrorPropagation body
+                | For(initial, condition, increment, body) ->
+                    statementContainsErrorPropagation initial
+                    || expressionContainsErrorPropagation condition
+                    || statementContainsErrorPropagation increment
+                    || List.exists statementContainsErrorPropagation body
+                | ForIn(_, _, collection, body) ->
+                    expressionContainsErrorPropagation collection
+                    || List.exists statementContainsErrorPropagation body
+                | Switch(discriminant, cases, defaultBody) ->
+                    expressionContainsErrorPropagation discriminant
+                    || cases
+                       |> List.exists (fun case ->
+                           List.exists expressionContainsErrorPropagation case.Values
+                           || List.exists statementContainsErrorPropagation case.Arm)
+                    || defaultBody |> Option.exists (List.exists statementContainsErrorPropagation)
+                | BreakLabel(_, value) -> value |> Option.exists expressionContainsErrorPropagation
+                | DaoWrapped(_, _, inner)
+                | Labeled(_, inner) -> statementContainsErrorPropagation inner
+                | Break
+                | Continue
+                | ContinueLabel _ -> false
 
             let transitiveAllocationMap (directAllocation: FunctionDeclaration -> bool) =
                 let mutable allocation =
@@ -4027,8 +4134,22 @@ module WasmCompiler =
                     if not (compatible Ty.Bool conditionType) then
                         abort "E105" ("Expected bool, got " + format conditionType) condition.Span.Start
 
-                    let thenType, thenCode = expression locals thenValue
-                    let elseType, elseCode = expression locals elseValue
+                    let chosenBranch =
+                        match tryConstEval condition with
+                        | Some(CVBool b) -> Some b
+                        | _ -> None
+
+                    let thenType, thenCode =
+                        if chosenBranch = Some true then
+                            expression locals thenValue
+                        else
+                            withExpressionBlockDepth 1 (fun () -> expression locals thenValue)
+
+                    let elseType, elseCode =
+                        if chosenBranch = Some false then
+                            expression locals elseValue
+                        else
+                            withExpressionBlockDepth 1 (fun () -> expression locals elseValue)
 
                     if thenType = Ty.Void || elseType = Ty.Void then
                         abort "E105" "if-expression branches cannot be void" expr.Span.Start
@@ -4061,11 +4182,6 @@ module WasmCompiler =
                         managedValueCode locals branchExpr branchType code
                         @ [ LocalSet temp; LocalGet temp ]
 
-                    let chosenBranch =
-                        match tryConstEval condition with
-                        | Some(CVBool b) -> Some b
-                        | _ -> None
-
                     resultType,
                     (match chosenBranch with
                      | Some true -> branchCode thenValue thenType thenCode
@@ -4088,9 +4204,16 @@ module WasmCompiler =
 
                     let typedArms =
                         List.zip matchCodes cases
-                        |> List.map (fun (matchCode, case) -> matchCode, case.Arm, expression locals case.Arm)
+                        |> List.mapi (fun index (matchCode, case) ->
+                            let arm =
+                                withExpressionBlockDepth (index + 1) (fun () -> expression locals case.Arm)
 
-                    let defaultTyped = defaultArm |> Option.map (fun arm -> arm, expression locals arm)
+                            matchCode, case.Arm, arm)
+
+                    let defaultTyped =
+                        defaultArm
+                        |> Option.map (fun arm ->
+                            arm, withExpressionBlockDepth cases.Length (fun () -> expression locals arm))
 
                     let armTypes =
                         (typedArms |> List.map (fun (_, _, (t, _)) -> t))
@@ -4990,17 +5113,17 @@ module WasmCompiler =
                                     let rec selectStatements allowed statements =
                                         match statements with
                                         | [ { Kind = Return(Some body) } ] when
-                                            expressionUsesOnlyParameters allowed body
+                                            expressionUsesOnlyParameters true allowed body
                                             ->
                                             Some(statements, body)
                                         | { Kind = Variable(name, typeRef, Some initial) } as statement :: rest when
-                                            expressionUsesOnlyParameters allowed initial
+                                            expressionUsesOnlyParameters true allowed initial
                                             && not (isManaged (primitive expr.Span.Start typeRef))
                                             ->
                                             selectStatements (Set.add name allowed) rest
                                             |> Option.map (fun (remaining, body) -> statement :: remaining, body)
                                         | { Kind = StatementKind.Constant(name, typeRef, initial) } as statement :: rest when
-                                            expressionUsesOnlyParameters allowed initial
+                                            expressionUsesOnlyParameters true allowed initial
                                             && not (isManaged (primitive expr.Span.Start typeRef))
                                             ->
                                             selectStatements (Set.add name allowed) rest
@@ -5038,7 +5161,7 @@ module WasmCompiler =
                                              else
                                                  selectControlExpression declaration.Body)
                                         with
-                                        | Some body when expressionUsesOnlyParameters parameterNames body ->
+                                        | Some body when expressionUsesOnlyParameters true parameterNames body ->
                                             Some(
                                                 declaration,
                                                 [ { declaration.Body.Head with
@@ -5054,6 +5177,8 @@ module WasmCompiler =
 
                             match inlineSelection with
                             | Some(declaration, statements, body) ->
+                                let inlineScalarCandidateNames = ScalarReplacement.candidateNames declaration
+
                                 let parts =
                                     List.zip (List.zip declaration.Parameters args) parameters
                                     |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
@@ -5075,10 +5200,27 @@ module WasmCompiler =
                                             Map.add parameterName binding current)
                                         locals
 
+                                let inlineResultTarget =
+                                    if List.exists statementContainsErrorPropagation statements then
+                                        let resultLocal = allocateLocal (storageType ret)
+                                        let flagLocal = allocateLocal ValType.I32
+
+                                        Some
+                                            { ResultLocal = resultLocal
+                                              FlagLocal = flagLocal
+                                              ReturnType = ret
+                                              BaseBlockDepth = expressionBlockDepth.Value }
+                                    else
+                                        None
+
                                 let declarationCode = ResizeArray<WasmInstruction>()
                                 let mutable bodyType = Ty.Void
                                 let mutable rawBodyCode: WasmInstruction list = []
                                 inlineDepth <- inlineDepth + 1
+
+                                match inlineResultTarget with
+                                | Some target -> inlineReturnTargets.Value <- target :: inlineReturnTargets.Value
+                                | None -> ()
 
                                 try
                                     for statement in statements |> List.take (statements.Length - 1) do
@@ -5098,17 +5240,29 @@ module WasmCompiler =
                                             inlineLocals <- Map.add name (local, declared) inlineLocals
                                         | StatementKind.Constant(name, typeRef, initial) ->
                                             let declared = primitive expr.Span.Start typeRef
-                                            let actual, initialCode = expression inlineLocals initial
 
-                                            if not (compatible declared actual) then
-                                                abort
-                                                    "E105"
-                                                    ("Expected " + format declared + ", got " + format actual)
-                                                    statement.Span.Start
+                                            let scalarized =
+                                                if inlineScalarCandidateNames.Contains name then
+                                                    tryScalarizeResultConstant inlineLocals name declared initial
+                                                else
+                                                    None
 
-                                            let local = allocateLocal (storageType declared)
-                                            declarationCode.AddRange(initialCode @ [ LocalSet local ])
-                                            inlineLocals <- Map.add name (local, declared) inlineLocals
+                                            match scalarized with
+                                            | Some(nextLocals, valueCode) ->
+                                                declarationCode.AddRange(valueCode)
+                                                inlineLocals <- nextLocals
+                                            | None ->
+                                                let actual, initialCode = expression inlineLocals initial
+
+                                                if not (compatible declared actual) then
+                                                    abort
+                                                        "E105"
+                                                        ("Expected " + format declared + ", got " + format actual)
+                                                        statement.Span.Start
+
+                                                let local = allocateLocal (storageType declared)
+                                                declarationCode.AddRange(initialCode @ [ LocalSet local ])
+                                                inlineLocals <- Map.add name (local, declared) inlineLocals
                                         | _ -> ()
 
                                     let compiledType, compiledCode = expression inlineLocals body
@@ -5116,6 +5270,10 @@ module WasmCompiler =
                                     rawBodyCode <- compiledCode
                                 finally
                                     inlineDepth <- inlineDepth - 1
+
+                                    match inlineResultTarget with
+                                    | Some _ -> inlineReturnTargets.Value <- List.tail inlineReturnTargets.Value
+                                    | None -> ()
 
                                 if not (compatible ret bodyType) then
                                     abort
@@ -5130,7 +5288,19 @@ module WasmCompiler =
                                     else
                                         List.ofSeq declarationCode @ rawBodyCode
 
-                                let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
+                                let bodyCode =
+                                    match inlineResultTarget with
+                                    | Some target ->
+                                        [ i32 1; LocalSet target.FlagLocal; i32 0; LocalSet target.ResultLocal ]
+                                        @ [ WhileBlock(
+                                                [ LocalGet target.FlagLocal ],
+                                                bodyCode
+                                                @ [ LocalSet target.ResultLocal; i32 0; LocalSet target.FlagLocal ]
+                                            ) ]
+                                        @ [ LocalGet target.ResultLocal ]
+                                    | None -> bodyCode
+
+                                let cleanup = parts |> List.map (fun (_, _, _, c) -> c) |> List.rev |> List.concat
                                 let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
 
                                 if bodyType = Ty.Void then
@@ -7046,11 +7216,18 @@ module WasmCompiler =
                     Ty.Bool, code @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
                 | Binary(("&&" | "||" as op), left, right) ->
                     let lt, lc = expression locals left
-                    let rt, rc = expression locals right
+                    let leftConstant = tryConstEval left
+
+                    let rt, rc =
+                        if leftConstant.IsNone then
+                            withExpressionBlockDepth 1 (fun () -> expression locals right)
+                        else
+                            expression locals right
+
                     require Ty.Bool lt
                     require Ty.Bool rt
 
-                    match tryConstEval left with
+                    match leftConstant with
                     | Some(CVBool b) ->
                         let shortCircuit = (op = "&&" && not b) || (op = "||" && b)
 
@@ -7463,10 +7640,15 @@ module WasmCompiler =
                             let container = allocateLocal ValType.I32
                             innerType, None, Some container, innerCode @ [ LocalSet container ]
 
+                    let effectiveReturnType =
+                        match inlineReturnTargets.Value with
+                        | target :: _ -> target.ReturnType
+                        | [] -> returnType
+
                     let okType, errorType =
                         match Ty.tryPropagate innerType with
                         | Some(okType, Some errorType) ->
-                            match returnType with
+                            match effectiveReturnType with
                             | Ty.Result(_, expectedError) when compatible expectedError errorType ->
                                 okType, Some errorType
                             | Ty.Result(_, expectedError) ->
@@ -7475,7 +7657,7 @@ module WasmCompiler =
                                     ("`?` requires the function to return result<_, "
                                      + format errorType
                                      + ">, got "
-                                     + format returnType)
+                                     + format effectiveReturnType)
                                     expr.Span.Start
                             | _ ->
                                 abort
@@ -7483,10 +7665,10 @@ module WasmCompiler =
                                     ("`?` on "
                                      + format innerType
                                      + " requires a result-returning function, got "
-                                     + format returnType)
+                                     + format effectiveReturnType)
                                     expr.Span.Start
                         | Some(okType, None) ->
-                            match returnType with
+                            match effectiveReturnType with
                             | Ty.Option _ -> okType, None
                             | _ ->
                                 abort
@@ -7494,7 +7676,7 @@ module WasmCompiler =
                                     ("`?` on "
                                      + format innerType
                                      + " requires an option-returning function, got "
-                                     + format returnType)
+                                     + format effectiveReturnType)
                                     expr.Span.Start
                         | None ->
                             abort
@@ -7563,7 +7745,16 @@ module WasmCompiler =
                         | _ -> [ i32 1 ]
 
                     let failureBranch =
-                        emitErrorPropagationReturn locals failureValueCode expr.Span.Start
+                        match inlineReturnTargets.Value with
+                        | target :: _ ->
+                            let depth = 2 + (expressionBlockDepth.Value - target.BaseBlockDepth)
+
+                            failureValueCode
+                            @ [ LocalSet target.ResultLocal
+                                i32 0
+                                LocalSet target.FlagLocal
+                                LoopBreak depth ]
+                        | [] -> emitErrorPropagationReturn locals failureValueCode expr.Span.Start
 
                     okType,
                     setupCode
@@ -7814,6 +8005,234 @@ module WasmCompiler =
                     abort "E228" "The else arm is unreachable because the switch is exhaustive" position
 
                 discType, discTemp, discOwnedCode, matches, exhaustive
+
+            and tryScalarizeResultConstant locals n t initial =
+                let scalarPayloadType (ty: Ty) =
+                    match ty with
+                    | Ty.Int
+                    | Ty.Bool
+                    | Ty.Float
+                    | Ty.Enum _ -> true
+                    | _ -> false
+
+                match t, initial.Kind with
+                | Ty.Option payload, Call({ Kind = Name ctor }, args) when scalarPayloadType payload ->
+                    let make () =
+                        let tagLocal = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType payload)
+
+                        scalarizedValues.[tagLocal.Index] <-
+                            { TagLocal = tagLocal
+                              ValueLocal = valueLocal
+                              ErrorLocal = None
+                              SuccessType = payload
+                              ErrorType = None }
+
+                        tagLocal, valueLocal
+
+                    if ignoreCaseEquals ctor "none" && args.IsEmpty then
+                        let tagLocal, _ = make ()
+                        Some(Map.add n (tagLocal, t) locals, [ i32 0; LocalSet tagLocal ])
+                    elif ignoreCaseEquals ctor "some" && args.Length = 1 then
+                        let actual, argCode = expression locals args.[0]
+
+                        if not (compatible payload actual) then
+                            abort "E105" ("Expected " + format payload + ", got " + format actual) initial.Span.Start
+
+                        let tagLocal, valueLocal = make ()
+
+                        Some(
+                            Map.add n (tagLocal, t) locals,
+                            argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                        )
+                    else
+                        None
+                | Ty.Result(okType, errorType), Call({ Kind = Name ctor }, args) when
+                    scalarPayloadType okType && scalarPayloadType errorType
+                    ->
+                    let make () =
+                        let tagLocal = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType okType)
+                        let errorLocal = allocateLocal (storageType errorType)
+
+                        scalarizedValues.[tagLocal.Index] <-
+                            { TagLocal = tagLocal
+                              ValueLocal = valueLocal
+                              ErrorLocal = Some errorLocal
+                              SuccessType = okType
+                              ErrorType = Some errorType }
+
+                        tagLocal, valueLocal, errorLocal
+
+                    if ignoreCaseEquals ctor "ok" && args.Length = 1 then
+                        let actual, argCode = expression locals args.[0]
+
+                        if not (compatible okType actual) then
+                            abort "E105" ("Expected " + format okType + ", got " + format actual) initial.Span.Start
+
+                        let tagLocal, valueLocal, _ = make ()
+
+                        Some(
+                            Map.add n (tagLocal, t) locals,
+                            argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                        )
+                    elif ignoreCaseEquals ctor "err" && args.Length = 1 then
+                        let actual, argCode = expression locals args.[0]
+
+                        if not (compatible errorType actual) then
+                            abort "E105" ("Expected " + format errorType + ", got " + format actual) initial.Span.Start
+
+                        let tagLocal, _, errorLocal = make ()
+
+                        Some(
+                            Map.add n (tagLocal, t) locals,
+                            argCode @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
+                        )
+                    else
+                        None
+                | Ty.Result(okType, errorType), Call({ Kind = Name callee }, args) when
+                    not (Map.containsKey callee locals)
+                    && not (Map.containsKey callee functionDeclarations)
+                    && not (Map.containsKey callee moduleFunctionDeclarations)
+                    ->
+                    let inlineBody =
+                        match Map.tryFind callee packageFunctionDeclarations with
+                        | Some(reference, declaration) when
+                            not (declaration.Parameters |> List.exists (fun parameter -> parameter.Dao.IsSome))
+                            ->
+                            let parameterNames =
+                                declaration.Parameters
+                                |> List.map (fun parameter -> parameter.Name)
+                                |> Set.ofList
+
+                            match
+                                declaration.Body,
+                                findSignature packageSignatures reference declaration.Name,
+                                importedCallable callee initial.Span.Start
+                            with
+                            | [ { Kind = Return(Some body) } ],
+                              Some(call, parameters, result),
+                              Some(FunctionCall resolvedCall, _, _) when
+                                parameters.Length = args.Length
+                                && resolvedCall.Index = call.Index
+                                && compatible t result
+                                && okType <> Ty.Void
+                                && expressionUsesOnlyParameters false parameterNames body
+                                ->
+                                Some(reference, declaration, parameters, result, body)
+                            | _ -> None
+                        | _ -> None
+
+                    match inlineBody with
+                    | Some(_, declaration, parameters, _, body) ->
+                        match body.Kind with
+                        | IfExpression(condition, yesExpr, noExpr) ->
+                            let branchInfo (branch: Expr) =
+                                match branch.Kind with
+                                | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "ok" ->
+                                    Some(true, argument)
+                                | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "err" ->
+                                    Some(false, argument)
+                                | _ -> None
+
+                            match branchInfo yesExpr, branchInfo noExpr with
+                            | Some(yesIsOk, yesArgument), Some(noIsOk, noArgument) when yesIsOk <> noIsOk ->
+                                let parts =
+                                    List.zip (List.zip declaration.Parameters args) parameters
+                                    |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
+                                        let actual, argumentCode, cleanup = managedArgument locals argument expected
+
+                                        if not (compatible expected actual) then
+                                            abort
+                                                "E105"
+                                                ("Expected " + format expected + ", got " + format actual)
+                                                argument.Span.Start
+
+                                        let local = allocateLocal (storageType expected)
+
+                                        parameter.Name, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
+
+                                let inlineLocals =
+                                    parts
+                                    |> List.fold
+                                        (fun current (parameterName, binding, _, _) ->
+                                            Map.add parameterName binding current)
+                                        locals
+
+                                inlineDepth <- inlineDepth + 1
+
+                                try
+                                    let conditionType, conditionCode = expression inlineLocals condition
+
+                                    if conditionType <> Ty.Bool then
+                                        abort "E105" "if condition must be bool" condition.Span.Start
+
+                                    let tagLocal = allocateLocal ValType.I32
+                                    let valueLocal = allocateLocal (storageType okType)
+                                    let errorLocal = allocateLocal (storageType errorType)
+
+                                    scalarizedValues.[tagLocal.Index] <-
+                                        { TagLocal = tagLocal
+                                          ValueLocal = valueLocal
+                                          ErrorLocal = Some errorLocal
+                                          SuccessType = okType
+                                          ErrorType = Some errorType }
+
+                                    if automatic then
+                                        if isManaged okType then
+                                            addManagedLocal valueLocal okType
+
+                                        if isManaged errorType then
+                                            addManagedLocal errorLocal errorType
+
+                                    let zeroFor (ty: Ty) =
+                                        match storageType ty with
+                                        | ValType.F32 -> [ Constant(WasmConstant.F32 0.0f) ]
+                                        | _ -> [ i32 0 ]
+
+                                    let resetCode =
+                                        zeroFor okType
+                                        @ [ LocalSet valueLocal ]
+                                        @ zeroFor errorType
+                                        @ [ LocalSet errorLocal ]
+
+                                    let branchCode (isOk: bool, argument: Expr) =
+                                        let expected = if isOk then okType else errorType
+
+                                        let actual, argumentCode =
+                                            if automatic && isManaged expected then
+                                                managedExpression inlineLocals argument
+                                            else
+                                                expression inlineLocals argument
+
+                                        if not (compatible expected actual) then
+                                            abort
+                                                "E105"
+                                                ("Expected " + format expected + ", got " + format actual)
+                                                argument.Span.Start
+
+                                        if isOk then
+                                            argumentCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                                        else
+                                            argumentCode @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
+
+                                    let yesCode = branchCode (yesIsOk, yesArgument)
+                                    let noCode = branchCode (noIsOk, noArgument)
+
+                                    Some(
+                                        Map.add n (tagLocal, t) locals,
+                                        (parts |> List.collect (fun (_, _, code, _) -> code))
+                                        @ conditionCode
+                                        @ resetCode
+                                        @ [ IfBlock(yesCode, noCode) ]
+                                        @ (parts |> List.collect (fun (_, _, _, cleanup) -> cleanup))
+                                    )
+                                finally
+                                    inlineDepth <- inlineDepth - 1
+                            | _ -> None
+                        | _ -> None
+                    | _ -> None
+                | _ -> None
 
             // Allocation is compilation-local; block scopes can reuse names, never indices.
 
@@ -8701,254 +9120,7 @@ module WasmCompiler =
 
                     let scalarized =
                         if scalarCandidateNames.Contains n then
-                            let scalarPayloadType (ty: Ty) =
-                                match ty with
-                                | Ty.Int
-                                | Ty.Bool
-                                | Ty.Float
-                                | Ty.Enum _ -> true
-                                | _ -> false
-
-                            match t, initial.Kind with
-                            | Ty.Option payload, Call({ Kind = Name ctor }, args) when scalarPayloadType payload ->
-                                let make () =
-                                    let tagLocal = allocateLocal ValType.I32
-                                    let valueLocal = allocateLocal (storageType payload)
-
-                                    scalarizedValues.[tagLocal.Index] <-
-                                        { TagLocal = tagLocal
-                                          ValueLocal = valueLocal
-                                          ErrorLocal = None
-                                          SuccessType = payload
-                                          ErrorType = None }
-
-                                    tagLocal, valueLocal
-
-                                if ignoreCaseEquals ctor "none" && args.IsEmpty then
-                                    let tagLocal, _ = make ()
-                                    Some(Map.add n (tagLocal, t) locals, [ i32 0; LocalSet tagLocal ])
-                                elif ignoreCaseEquals ctor "some" && args.Length = 1 then
-                                    let actual, argCode = expression locals args.[0]
-
-                                    if not (compatible payload actual) then
-                                        abort
-                                            "E105"
-                                            ("Expected " + format payload + ", got " + format actual)
-                                            initial.Span.Start
-
-                                    let tagLocal, valueLocal = make ()
-
-                                    Some(
-                                        Map.add n (tagLocal, t) locals,
-                                        argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
-                                    )
-                                else
-                                    None
-                            | Ty.Result(okType, errorType), Call({ Kind = Name ctor }, args) when
-                                scalarPayloadType okType && scalarPayloadType errorType
-                                ->
-                                let make () =
-                                    let tagLocal = allocateLocal ValType.I32
-                                    let valueLocal = allocateLocal (storageType okType)
-                                    let errorLocal = allocateLocal (storageType errorType)
-
-                                    scalarizedValues.[tagLocal.Index] <-
-                                        { TagLocal = tagLocal
-                                          ValueLocal = valueLocal
-                                          ErrorLocal = Some errorLocal
-                                          SuccessType = okType
-                                          ErrorType = Some errorType }
-
-                                    tagLocal, valueLocal, errorLocal
-
-                                if ignoreCaseEquals ctor "ok" && args.Length = 1 then
-                                    let actual, argCode = expression locals args.[0]
-
-                                    if not (compatible okType actual) then
-                                        abort
-                                            "E105"
-                                            ("Expected " + format okType + ", got " + format actual)
-                                            initial.Span.Start
-
-                                    let tagLocal, valueLocal, _ = make ()
-
-                                    Some(
-                                        Map.add n (tagLocal, t) locals,
-                                        argCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
-                                    )
-                                elif ignoreCaseEquals ctor "err" && args.Length = 1 then
-                                    let actual, argCode = expression locals args.[0]
-
-                                    if not (compatible errorType actual) then
-                                        abort
-                                            "E105"
-                                            ("Expected " + format errorType + ", got " + format actual)
-                                            initial.Span.Start
-
-                                    let tagLocal, _, errorLocal = make ()
-
-                                    Some(
-                                        Map.add n (tagLocal, t) locals,
-                                        argCode @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
-                                    )
-                                else
-                                    None
-                            | Ty.Result(okType, errorType), Call({ Kind = Name callee }, args) when
-                                not (Map.containsKey callee locals)
-                                && not (Map.containsKey callee functionDeclarations)
-                                && not (Map.containsKey callee moduleFunctionDeclarations)
-                                ->
-                                let inlineBody =
-                                    match Map.tryFind callee packageFunctionDeclarations with
-                                    | Some(reference, declaration) when
-                                        not (
-                                            declaration.Parameters
-                                            |> List.exists (fun parameter -> parameter.Dao.IsSome)
-                                        )
-                                        ->
-                                        let parameterNames =
-                                            declaration.Parameters
-                                            |> List.map (fun parameter -> parameter.Name)
-                                            |> Set.ofList
-
-                                        match
-                                            declaration.Body,
-                                            findSignature packageSignatures reference declaration.Name,
-                                            importedCallable callee initial.Span.Start
-                                        with
-                                        | [ { Kind = Return(Some body) } ],
-                                          Some(call, parameters, result),
-                                          Some(FunctionCall resolvedCall, _, _) when
-                                            parameters.Length = args.Length
-                                            && resolvedCall.Index = call.Index
-                                            && compatible t result
-                                            && okType <> Ty.Void
-                                            && expressionUsesOnlyParameters parameterNames body
-                                            ->
-                                            Some(reference, declaration, parameters, result, body)
-                                        | _ -> None
-                                    | _ -> None
-
-                                match inlineBody with
-                                | Some(_, declaration, parameters, _, body) ->
-                                    match body.Kind with
-                                    | IfExpression(condition, yesExpr, noExpr) ->
-                                        let branchInfo (branch: Expr) =
-                                            match branch.Kind with
-                                            | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "ok" ->
-                                                Some(true, argument)
-                                            | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "err" ->
-                                                Some(false, argument)
-                                            | _ -> None
-
-                                        match branchInfo yesExpr, branchInfo noExpr with
-                                        | Some(yesIsOk, yesArgument), Some(noIsOk, noArgument) when yesIsOk <> noIsOk ->
-                                            let parts =
-                                                List.zip (List.zip declaration.Parameters args) parameters
-                                                |> List.map
-                                                    (fun (((parameter: FunctionParameter), argument), expected) ->
-                                                        let actual, argumentCode, cleanup =
-                                                            managedArgument locals argument expected
-
-                                                        if not (compatible expected actual) then
-                                                            abort
-                                                                "E105"
-                                                                ("Expected "
-                                                                 + format expected
-                                                                 + ", got "
-                                                                 + format actual)
-                                                                argument.Span.Start
-
-                                                        let local = allocateLocal (storageType expected)
-
-                                                        parameter.Name,
-                                                        (local, expected),
-                                                        argumentCode @ [ LocalSet local ],
-                                                        cleanup)
-
-                                            let inlineLocals =
-                                                parts
-                                                |> List.fold
-                                                    (fun current (parameterName, binding, _, _) ->
-                                                        Map.add parameterName binding current)
-                                                    locals
-
-                                            inlineDepth <- inlineDepth + 1
-
-                                            try
-                                                let conditionType, conditionCode = expression inlineLocals condition
-
-                                                if conditionType <> Ty.Bool then
-                                                    abort "E105" "if condition must be bool" condition.Span.Start
-
-                                                let tagLocal = allocateLocal ValType.I32
-                                                let valueLocal = allocateLocal (storageType okType)
-                                                let errorLocal = allocateLocal (storageType errorType)
-
-                                                scalarizedValues.[tagLocal.Index] <-
-                                                    { TagLocal = tagLocal
-                                                      ValueLocal = valueLocal
-                                                      ErrorLocal = Some errorLocal
-                                                      SuccessType = okType
-                                                      ErrorType = Some errorType }
-
-                                                if automatic then
-                                                    if isManaged okType then
-                                                        addManagedLocal valueLocal okType
-
-                                                    if isManaged errorType then
-                                                        addManagedLocal errorLocal errorType
-
-                                                let zeroFor (ty: Ty) =
-                                                    match storageType ty with
-                                                    | ValType.F32 -> [ Constant(WasmConstant.F32 0.0f) ]
-                                                    | _ -> [ i32 0 ]
-
-                                                let resetCode =
-                                                    zeroFor okType
-                                                    @ [ LocalSet valueLocal ]
-                                                    @ zeroFor errorType
-                                                    @ [ LocalSet errorLocal ]
-
-                                                let branchCode (isOk: bool, argument: Expr) =
-                                                    let expected = if isOk then okType else errorType
-
-                                                    let actual, argumentCode =
-                                                        if automatic && isManaged expected then
-                                                            managedExpression inlineLocals argument
-                                                        else
-                                                            expression inlineLocals argument
-
-                                                    if not (compatible expected actual) then
-                                                        abort
-                                                            "E105"
-                                                            ("Expected " + format expected + ", got " + format actual)
-                                                            argument.Span.Start
-
-                                                    if isOk then
-                                                        argumentCode
-                                                        @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
-                                                    else
-                                                        argumentCode
-                                                        @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
-
-                                                let yesCode = branchCode (yesIsOk, yesArgument)
-                                                let noCode = branchCode (noIsOk, noArgument)
-
-                                                Some(
-                                                    Map.add n (tagLocal, t) locals,
-                                                    (parts |> List.collect (fun (_, _, code, _) -> code))
-                                                    @ conditionCode
-                                                    @ resetCode
-                                                    @ [ IfBlock(yesCode, noCode) ]
-                                                    @ (parts |> List.collect (fun (_, _, _, cleanup) -> cleanup))
-                                                )
-                                            finally
-                                                inlineDepth <- inlineDepth - 1
-                                        | _ -> None
-                                    | _ -> None
-                                | _ -> None
-                            | _ -> None
+                            tryScalarizeResultConstant locals n t initial
                         elif sliceCandidateNames.Contains n then
                             match t, initial.Kind with
                             | Ty.Slice declaredElement, ColonCall(receiver, methodName, [ startArg; endArg ]) when

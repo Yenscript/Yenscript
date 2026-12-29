@@ -239,7 +239,10 @@ compiler; see [roadmap.md](roadmap.md).
   `defer`/managed-cleanup path as `return`, retains managed payloads under
   automatic ownership, and reuses scalarized result/option locals without
   adding result-record allocations. `result<void, E>` with `ok()` and
-  `expr?;` as an inspected expression statement are supported.
+  `expr?;` as an inspected expression statement are supported. The
+  named-function inliner keeps inlining functions containing `?` by giving
+  each inlined call its own result exit target instead of returning from the
+  caller.
 - Embedded filesystem functions in `operating_system`: text read/write/append,
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,
