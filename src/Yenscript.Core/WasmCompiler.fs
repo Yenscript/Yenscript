@@ -6710,20 +6710,30 @@ module WasmCompiler =
                             "Compare option/result payloads only after unwrapping, not the wrappers"
                             expr.Span.Start
 
-                    if owner.IsNone && (op = "/" || op = "%") && lt = Ty.Int then
-                        match right.Kind with
-                        | Name divisor ->
-                            let constantNonZero =
-                                match tryConstEval right with
-                                | Some(CVInt value) -> value <> 0
-                                | _ -> false
+                    let isUserModule =
+                        owner
+                        |> Option.exists (fun reference -> not (WasmPackages.isBuiltin reference))
 
-                            if not constantNonZero && not (divisorSafeNames.Contains divisor) then
+                    if (owner.IsNone || isUserModule) && (op = "/" || op = "%") && lt = Ty.Int then
+                        let constantNonZero =
+                            match tryConstEval right with
+                            | Some(CVInt value) -> value <> 0
+                            | _ -> false
+
+                        if not constantNonZero then
+                            match right.Kind with
+                            | Name divisor when divisorSafeNames.Contains divisor -> ()
+                            | Name _ ->
                                 abort
                                     "E227"
                                     "Integer division requires an explicit prior check that the divisor is non-zero"
                                     right.Span.Start
-                        | _ -> ()
+                            | _ when isUserModule ->
+                                abort
+                                    "E227"
+                                    "Integer division in imported code requires a statically non-zero divisor"
+                                    right.Span.Start
+                            | _ -> ()
 
                     if lt = Ty.String then
                         match op with
