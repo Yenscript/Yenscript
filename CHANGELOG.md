@@ -110,6 +110,9 @@ compiler; see [roadmap.md](roadmap.md).
   `system.strings` byte bindings, and common trap/UTF-8 validation helpers are
   defined once in `system` and imported by `text`, `encoding`, `collections`,
   and `operating_system`.
+- Improved `E020` diagnostics: comment expectations (`//`, `/*`) are filtered
+  and missing delimiters/separators (`;`, `)`, `]`, `}`, `:`, `,`, `=`) are
+  reported as the primary missing token.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

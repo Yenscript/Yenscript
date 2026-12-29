@@ -56,7 +56,26 @@ module Lexer =
                 if stream.UserState.DepthExceeded then
                     [ nestingMessage ]
                 else
-                    describeErrors reply.Error |> List.distinct
+                    let filtered =
+                        describeErrors reply.Error
+                        |> List.filter (fun message ->
+                            message <> "Expected '//'"
+                            && message <> "Expected '/*'")
+                        |> List.distinct
+
+                    let prioritized =
+                        [ "Expected ';'"
+                          "Expected ')'"
+                          "Expected ']'"
+                          "Expected '}'"
+                          "Expected ':'"
+                          "Expected ','"
+                          "Expected '='" ]
+                        |> List.tryFind (fun expected -> List.contains expected filtered)
+
+                    match prioritized with
+                    | Some expected -> [ expected ]
+                    | None -> filtered
 
             let message =
                 if List.isEmpty messages then
