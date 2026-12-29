@@ -162,6 +162,8 @@ type TopLevel =
     | Function of FunctionDeclaration
     | Statement of Statement
     | Record of RecordDeclaration
+    /// User-declared named error type; fields follow record layout rules.
+    | ErrorDeclaration of RecordDeclaration
     | Enum of EnumDeclaration
     | Variant of VariantDeclaration
     | Unit of UnitDeclaration

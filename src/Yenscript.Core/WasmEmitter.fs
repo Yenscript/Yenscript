@@ -84,6 +84,11 @@ module WasmEmitter =
                     usesF32TableSet condition || usesF32TableSet body || usesF32TableSet step
                 | NewTable(_, _, elements) -> elements |> List.exists usesF32TableSet
                 | NewManagedTable(_, _, elements) -> elements |> List.exists usesF32TableSet
+                | NewRecord(_, fields)
+                | NewManagedRecord(_, fields) -> fields |> List.exists (fun (_, body) -> usesF32TableSet body)
+                | NewRecordTable(_, _, elements)
+                | NewManagedRecordTable(_, _, elements) ->
+                    elements |> List.exists (List.exists (fun (_, body) -> usesF32TableSet body))
                 | _ -> false)
 
         let needsF32TableSet = ir.Functions |> List.exists (fun f -> usesF32TableSet f.Body)
@@ -101,6 +106,11 @@ module WasmEmitter =
                     usesCheckedInt condition || usesCheckedInt body || usesCheckedInt step
                 | NewTable(_, _, elements) -> elements |> List.exists usesCheckedInt
                 | NewManagedTable(_, _, elements) -> elements |> List.exists usesCheckedInt
+                | NewRecord(_, fields)
+                | NewManagedRecord(_, fields) -> fields |> List.exists (fun (_, body) -> usesCheckedInt body)
+                | NewRecordTable(_, _, elements)
+                | NewManagedRecordTable(_, _, elements) ->
+                    elements |> List.exists (List.exists (fun (_, body) -> usesCheckedInt body))
                 | _ -> false)
 
         let needsCheckedInt = ir.Functions |> List.exists (fun f -> usesCheckedInt f.Body)

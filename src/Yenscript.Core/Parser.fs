@@ -36,6 +36,7 @@ module Parser =
               "break"
               "continue"
               "defer"
+              "error"
               "switch"
               "enum"
               "variant"
@@ -269,7 +270,7 @@ module Parser =
                           .>>. between
                               (symbol "{")
                               (symbol "}")
-                              (sepEndBy (name .>> symbol ":" .>>. expression) (symbol ","))
+                              (sepEndBy (name .>> symbol ":" .>>. expression) ((symbol ",") <|> (symbol ";")))
                       )
                   )
                   |>> fun (n, fields) -> RecordLiteral(n, fields)
@@ -294,7 +295,7 @@ module Parser =
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
-              pipe3 (symbol ":" >>. name) arguments getPosition (fun n args finish receiver ->
+              pipe3 (symbol ":" >>. identifier) arguments getPosition (fun n args finish receiver ->
                   { Kind = ColonCall(receiver, n, args)
                     Span =
                       { Start = receiver.Span.Start
@@ -798,6 +799,24 @@ module Parser =
                       Fields = fields
                       Span = span start finish })
 
+    let internal errorDeclaration =
+        pipe3
+            getPosition
+            (keyword "error"
+             >>. pipe2
+                 name
+                 (between
+                     (symbol "{")
+                     (symbol "}")
+                     (sepEndBy (name .>> symbol ":" .>>. typeRef) ((symbol ";") <|> (symbol ","))))
+                 (fun n fields -> n, fields))
+            getPosition
+            (fun start (n, fields) finish ->
+                TopLevel.ErrorDeclaration
+                    { Name = n
+                      Fields = fields
+                      Span = span start finish })
+
     let internal enumDeclaration =
         pipe3
             getPosition
@@ -919,6 +938,7 @@ module Parser =
             <|> importNames
             <|> uncheckedArithmeticDirective
             <|> recordDeclaration
+            <|> errorDeclaration
             <|> enumDeclaration
             <|> variantDeclaration
             <|> unitDeclaration

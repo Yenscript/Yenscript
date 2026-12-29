@@ -991,3 +991,64 @@ fn main() {
 """
 
         Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))
+
+    [<Fact>]
+    let ``custom error lowering matches record result WAT`` () =
+        let errorSource =
+            """
+@AutomaticOwnershipManagment;
+error Detailed {
+    code: int;
+    count: int;
+}
+fn make(value: int): result<int, Detailed> {
+    return err(Detailed { code: value; count: 7 });
+}
+fn main() {
+    const outcome: result<int, Detailed> = make(4);
+    if (outcome:IsErr()) {
+        const detail: Detailed = outcome:UnwrapErr();
+        const _code: int = detail.code;
+        const _count: int = detail.count;
+    }
+}
+"""
+
+        let recordSource = errorSource.Replace("error Detailed", "record Detailed")
+        let errorWat = compileWat errorSource
+
+        Assert.Equal(normalizedWat errorWat, normalizedWat (compileWat recordSource))
+        Assert.DoesNotContain("Detailed", errorWat)
+        Assert.DoesNotContain("call_indirect", errorWat)
+        Assert.DoesNotContain("exception", errorWat)
+
+    [<Fact>]
+    let ``custom error managed string fields participate in automatic ownership`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+error Detailed {
+    message: string;
+    code: int;
+}
+fn fail(): result<int, Detailed> {
+    const message: string = "oops";
+    return err(Detailed { message: message, code: 7 });
+}
+fn main() {
+    const outcome: result<int, Detailed> = fail();
+    if (outcome:IsErr()) {
+        const detail: Detailed = outcome:UnwrapErr();
+        console:print(detail.message);
+        console:print(convert:intToString(detail.code));
+    }
+}
+"""
+
+        let wat = compileWat source
+        Assert.Contains("managed_retain", wat)
+        Assert.Contains("managed_release", wat)
+        Assert.DoesNotContain("Detailed", wat)
+        Assert.DoesNotContain("call_indirect", wat)

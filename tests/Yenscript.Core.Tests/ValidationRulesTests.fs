@@ -389,3 +389,99 @@ fn main() {
         with
         | Ok _ -> ()
         | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``custom errors are nominal and validate their fields`` () =
+        let valid =
+            """
+error InsufficientBalance {
+    available: int;
+    required: int;
+}
+error EmptyError { }
+fn withdraw(balance: int, amount: int): result<int, InsufficientBalance> {
+    if (balance < amount) {
+        return err(InsufficientBalance { available: balance, required: amount });
+    }
+    return ok(balance - amount);
+}
+fn main() {
+    const outcome: result<int, InsufficientBalance> = withdraw(5, 10);
+    if (outcome:IsErr()) {
+        const detail: InsufficientBalance = outcome:UnwrapErr();
+        const _: int = detail.required;
+    }
+    const _: EmptyError = EmptyError { };
+}
+"""
+
+        compileOk valid |> ignore
+
+        expectCode
+            "E105"
+            "error First { x: int; } error Second { x: int; } fn main() { const value: Second = First { x: 1 }; }"
+
+        expectCode
+            "E105"
+            "error Failure { x: int; } record FailureRecord { x: int; } fn main() { const value: FailureRecord = Failure { x: 1 }; }"
+
+        expectCode
+            "E105"
+            "error Failure { x: int; } record FailureRecord { x: int; } fn main() { const value: Failure = FailureRecord { x: 1 }; }"
+
+        expectCode "E026" "error Invalid { x: int; x: int; } fn main() { }"
+        expectCode "E219" "error Pair { x: int; y: int; } fn main() { const value: Pair = Pair { x: 1 }; }"
+        expectCode "E219" "error Pair { x: int; } fn main() { const value: Pair = Pair { x: 1, y: 2 }; }"
+
+        expectCode
+            "E106"
+            "error Pair { x: int; } fn main() { const value: Pair = Pair { x: 1 }; const y: int = value.y; }"
+
+        expectCode
+            "E225"
+            "error Failure { x: int; } fn make(): result<int, Failure> { return ok(1); } fn main() { make(); }"
+
+    [<Fact>]
+    let ``error declarations and literals accept semicolon and comma fields`` () =
+        let source =
+            """
+error Fields {
+    first: int,
+    second: int;
+    third: int,
+}
+fn main() {
+    const value: Fields = Fields { first: 1; second: 2, third: 3 };
+    const _: int = value.third;
+}
+"""
+
+        compileOk source |> ignore
+
+    [<Fact>]
+    let ``error declarations import from modules and packages`` () =
+        let defs = "error InsufficientBalance { available: int; required: int; }"
+
+        let useSource =
+            "fn main() { const outcome: result<int, InsufficientBalance> = err(InsufficientBalance { available: 4, required: 10 }); if (outcome:IsErr()) { const detail: InsufficientBalance = outcome:UnwrapErr(); const _: int = detail.required; } }"
+
+        for importSource in [ "from d import *;"; "from d import InsufficientBalance;" ] do
+            match
+                WasmCompiler.compileWithPackagesAndModules
+                    Map.empty
+                    (Map.ofList [ "defs.ys", defs ])
+                    ("using module \"defs.ys\" as d; " + importSource + " " + useSource)
+            with
+            | Ok _ -> ()
+            | Error diagnostics -> failwithf "%A" diagnostics
+
+        let package = "package defs; version \"0.1.0\";\n" + defs
+
+        for importSource in [ "from d import *;"; "from d import InsufficientBalance;" ] do
+            match
+                WasmCompiler.compileWithPackages
+                    (Map.ofList [ "defs.ysp", package ])
+                    ("using package \"defs.ysp\" as d; " + importSource + " " + useSource)
+            with
+            | Ok _ -> ()
+            | Error diagnostics -> failwithf "%A" diagnostics

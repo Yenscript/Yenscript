@@ -89,6 +89,7 @@ fn main() {
 ## Program structure
 
 A source file is a compilation unit containing package imports, top-level records,
+error declarations,
 compile-time constants, and top-level function declarations. Top-level items may appear in any order, except that a package must be
 registered with `using package` before a `from ... import *;` for it.
 
@@ -698,6 +699,51 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   through its tag/payload methods, keeps the tag and payload in Wasm locals. No
   temporary tagged record is allocated; values that escape or use other
   operations keep the normal representation.
+
+## Custom errors (`error`)
+
+`error` declares a nominal named error type with typed fields. Fields may be
+separated by `;` or `,`; an error may also have no fields:
+
+```yenscript
+error InsufficientBalance {
+    available: int;
+    required: int;
+}
+
+error EmptyError { }
+```
+
+Errors are constructed with named fields and integrated with `result<T, E>`:
+
+```yenscript
+fn withdraw(balance: int, amount: int): result<int, InsufficientBalance> {
+    if (balance < amount) {
+        return err(InsufficientBalance { available: balance, required: amount });
+    }
+    return ok(balance - amount);
+}
+
+const outcome: result<int, InsufficientBalance> = withdraw(5, 10);
+if (outcome:IsErr()) {
+    const detail: InsufficientBalance = outcome:UnwrapErr();
+    const required: int = detail.required;
+}
+```
+
+- Error types are nominal: two different `error` declarations are incompatible,
+  and an `error` is not interchangeable with an ordinary `record` (or vice versa),
+  even when their fields have identical names and types.
+- Duplicate fields are rejected (`E026`); missing or extra fields in an error
+  literal are rejected (`E219`); unknown field access is rejected (`E106`).
+- `error` values work with `ok`, `err`, `IsOk`, `IsErr`, `Unwrap`, and `UnwrapErr`;
+  ignoring a `result` value is still rejected (`E225`).
+- Error declarations can be imported from `.ys` modules and `.ysp` packages with
+  `from alias import *;` or `from alias import InsufficientBalance;`.
+- Lowering uses the same flat record-shaped payload as records, with no runtime
+  type metadata, exceptions, or extra wrapper instructions. Under automatic
+  ownership, managed fields such as `string` are retained and released with the
+  containing error/result value.
 
 ## Enums
 

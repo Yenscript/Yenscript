@@ -32,6 +32,21 @@ module VariantEncoding =
         else
             None
 
+/// Internal record-shaped encoding for user-declared error types.
+module ErrorEncoding =
+    [<Literal>]
+    let LayoutPrefix = "$error$"
+
+    let layoutName (errorName: string) = LayoutPrefix + errorName
+
+    let isErrorName (name: string) = name.StartsWith(LayoutPrefix)
+
+    let typeName (name: string) =
+        if isErrorName name then
+            Some(name.Substring(LayoutPrefix.Length))
+        else
+            None
+
 /// A resolved source type. Unlike `TypeRef` (syntax), package types are nominal
 /// and qualified by the package's declared name, not by the file it came from.
 [<RequireQualifiedAccess>]
@@ -109,6 +124,7 @@ module Ty =
             match VariantEncoding.caseParts name with
             | Some(variantName, caseName) -> "variant:" + variantName + "." + caseName
             | None -> "record:" + name
+        | Ty.Record name when ErrorEncoding.isErrorName name -> "error:" + defaultArg (ErrorEncoding.typeName name) name
         | Ty.Record name -> "record:" + name
         | Ty.Unit(name, _, _) when name = "" -> "unit<anonymous>"
         | Ty.Unit(name, _, _) -> "unit:" + name

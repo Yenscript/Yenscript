@@ -50,6 +50,7 @@ type WasmPackage =
         Types: Map<string, NativeTypeInfo>
         Enums: Map<string, string list>
         Records: Map<string, RecordDeclaration>
+        Errors: Map<string, RecordDeclaration>
         Variants: Map<string, VariantDeclaration>
         Units: Map<string, UnitDeclaration>
         Module: ModuleInfo option
@@ -71,6 +72,7 @@ module WasmPackages =
         | Native of string * NativeTypeInfo
         | Enum of string * string list
         | Record of RecordDeclaration
+        | ErrorDecl of RecordDeclaration
         | Variant of VariantDeclaration
         | Unit of UnitDeclaration
 
@@ -191,6 +193,10 @@ module WasmPackages =
              >>= function
                  | TopLevel.Record r -> preturn (Record r)
                  | _ -> fail "expected a record declaration")
+        <|> (Parser.errorDeclaration
+             >>= function
+                 | TopLevel.ErrorDeclaration r -> preturn (ErrorDecl r)
+                 | _ -> fail "expected an error declaration")
         <|> (Parser.variantDeclaration
              >>= function
                  | TopLevel.Variant v -> preturn (Variant v)
@@ -243,6 +249,7 @@ module WasmPackages =
                     | Native(n, _)
                     | Enum(n, _) -> n
                     | Record r -> r.Name
+                    | ErrorDecl r -> r.Name
                     | Variant v -> v.Name
                     | Unit u -> u.Name)
 
@@ -261,6 +268,7 @@ module WasmPackages =
                             )
                         | Enum(_, cases) -> not (unique cases)
                         | Record r -> not (unique (r.Fields |> List.map fst))
+                        | ErrorDecl r -> not (unique (r.Fields |> List.map fst))
                         | Variant v ->
                             not (
                                 unique (v.Cases |> List.map (fun c -> c.Name))
@@ -333,6 +341,12 @@ module WasmPackages =
                             | Record r -> Some(r.Name, r)
                             | _ -> None)
                         |> Map.ofList
+                      Errors =
+                        decls
+                        |> List.choose (function
+                            | ErrorDecl r -> Some(r.Name, r)
+                            | _ -> None)
+                        |> Map.ofList
                       Variants =
                         decls
                         |> List.choose (function
@@ -363,6 +377,12 @@ module WasmPackages =
                 | TopLevel.Record r -> Some r
                 | _ -> None)
 
+        let errors =
+            syntax.Members
+            |> List.choose (function
+                | TopLevel.ErrorDeclaration r -> Some r
+                | _ -> None)
+
         let enums =
             syntax.Members
             |> List.choose (function
@@ -389,6 +409,15 @@ module WasmPackages =
             if group.Length > 1 then
                 addDiagnostic "E112" ("Duplicate module record: " + name) group.[1].Span.Start
 
+        for name, group in errors |> List.groupBy (fun r -> r.Name) do
+            if group.Length > 1 then
+                addDiagnostic "E112" ("Duplicate module error: " + name) group.[1].Span.Start
+
+        for errorDecl in errors do
+            for fieldName, group in errorDecl.Fields |> List.groupBy fst do
+                if group.Length > 1 then
+                    addDiagnostic "E026" ("Duplicate error field: " + fieldName) errorDecl.Span.Start
+
         for name, group in enums |> List.groupBy (fun e -> e.Name) do
             if group.Length > 1 then
                 addDiagnostic "E112" ("Duplicate module enum: " + name) group.[1].Span.Start
@@ -400,6 +429,7 @@ module WasmPackages =
             | TopLevel.UsingPackage _
             | TopLevel.Variant _
             | TopLevel.Unit _
+            | TopLevel.ErrorDeclaration _
             | TopLevel.UsingModule _
             | TopLevel.ImportAll _
             | TopLevel.ImportNames _
@@ -440,6 +470,7 @@ module WasmPackages =
                   Types = Map.empty
                   Enums = enums |> List.map (fun e -> e.Name, e.Cases) |> Map.ofList
                   Records = records |> List.map (fun r -> r.Name, r) |> Map.ofList
+                  Errors = errors |> List.map (fun r -> r.Name, r) |> Map.ofList
                   Variants =
                     syntax.Members
                     |> List.choose (function

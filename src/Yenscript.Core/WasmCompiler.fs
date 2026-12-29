@@ -344,7 +344,11 @@ module WasmCompiler =
         let tryPackageRecord reference name =
             let p = packages.[reference]
 
-            canonicalName reference (Map.keys p.Records) name |> Option.map Ty.Record
+            match canonicalName reference (Map.keys p.Records) name with
+            | Some recordName -> Some(Ty.Record recordName)
+            | None ->
+                canonicalName reference (Map.keys p.Errors) name
+                |> Option.map (fun errorName -> Ty.Record(ErrorEncoding.layoutName errorName))
 
         match typeRef with
         | TableType element ->
@@ -425,6 +429,16 @@ module WasmCompiler =
             match resolveUnit (Set.singleton name) unit.Definition with
             | Ty.Unit(_, baseType, dimensions) -> Ty.Unit(name, baseType, dimensions)
             | primitive -> Ty.Unit(name, primitive, Map.ofList [ name, 1 ])
+        | NamedType [ name ] when
+            syntax.Members
+            |> List.exists (function
+                | TopLevel.ErrorDeclaration e -> e.Name = name
+                | _ -> false)
+            || packages
+               |> Map.toList
+               |> List.exists (fun (_, package) -> Map.containsKey name package.Errors)
+            ->
+            Ty.Record(ErrorEncoding.layoutName name)
         | NamedType [ name ] when
             syntax.Members
             |> List.exists (function
@@ -581,6 +595,7 @@ module WasmCompiler =
                                     span.Start
                         | Function _ -> Ok(aliases, imported)
                         | Record _ -> Ok(aliases, imported)
+                        | ErrorDeclaration _ -> Ok(aliases, imported)
                         | Enum _ -> Ok(aliases, imported)
                         | Variant _ -> Ok(aliases, imported)
                         | Unit _ -> Ok(aliases, imported)
@@ -805,6 +820,37 @@ module WasmCompiler =
             [ for name, group in records |> List.groupBy (fun r -> r.Name) do
                   if group.Length > 1 then
                       yield diagnostic "E112" ("Duplicate record: " + name) group.[1].Span.Start
+              for errorDecl in
+                  syntax.Members
+                  |> List.choose (function
+                      | TopLevel.ErrorDeclaration e -> Some e
+                      | _ -> None) do
+                  if containsCyrillic errorDecl.Name then
+                      yield
+                          diagnostic
+                              "E213"
+                              ("Cyrillic characters are not allowed in error names: " + errorDecl.Name)
+                              errorDecl.Span.Start
+
+                  for fieldName, _ in errorDecl.Fields do
+                      if containsCyrillic fieldName then
+                          yield
+                              diagnostic
+                                  "E213"
+                                  ("Cyrillic characters are not allowed in error field names: " + fieldName)
+                                  errorDecl.Span.Start
+
+                  for fieldName, group in errorDecl.Fields |> List.groupBy fst do
+                      if group.Length > 1 then
+                          yield diagnostic "E026" ("Duplicate error field: " + fieldName) errorDecl.Span.Start
+              for name, group in
+                  syntax.Members
+                  |> List.choose (function
+                      | TopLevel.ErrorDeclaration e -> Some e
+                      | _ -> None)
+                  |> List.groupBy (fun e -> e.Name) do
+                  if group.Length > 1 then
+                      yield diagnostic "E112" ("Duplicate error: " + name) group.[1].Span.Start
               for r in records do
                   if containsCyrillic r.Name then
                       yield
@@ -1516,24 +1562,71 @@ module WasmCompiler =
                         (([ "__tag", Ty.Int ]) @ variantFields variant)
                         |> List.mapi (fun index field -> makeRecordField index field)
                     | None ->
-                        (syntax.Members
-                         |> List.tryPick (function
-                             | Record r when r.Name = name -> Some r
-                             | _ -> None))
-                        |> Option.orElseWith (fun () ->
-                            packages
-                            |> Map.toList
-                            |> List.tryPick (fun (_, package) -> Map.tryFind name package.Records))
-                        |> Option.defaultWith (fun () -> abort "E102" ("Unknown record: " + name) pos)
-                        |> fun r ->
-                            r.Fields
-                            |> List.mapi (fun index (fieldName, fieldType) ->
-                                let t = primitive pos fieldType
+                        match ErrorEncoding.typeName name with
+                        | Some errorName ->
+                            (syntax.Members
+                             |> List.tryPick (function
+                                 | TopLevel.ErrorDeclaration e when e.Name = errorName -> Some e
+                                 | _ -> None))
+                            |> Option.orElseWith (fun () ->
+                                packages
+                                |> Map.toList
+                                |> List.tryPick (fun (_, package) -> Map.tryFind errorName package.Errors))
+                            |> Option.defaultWith (fun () -> abort "E102" ("Unknown error: " + errorName) pos)
+                            |> fun r ->
+                                r.Fields
+                                |> List.mapi (fun index (fieldName, fieldType) ->
+                                    let t = primitive pos fieldType
 
-                                if t = Ty.Void then
-                                    abort "E104" "A record field cannot have type void" pos
+                                    if t = Ty.Void then
+                                        abort "E104" "An error field cannot have type void" pos
 
-                                makeRecordField index (fieldName, t))
+                                    makeRecordField index (fieldName, t))
+                        | None ->
+                            (syntax.Members
+                             |> List.tryPick (function
+                                 | Record r when r.Name = name -> Some r
+                                 | _ -> None))
+                            |> Option.orElseWith (fun () ->
+                                packages
+                                |> Map.toList
+                                |> List.tryPick (fun (_, package) -> Map.tryFind name package.Records))
+                            |> Option.defaultWith (fun () -> abort "E102" ("Unknown record: " + name) pos)
+                            |> fun r ->
+                                r.Fields
+                                |> List.mapi (fun index (fieldName, fieldType) ->
+                                    let t = primitive pos fieldType
+
+                                    if t = Ty.Void then
+                                        abort "E104" "A record field cannot have type void" pos
+
+                                    makeRecordField index (fieldName, t))
+
+            let tryErrorLayoutName (name: string) =
+                if
+                    syntax.Members
+                    |> List.exists (function
+                        | TopLevel.ErrorDeclaration e -> e.Name = name
+                        | _ -> false)
+                then
+                    Some(ErrorEncoding.layoutName name)
+                elif
+                    (match owner with
+                     | Some reference ->
+                         packages
+                         |> Map.tryFind reference
+                         |> Option.exists (fun package -> package.Errors.ContainsKey name)
+                     | None -> false)
+                then
+                    Some(ErrorEncoding.layoutName name)
+                else
+                    packages
+                    |> Map.toList
+                    |> List.tryPick (fun (reference, package) ->
+                        if Map.containsKey name package.Errors && importHasName imported reference name then
+                            Some(ErrorEncoding.layoutName name)
+                        else
+                            None)
 
             let recordField (name: string) (fieldName: string) (pos: Position) =
                 recordFields name pos
@@ -3713,7 +3806,8 @@ module WasmCompiler =
 
                     Ty.Record(VariantEncoding.layoutName variant.Name), code
                 | RecordLiteral(name, fields) ->
-                    let def = recordFields name expr.Span.Start
+                    let layoutName = defaultArg (tryErrorLayoutName name) name
+                    let def = recordFields layoutName expr.Span.Start
                     let given = fields |> List.map fst
 
                     if List.distinct given |> List.length <> given.Length then
@@ -3751,7 +3845,7 @@ module WasmCompiler =
 
                     let temp = allocateLocal ValType.I32
 
-                    Ty.Record name,
+                    Ty.Record layoutName,
                     [ (if automatic then
                            NewManagedRecord(temp, fieldCodes)
                        else
@@ -9761,6 +9855,8 @@ module WasmCompiler =
                         |> List.choose (function
                             | Variant variant when importHasName imports reference variant.Name ->
                                 Some(Variant variant)
+                            | TopLevel.ErrorDeclaration errorDecl when importHasName imports reference errorDecl.Name ->
+                                Some(TopLevel.ErrorDeclaration errorDecl)
                             | Unit unit when importHasName imports reference unit.Name -> Some(Unit unit)
                             | _ -> None))
                     |> Option.defaultValue []
@@ -9856,6 +9952,7 @@ module WasmCompiler =
                 || typeRef f.ReturnType
                 || List.exists checkStatement f.Body
             | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
+            | ErrorDeclaration r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
             | Enum _ -> false
             | Variant variant ->
                 variant.Cases

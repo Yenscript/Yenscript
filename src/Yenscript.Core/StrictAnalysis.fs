@@ -448,6 +448,9 @@ module StrictAnalysis =
             | Record record ->
                 identifiers.Add(record.Name) |> ignore
                 record.Fields |> List.iter (fun (_, typeRef) -> addTypeRef typeRef)
+            | TopLevel.ErrorDeclaration errorDecl ->
+                identifiers.Add(errorDecl.Name) |> ignore
+                errorDecl.Fields |> List.iter (fun (_, typeRef) -> addTypeRef typeRef)
             | Enum enumDecl ->
                 identifiers.Add(enumDecl.Name) |> ignore
                 enumDecl.Cases |> List.iter (fun name -> identifiers.Add(name) |> ignore)
