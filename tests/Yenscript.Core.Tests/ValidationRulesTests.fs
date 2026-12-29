@@ -282,3 +282,17 @@ fn main() {
         match WasmCompiler.compile nonExhaustive with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E214")
         | Ok _ -> failwith "Expected a non-exhaustive switch diagnostic"
+
+    [<Fact>]
+    let ``duplicate declarations and conflicting directives have dedicated codes`` () =
+        match Parser.parse "@AutomaticOwnershipManagment; @ManualOwnershipManagment; fn main() {}" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E027")
+        | Ok _ -> failwith "Expected E027"
+
+        match WasmCompiler.compile "enum E { A, A } fn main() {}" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E025")
+        | Ok _ -> failwith "Expected E025"
+
+        match WasmCompiler.compile "record R { x: int; x: int; } fn main() {}" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E026")
+        | Ok _ -> failwith "Expected E026"

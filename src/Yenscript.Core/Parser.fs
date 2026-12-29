@@ -1015,7 +1015,83 @@ module Parser =
 
         found
 
+    let private directiveDiagnostics (source: string) =
+        let text = withoutCommentsAndStrings source
+        let matches =
+            System.Text.RegularExpressions.Regex.Matches(
+                text,
+                @"@(AutomaticOwnershipManag(?:e)?ment|ManualOwnershipManag(?:e)?ment|CheckedArithmetic|UncheckedArithmetic);"
+            )
+        let diagnostics = ResizeArray<Diagnostic>()
+        let mutable ownership: string option = None
+        let mutable arithmetic: string option = None
+
+        let positionAt index =
+            let mutable line = 1
+            let mutable column = 1
+            for i in 0 .. index - 1 do
+                if text.[i] = '\n' then
+                    line <- line + 1
+                    column <- 1
+                else
+                    column <- column + 1
+            { Line = line; Column = column }
+
+        for matched in matches do
+            let name = matched.Groups.[1].Value
+            let isOwnership = name.StartsWith("Automatic") || name.StartsWith("Manual")
+
+            if isOwnership then
+                match ownership with
+                | Some previous when previous <> name ->
+                    diagnostics.Add(
+                        { Severity = Severity.Error
+                          Code = "E027"
+                          Message = "Conflicting ownership directives"
+                          Position = positionAt matched.Index
+                          EndPosition = None
+                          File = None }
+                    )
+                | Some _ ->
+                    diagnostics.Add(
+                        { Severity = Severity.Error
+                          Code = "E027"
+                          Message = "Duplicate ownership directive"
+                          Position = positionAt matched.Index
+                          EndPosition = None
+                          File = None }
+                    )
+                | None -> ()
+                ownership <- Some name
+            else
+                match arithmetic with
+                | Some previous when previous <> name ->
+                    diagnostics.Add(
+                        { Severity = Severity.Error
+                          Code = "E027"
+                          Message = "Conflicting arithmetic directives"
+                          Position = positionAt matched.Index
+                          EndPosition = None
+                          File = None }
+                    )
+                | Some _ ->
+                    diagnostics.Add(
+                        { Severity = Severity.Error
+                          Code = "E027"
+                          Message = "Duplicate arithmetic directive"
+                          Position = positionAt matched.Index
+                          EndPosition = None
+                          File = None }
+                    )
+                | None -> ()
+                arithmetic <- Some name
+
+        List.ofSeq diagnostics
+
     let parse source : Result<CompilationUnit, Diagnostic list> =
+        match directiveDiagnostics source with
+        | diagnostics when not diagnostics.IsEmpty -> Result.Error diagnostics
+        | _ ->
         match runDiagnostic "E020" compilationUnit source with
         | Result.Error [ diagnostic ] when diagnostic.Code = "E020" ->
             let danglingPipeline =

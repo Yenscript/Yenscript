@@ -646,7 +646,7 @@ module WasmCompilerTests =
     [<InlineData("record V { x: int; } fn main() { const a: V = V { x: 1 }; const n: int = a.y; }", "E106")>]
     [<InlineData("fn main() { const a: Missing = Missing { x: 1 }; }", "E102")>]
     [<InlineData("record V { x: int; } record V { y: int; } fn main() {}", "E112")>]
-    [<InlineData("record V { x: int; x: int; } fn main() {}", "E112")>]
+    [<InlineData("record V { x: int; x: int; } fn main() {}", "E026")>]
     [<InlineData("record V { x: int; } fn main() { const a: V = V { x: 1 }; a = V { x: 2 }; }", "E218")>]
     let ``record errors are diagnosed`` source code =
         match WasmCompiler.compile source with

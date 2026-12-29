@@ -742,7 +742,15 @@ module WasmCompiler =
 
                   for fieldName, group in r.Fields |> List.groupBy fst do
                       if group.Length > 1 then
-                          yield diagnostic "E112" ("Duplicate record field: " + fieldName) r.Span.Start ]
+                          yield diagnostic "E026" ("Duplicate record field: " + fieldName) r.Span.Start
+              for variant in syntax.Members |> List.choose (function | Variant v -> Some v | _ -> None) do
+                  for caseName, group in variant.Cases |> List.groupBy (fun c -> c.Name) do
+                      if group.Length > 1 then
+                          yield diagnostic "E025" ("Duplicate variant case: " + caseName) group.[1].Span.Start
+                  for case in variant.Cases do
+                      for fieldName, group in case.Fields |> List.groupBy fst do
+                          if group.Length > 1 then
+                              yield diagnostic "E026" ("Duplicate variant field: " + fieldName) case.Span.Start ]
 
         if errors.IsEmpty then Ok() else Error errors
 
@@ -770,7 +778,7 @@ module WasmCompiler =
 
                   for caseName, group in e.Cases |> List.groupBy id do
                       if group.Length > 1 then
-                          yield diagnostic "E112" ("Duplicate enum case: " + caseName + " in " + e.Name) e.Span.Start
+                          yield diagnostic "E025" ("Duplicate enum case: " + caseName + " in " + e.Name) e.Span.Start
 
                   for caseName in e.Cases do
                       if containsCyrillic caseName then

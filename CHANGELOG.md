@@ -122,6 +122,9 @@ compiler; see [roadmap.md](roadmap.md).
   narrowing with `|> Case`, static rejection of fields absent from the selected
   case, and a compile-time tag + flat payload layout without runtime type
   metadata.
+- Added dedicated `E025` duplicate enum/variant case, `E026` duplicate
+  record/variant field, and `E027` duplicate/conflicting directive diagnostics
+  with source-span positions.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
