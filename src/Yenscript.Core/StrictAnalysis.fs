@@ -243,6 +243,10 @@ module StrictAnalysis =
                 | Name tableName when ignoreCaseEquals methodName "Append" || ignoreCaseEquals methodName "Resize" ->
                     invalidateViews tableName
                 | _ -> ()
+            | RangeSlice(receiver, startIndex, endIndex, _) ->
+                walkExpr receiver
+                startIndex |> Option.iter walkExpr
+                endIndex |> Option.iter walkExpr
             | Table elements -> elements |> List.iter walkExpr
             | Binary(_, left, right) ->
                 walkExpr left
@@ -347,6 +351,10 @@ module StrictAnalysis =
             | ColonCall(receiver, name, arguments) ->
                 addExpr receiver
                 arguments |> List.iter addExpr
+            | RangeSlice(receiver, startIndex, endIndex, _) ->
+                addExpr receiver
+                startIndex |> Option.iter addExpr
+                endIndex |> Option.iter addExpr
             | Table elements -> elements |> List.iter addExpr
             | Binary(_, left, right) ->
                 addExpr left

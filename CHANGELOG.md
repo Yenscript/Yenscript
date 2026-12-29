@@ -255,6 +255,20 @@ compiler; see [roadmap.md](roadmap.md).
   evaluate bounds once, support int/unit-over-int types, immutable loop
   variables, labels, `break`/`continue`, `defer`, and automatic ownership with
   no heap allocation, including a safe stop at `int.MaxValue`.
+- Reworked slices around a real `RangeSlice` AST node (no `__Slice` helper
+  methods) and added open-ended/full forms `table[start..]`, `table[..]`, and
+  the half-open open-start form `table[..end]`. Inclusive bounds with a known
+  constant end skip the runtime `end + 1` overflow check.
+- Variant fields now accept every non-void type, including units, strings,
+  tables, records, custom errors, and other variants, with value semantics and
+  automatic-ownership retain/release. Exhaustive variant switches cache the tag
+  once and omit the final comparison.
+- Folded statically known `some`/`ok`/`none`/`err` tags through `??`, `orelse`,
+  and `?`, avoiding temporary tagged-record allocation and, for known-success
+  inlined `?`, an unnecessary early-exit loop. `option`/`result` scalarization
+  now also covers integer/float units and user enums; functions with a
+  single-return `orelse` fallback are inlined through the structured
+  inline-return target; empty `defer` blocks are elided.
 - Embedded filesystem functions in `operating_system`: text read/write/append,
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,

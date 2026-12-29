@@ -51,11 +51,6 @@ module DaoWeaver =
                 Some Copy
             elif ignoreCaseEquals methodName "__FilterBy" then
                 Some Filter
-            elif
-                ignoreCaseEquals methodName "__Slice"
-                || ignoreCaseEquals methodName "__SliceInclusive"
-            then
-                Some Slice
             else
                 None
 
@@ -165,6 +160,28 @@ module DaoWeaver =
                                 rewriteExpression bound receiver,
                                 methodName,
                                 arguments |> List.map (rewriteExpression bound)
+                            ) }
+                | RangeSlice({ Kind = Name tableName }, startIndex, endIndex, inclusive) when bound.Contains tableName ->
+                    let rebuilt =
+                        { expr with
+                            Kind =
+                                RangeSlice(
+                                    { Kind = Name tableName
+                                      Span = expr.Span },
+                                    startIndex |> Option.map (rewriteExpression bound),
+                                    endIndex |> Option.map (rewriteExpression bound),
+                                    inclusive
+                                ) }
+
+                    wrapExpr Slice tableName rebuilt
+                | RangeSlice(receiver, startIndex, endIndex, inclusive) ->
+                    { expr with
+                        Kind =
+                            RangeSlice(
+                                rewriteExpression bound receiver,
+                                startIndex |> Option.map (rewriteExpression bound),
+                                endIndex |> Option.map (rewriteExpression bound),
+                                inclusive
                             ) }
                 | Table elements ->
                     { expr with

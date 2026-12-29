@@ -290,27 +290,12 @@ module Parser =
                 [ (attempt (symbol "|>" >>. expression)
                    |>> fun condition receiver -> ColonCall(receiver, "__FilterBy", [ condition ]))
                   (attempt (symbol "..=" >>. expression)
-                   |>> fun finalIndex receiver ->
-                       ColonCall(
-                           receiver,
-                           "__SliceInclusive",
-                           [ { Kind = Integer 0
-                               Span = finalIndex.Span }
-                             finalIndex ]
-                       ))
-                  (attempt (symbol ".." >>. expression)
-                   |>> fun finalIndex receiver ->
-                       ColonCall(
-                           receiver,
-                           "__Slice",
-                           [ { Kind = Integer 0
-                               Span = finalIndex.Span }
-                             finalIndex ]
-                       ))
-                  (pipe2 expression (opt (rangeOperator .>>. expression)) (fun first last receiver ->
+                   |>> fun finalIndex receiver -> RangeSlice(receiver, None, Some finalIndex, true))
+                  (attempt (symbol ".." >>. opt expression)
+                   |>> fun finalIndex receiver -> RangeSlice(receiver, None, finalIndex, false))
+                  (pipe2 expression (opt (rangeOperator .>>. opt expression)) (fun first last receiver ->
                       match last with
-                      | Some(true, finalIndex) -> ColonCall(receiver, "__SliceInclusive", [ first; finalIndex ])
-                      | Some(false, finalIndex) -> ColonCall(receiver, "__Slice", [ first; finalIndex ])
+                      | Some(inclusive, finalIndex) -> RangeSlice(receiver, Some first, finalIndex, inclusive)
                       | None -> ColonCall(receiver, "Get", [ first ]))) ]
         .>> symbol "]"
 

@@ -115,6 +115,10 @@ module ScalarReplacement =
                 | _ ->
                     walkExpr receiver
                     arguments |> List.iter walkExpr
+            | RangeSlice(receiver, startIndex, endIndex, _) ->
+                walkExpr receiver
+                startIndex |> Option.iter walkExpr
+                endIndex |> Option.iter walkExpr
             | Table elements -> elements |> List.iter walkExpr
             | Binary(_, left, right) ->
                 walkExpr left
@@ -205,8 +209,6 @@ module ScalarReplacement =
             ignoreCaseEquals name "Get"
             || ignoreCaseEquals name "GetView"
             || ignoreCaseEquals name "Set"
-            || ignoreCaseEquals name "__Slice"
-            || ignoreCaseEquals name "__SliceInclusive"
             || ignoreCaseEquals name "__FilterBy"
 
         let rec walkBlock (statements: Statement list) =
@@ -288,6 +290,16 @@ module ScalarReplacement =
                 | _ ->
                     walkExpr receiver
                     arguments |> List.iter walkExpr
+            | RangeSlice(receiver, startIndex, endIndex, _) ->
+                match receiver.Kind with
+                | Name name ->
+                    increment allowedRefs name
+                    startIndex |> Option.iter walkExpr
+                    endIndex |> Option.iter walkExpr
+                | _ ->
+                    walkExpr receiver
+                    startIndex |> Option.iter walkExpr
+                    endIndex |> Option.iter walkExpr
             | Table elements -> elements |> List.iter walkExpr
             | Binary(_, left, right) ->
                 walkExpr left

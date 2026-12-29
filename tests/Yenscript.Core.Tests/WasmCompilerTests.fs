@@ -1466,6 +1466,137 @@ fn main() {
         Assert.Equal(0, Regex.Matches(work.Value, @"call \$alloc\b").Count)
 
     [<Fact>]
+    let ``open-ended and full slices are scalarized without descriptors`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+fn main() {
+    const values: table<int> = {1, 2, 3};
+    const tail: slice<int> = values[1..];
+    const head: slice<int> = values[..2];
+    const all: slice<int> = values[..];
+    const total: int = tail:Get(0) + head:Get(0) + all.Length;
+}
+"""
+
+        let wat = compileWat source
+        let main = Regex.Match(wat, @"(?s)\(func \$f\d+_main\b.*?\n  \)")
+        Assert.True(main.Success)
+        Assert.Equal(1, Regex.Matches(main.Value, @"call \$managed_alloc\b").Count)
+
+    [<Fact>]
+    let ``literal option and result constructors fold through new operators`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+unit Count = int;
+error Failure { code: int; }
+export fn choose(): int {
+    const a: int = some(7) ?? 0;
+    const b: int = none() ?? 8;
+    const c: int = ok(5) ?? 9;
+    const d: int = some(3) orelse { return 99; };
+    return a + b + c + d;
+}
+export fn pickr(): result<int, Failure> {
+    const value: int = ok(5)?;
+    return ok(value);
+}
+export fn unitOption(): int {
+    const value: Count = Count(4);
+    const maybe: option<Count> = some(value);
+    if (maybe:IsSome()) {
+        const unwrapped: Count = maybe:Unwrap();
+        return int(unwrapped);
+    }
+    return 0;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+        let choose = Regex.Match(wat, @"(?s)\(func \$f\d+_choose\b.*?\n  \)")
+        Assert.True(choose.Success)
+        Assert.DoesNotContain("managed_alloc", choose.Value)
+        Assert.DoesNotContain("loop", choose.Value)
+
+        let pickr = Regex.Match(wat, @"(?s)\(func \$f\d+_pickr\b.*?\n  \)")
+        Assert.True(pickr.Success)
+        Assert.DoesNotContain("loop", pickr.Value)
+        Assert.Equal(1, Regex.Matches(pickr.Value, @"call \$managed_alloc\b").Count)
+
+        let unitOption = Regex.Match(wat, @"(?s)\(func \$f\d+_unitOption\b.*?\n  \)")
+        Assert.True(unitOption.Success)
+        Assert.DoesNotContain("managed_alloc", unitOption.Value)
+
+    [<Fact>]
+    let ``exhaustive variant switch loads the tag once and omits the final comparison`` () =
+        let source =
+            """
+variant V { A { x: int; }, B { y: int; } }
+export fn pickv(v: V): int {
+    switch (v) {
+        |> A => { return v.x; }
+        |> B => { return v.y; }
+    }
+    return 0;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+        let pickv = Regex.Match(wat, @"(?s)\(func \$f\d+_pickv\b.*?\n  \)")
+        Assert.True(pickv.Success)
+        Assert.Equal(1, Regex.Matches(pickv.Value, @"i32\.load offset=0\b").Count)
+        Assert.Equal(1, Regex.Matches(pickv.Value, @"\bif\b").Count)
+
+    [<Fact>]
+    let ``empty defer is elided`` () =
+        let withDefer =
+            """
+using package system;
+from system import *;
+fn main() {
+    console:print("body");
+    defer { }
+}
+"""
+
+        let withoutDefer =
+            """
+using package system;
+from system import *;
+fn main() {
+    console:print("body");
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat withoutDefer), normalizedWat (compileWat withDefer))
+
+    [<Fact>]
+    let ``functions with orelse-return fallbacks are inlined`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+error Failure { code: int; }
+fn make(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+fn choose(flag: bool): result<int, Failure> {
+    const value: int = make(flag) orelse return err(Failure { code: 99 });
+    return ok(value);
+}
+fn main() {
+    const a: result<int, Failure> = choose(true);
+    const b: result<int, Failure> = choose(false);
+}
+"""
+
+        let wat = compileWat source
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+_choose\b"))
+
+    [<Fact>]
     let ``functions containing error propagation are inlined`` () =
         let source =
             """

@@ -46,6 +46,11 @@ const state: EntityState = Moving { speed: 1.5, direction: 2.0 };
 
 Values use a flat compile-time layout (tag + payload slots); there is no runtime
 type metadata or dynamic dispatch. Switch exhaustiveness knows every case.
+Fields may have any non-void type, including units, strings, tables, records,
+custom errors, and other variants. Value semantics, managed retains/releases,
+and record copies apply to those fields like ordinary record fields. Switch
+lowering loads a variant tag once per switch and, for an exhaustive switch
+without `else`, uses the final remaining case without another comparison.
 Inside a `switch` arm introduced with `|> Case`, the discriminant is narrowed to
 that case and only its fields may be read:
 
@@ -503,6 +508,8 @@ fn main() {
 - Lowering is a static AST/IR transformation: deferred blocks are inserted at their
   exit points as ordinary instructions. No closure, heap allocation, or
   `call_indirect` table is created.
+- Empty deferred blocks are elided entirely instead of being registered as
+  no-op cleanup entries.
 - A WASM trap stops execution immediately; deferred blocks do not run during a trap.
   Defers are local to the executing task and introduce no synchronization.
 - In automatic ownership mode, local releases are emitted after the deferred blocks,
@@ -734,6 +741,10 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   `break`, `continue`, and `defer`. Leaving through `orelse` runs active
   `defer` blocks and automatic-ownership cleanup just like the corresponding
   direct control-flow statement.
+- A fallback consisting of a single `return expr` participates in named-function
+  inlining when the containing function otherwise meets the inliner criteria.
+  The inlined early return uses the existing structured inline-return target,
+  so no closure or heap allocation is introduced.
 - `orelse` has the lowest expression precedence. The postfix `?` binds more
   tightly than both `??` and `orelse`, so `fetchNested()? ?? defaultVal` and
   `fetchNested()? orelse return err(...)` are unambiguous. Using either
@@ -742,9 +753,10 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.
-- As a scalar-replacement optimization, a `const` option/result local with a
-  primitive payload, initialized directly with a constructor and read only
-  through its tag/payload methods, keeps the tag and payload in Wasm locals. No
+- As a scalar-replacement optimization, a `const` option/result local with an
+  `int`, `bool`, `float`, enum, user-enum, or integer/float unit payload,
+  initialized directly with a constructor and read only through its tag/payload
+  methods, keeps the tag and payload in Wasm locals. No
   temporary tagged record is allocated; values that escape or use other
   operations keep the normal representation. In manual and automatic ownership
   mode, the same lowering also scalarizes a supported result-returning package
@@ -753,6 +765,13 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   temporary result record when the result is consumed only through its methods.
   Built-in validation APIs are thin wrappers around private helpers so their
   success and error branches can participate in this lowering.
+- Literal constructors with statically known tags are folded through `??`,
+  `orelse`, and `?`: successful `some`/`ok` payload paths become the payload
+  without materializing a temporary tagged record, `none`/`err` paths can skip
+  the left wrapper before the fallback, and known-success `?` expressions do not
+  require an early-exit frame. `err` payloads in a discarded `??`/`orelse` left
+  operand are still evaluated and released under automatic ownership. Fallback
+  types and the required control transfer of `orelse` are still checked.
 - Zero-field records and custom errors are represented without a heap
   allocation; copying them is free, and an empty error payload does not
   allocate.
@@ -1148,7 +1167,10 @@ then uses the same slice bounds as the half-open form, so
 `values[0..=values.Length - 1]` covers the whole table while an out-of-range
 `end` causes the normal controlled Wasm trap. The open-start shorthand
 `values[..=end]` uses zero as `start`; `values[..end]` is the corresponding
-half-open shorthand.
+half-open shorthand. A missing end bound means the current table length:
+`values[start..]` slices from `start` to the end, and `values[..]` covers the
+whole table. An inclusive bound with a compile-time-known value below
+`2147483647` omits the runtime overflow check.
 
 As with `option`/`result`, a non-escaping local `const` slice initialized directly
 from `table[start..end]` or `table[start..=end]` and used only through

@@ -112,9 +112,6 @@ module WasmCompiler =
     let private ignoreCaseEquals (left: string) (right: string) =
         System.String.Equals(left, right, System.StringComparison.OrdinalIgnoreCase)
 
-    let private isSliceMethod (name: string) =
-        ignoreCaseEquals name "__Slice" || ignoreCaseEquals name "__SliceInclusive"
-
     /// Finds a package signature by exact name, falling back to a case-insensitive
     /// match for embedded built-in packages. User package declarations stay exact.
     let private findSignature (signatures: Map<string * string, 'a>) reference name =
@@ -1357,6 +1354,7 @@ module WasmCompiler =
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
             let inlineReturnTargets = ref (List.empty<InlineReturnTarget>)
+            let inlineReturnTypes = ref (List.empty<Ty>)
             let expressionBlockDepth = ref 0
             let currentLoopContext: (LoopTarget list * int * int) ref = ref ([], 0, 0)
 
@@ -1532,14 +1530,8 @@ module WasmCompiler =
                         let t = primitive variant.Span.Start fieldType
 
                         match t with
-                        | Ty.Int
-                        | Ty.Bool
-                        | Ty.Float -> ()
-                        | _ ->
-                            abort
-                                "E105"
-                                "Variant fields currently support only int, bool, and float"
-                                variant.Span.Start
+                        | Ty.Void -> abort "E104" "A variant field cannot have type void" variant.Span.Start
+                        | _ -> ()
 
                         match seen |> List.tryFind (fun (name, _) -> name = fieldName) with
                         | Some(_, oldType) when oldType <> t ->
@@ -2634,6 +2626,10 @@ module WasmCompiler =
                 | Coalesce(left, fallback) -> expressionBreaksOut left || expressionBreaksOut fallback
                 | OrElseControl(left, body) -> expressionBreaksOut left || loopBreaksOut body
                 | ErrorPropagation(inner) -> expressionBreaksOut inner
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    expressionBreaksOut receiver
+                    || (startIndex |> Option.exists expressionBreaksOut)
+                    || (endIndex |> Option.exists expressionBreaksOut)
                 | Member(receiver, _) -> expressionBreaksOut receiver
                 | Call(callee, arguments) -> expressionBreaksOut callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionBreaksOut receiver || any arguments
@@ -2703,6 +2699,10 @@ module WasmCompiler =
                     | Coalesce(left, fallback) -> expr left |> Option.orElseWith (fun () -> expr fallback)
                     | OrElseControl(left, body) -> expr left |> Option.orElseWith (fun () -> statements' body)
                     | ErrorPropagation(inner) -> expr inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        expr receiver
+                        |> Option.orElseWith (fun () -> startIndex |> Option.bind expr)
+                        |> Option.orElseWith (fun () -> endIndex |> Option.bind expr)
                     | LabeledBlock(_, body) -> statements' body
                     | _ -> None
 
@@ -2813,6 +2813,10 @@ module WasmCompiler =
                     | Coalesce(left, fallback) -> usesName target left || usesName target fallback
                     | OrElseControl(left, body) -> usesName target left || statementsUseName target body
                     | ErrorPropagation(inner) -> usesName target inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        usesName target receiver
+                        || (startIndex |> Option.exists (usesName target))
+                        || (endIndex |> Option.exists (usesName target))
                     | LabeledBlock(_, body) -> statementsUseName target body
                     | _ -> false
 
@@ -2852,6 +2856,10 @@ module WasmCompiler =
                     | OrElseControl(left, body) ->
                         exprOnlyFieldReads target left && statementsOnlyFieldReads target body
                     | ErrorPropagation(inner) -> exprOnlyFieldReads target inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        exprOnlyFieldReads target receiver
+                        && (startIndex |> Option.forall (exprOnlyFieldReads target))
+                        && (endIndex |> Option.forall (exprOnlyFieldReads target))
                     | LabeledBlock(_, body) -> statementsOnlyFieldReads target body
                     | _ -> true
 
@@ -3106,6 +3114,10 @@ module WasmCompiler =
                     | Coalesce(left, fallback) -> expressionHasReturn left || expressionHasReturn fallback
                     | OrElseControl(left, body) -> expressionHasReturn left || statementsHaveReturn body
                     | ErrorPropagation _ -> true
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        expressionHasReturn receiver
+                        || (startIndex |> Option.exists expressionHasReturn)
+                        || (endIndex |> Option.exists expressionHasReturn)
                     | LabeledBlock(_, body) -> statementsHaveReturn body
                     | _ -> false
 
@@ -3183,7 +3195,6 @@ module WasmCompiler =
                         if
                             ignoreCaseEquals methodName "Append"
                             || ignoreCaseEquals methodName "Resize"
-                            || isSliceMethod methodName
                             || ignoreCaseEquals methodName "__FilterBy"
                         then
                             markAllocation expr.Span.Start
@@ -3232,6 +3243,11 @@ module WasmCompiler =
                         walkExpression left
                         walkStatements body
                     | ErrorPropagation(inner) -> walkExpression inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        markAllocation expr.Span.Start
+                        walkExpression receiver
+                        startIndex |> Option.iter walkExpression
+                        endIndex |> Option.iter walkExpression
                     | LabeledBlock(_, body) -> walkStatements body
                     | _ -> ()
 
@@ -3341,6 +3357,10 @@ module WasmCompiler =
                         expr left
                         statements' body
                     | ErrorPropagation(inner) -> expr inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        expr receiver
+                        startIndex |> Option.iter expr
+                        endIndex |> Option.iter expr
                     | LabeledBlock(_, body) -> statements' body
                     | DaoReset(receiver, _) -> expr receiver
                     | _ -> ()
@@ -3439,8 +3459,17 @@ module WasmCompiler =
                     | Lambda(_, body) -> check false body
                     | DaoReset(receiver, _) -> check allowPropagation receiver
                     | Coalesce(left, fallback) -> check allowPropagation left && check allowPropagation fallback
-                    | OrElseControl _ -> false
+                    | OrElseControl(left, body) ->
+                        allowPropagation
+                        && check allowPropagation left
+                        && (match body with
+                            | [ { Kind = Return(Some value) } ] -> check allowPropagation value
+                            | _ -> false)
                     | ErrorPropagation inner -> allowPropagation && check allowPropagation inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        check allowPropagation receiver
+                        && (startIndex |> Option.forall (check allowPropagation))
+                        && (endIndex |> Option.forall (check allowPropagation))
                     | LabeledBlock _ -> false
 
                 check allowErrorPropagation expr
@@ -3481,6 +3510,10 @@ module WasmCompiler =
                 | OrElseControl(left, body) ->
                     expressionContainsErrorPropagation left
                     || List.exists statementContainsErrorPropagation body
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    expressionContainsErrorPropagation receiver
+                    || (startIndex |> Option.exists expressionContainsErrorPropagation)
+                    || (endIndex |> Option.exists expressionContainsErrorPropagation)
                 | LabeledBlock(_, body) -> List.exists statementContainsErrorPropagation body
                 | Integer _
                 | Float _
@@ -3531,6 +3564,104 @@ module WasmCompiler =
                 | BreakLabel(_, value) -> value |> Option.exists expressionContainsErrorPropagation
                 | DaoWrapped(_, _, inner)
                 | Labeled(_, inner) -> statementContainsErrorPropagation inner
+                | Break
+                | Continue
+                | ContinueLabel _ -> false
+
+            and expressionRequiresInlineControlTarget (expr: Expr) =
+                let any = List.exists expressionRequiresInlineControlTarget
+
+                match expr.Kind with
+                | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, arguments) }) when
+                    ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
+                    ->
+                    arguments |> List.exists expressionRequiresInlineControlTarget
+                | ErrorPropagation _ -> true
+                | Member(receiver, _) -> expressionRequiresInlineControlTarget receiver
+                | Call(callee, arguments) -> expressionRequiresInlineControlTarget callee || any arguments
+                | ColonCall(receiver, _, arguments) -> expressionRequiresInlineControlTarget receiver || any arguments
+                | Table elements -> any elements
+                | Binary(_, left, right) ->
+                    expressionRequiresInlineControlTarget left
+                    || expressionRequiresInlineControlTarget right
+                | Unary(_, operand) -> expressionRequiresInlineControlTarget operand
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> expressionRequiresInlineControlTarget hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, yes, no) ->
+                    expressionRequiresInlineControlTarget condition
+                    || expressionRequiresInlineControlTarget yes
+                    || expressionRequiresInlineControlTarget no
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    expressionRequiresInlineControlTarget discriminant
+                    || cases
+                       |> List.exists (fun case -> any case.Values || expressionRequiresInlineControlTarget case.Arm)
+                    || defaultArm |> Option.exists expressionRequiresInlineControlTarget
+                | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionRequiresInlineControlTarget)
+                | Lambda(_, body) -> expressionRequiresInlineControlTarget body
+                | DaoReset(receiver, _) -> expressionRequiresInlineControlTarget receiver
+                | Coalesce(left, fallback) ->
+                    expressionRequiresInlineControlTarget left
+                    || expressionRequiresInlineControlTarget fallback
+                // An inlined `orelse return` still needs the inline-return frame even
+                // when every `?` in the function is statically known to succeed.
+                | OrElseControl _ -> true
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    expressionRequiresInlineControlTarget receiver
+                    || (startIndex |> Option.exists expressionRequiresInlineControlTarget)
+                    || (endIndex |> Option.exists expressionRequiresInlineControlTarget)
+                | LabeledBlock(_, body) -> List.exists statementRequiresInlineControlTarget body
+                | Integer _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null
+                | Name _
+                | Intrinsic _
+                | PipeVariant _ -> false
+
+            and statementRequiresInlineControlTarget (statement: Statement) =
+                match statement.Kind with
+                | Variable(_, _, initial) -> initial |> Option.exists expressionRequiresInlineControlTarget
+                | StatementKind.Constant(_, _, initial) -> expressionRequiresInlineControlTarget initial
+                | Assignment(target, value)
+                | CompoundAssignment(target, _, value) ->
+                    expressionRequiresInlineControlTarget target
+                    || expressionRequiresInlineControlTarget value
+                | ExpressionStatement expr -> expressionRequiresInlineControlTarget expr
+                | Defer body -> List.exists statementRequiresInlineControlTarget body
+                | Return value -> value |> Option.exists expressionRequiresInlineControlTarget
+                | If(condition, yes, no) ->
+                    expressionRequiresInlineControlTarget condition
+                    || List.exists statementRequiresInlineControlTarget yes
+                    || List.exists statementRequiresInlineControlTarget no
+                | While(condition, body) ->
+                    expressionRequiresInlineControlTarget condition
+                    || List.exists statementRequiresInlineControlTarget body
+                | For(initial, condition, increment, body) ->
+                    statementRequiresInlineControlTarget initial
+                    || expressionRequiresInlineControlTarget condition
+                    || statementRequiresInlineControlTarget increment
+                    || List.exists statementRequiresInlineControlTarget body
+                | ForIn(_, _, collection, body) ->
+                    expressionRequiresInlineControlTarget collection
+                    || List.exists statementRequiresInlineControlTarget body
+                | ForRange(_, startValue, finishValue, _, body) ->
+                    expressionRequiresInlineControlTarget startValue
+                    || expressionRequiresInlineControlTarget finishValue
+                    || List.exists statementRequiresInlineControlTarget body
+                | Switch(discriminant, cases, defaultBody) ->
+                    expressionRequiresInlineControlTarget discriminant
+                    || cases
+                       |> List.exists (fun case ->
+                           List.exists expressionRequiresInlineControlTarget case.Values
+                           || List.exists statementRequiresInlineControlTarget case.Arm)
+                    || defaultBody |> Option.exists (List.exists statementRequiresInlineControlTarget)
+                | BreakLabel(_, value) -> value |> Option.exists expressionRequiresInlineControlTarget
+                | DaoWrapped(_, _, inner)
+                | Labeled(_, inner) -> statementRequiresInlineControlTarget inner
                 | Break
                 | Continue
                 | ContinueLabel _ -> false
@@ -3631,6 +3762,10 @@ module WasmCompiler =
                 | Coalesce(left, _)
                 | OrElseControl(left, _) -> daoGuaranteedProceedExpression left
                 | ErrorPropagation(inner) -> daoGuaranteedProceedExpression inner
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    daoGuaranteedProceedExpression receiver
+                    || (startIndex |> Option.exists daoGuaranteedProceedExpression)
+                    || (endIndex |> Option.exists daoGuaranteedProceedExpression)
                 | LabeledBlock(_, body) -> daoGuaranteedProceedStatements body
                 | _ -> false
 
@@ -4040,13 +4175,11 @@ module WasmCompiler =
                             | Some value ->
                                 Some(integerCode value @ [ i32 0; Numeric(ValType.I32, NumericOp.LessThan) ])
                             | None -> None
-                        | Slice, ColonCall({ Kind = Name receiverName }, methodName, [ startExpr; endExpr ]) when
-                            receiverName = tableName && isSliceMethod methodName
+                        | Slice, RangeSlice({ Kind = Name receiverName }, Some startExpr, Some endExpr, inclusive) when
+                            receiverName = tableName
                             ->
                             match simpleInt startExpr, simpleInt endExpr with
                             | Some startValue, Some endValue ->
-                                let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
-
                                 let checks =
                                     integerCode startValue
                                     @ [ LocalGet tableLocal
@@ -4105,6 +4238,7 @@ module WasmCompiler =
                 | ErrorPropagation _ -> compileErrorPropagation locals expr
                 | Coalesce _ -> compileCoalesce locals expr
                 | OrElseControl _ -> compileOrElseControl locals expr
+                | RangeSlice _ -> compileRangeSlice locals expr
 
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
@@ -4343,7 +4477,7 @@ module WasmCompiler =
                                  branchCode elseValue elseType elseCode
                              ) ])
                 | SwitchExpression(discriminant, cases, defaultArm) ->
-                    let discType, discTemp, discCode, matchCodes, _ =
+                    let discType, discTemp, discCode, matchCodes, exhaustive, variantTagLocal =
                         switchPrep
                             locals
                             discriminant
@@ -4351,11 +4485,19 @@ module WasmCompiler =
                             defaultArm.IsSome
                             expr.Span.Start
 
+                    let omitLastMatch = exhaustive && defaultArm.IsNone && not cases.IsEmpty
+
                     let typedArms =
                         List.zip matchCodes cases
                         |> List.mapi (fun index (matchCode, case) ->
                             let arm =
-                                withExpressionBlockDepth (index + 1) (fun () -> expression locals case.Arm)
+                                let depth =
+                                    if omitLastMatch && index = cases.Length - 1 then
+                                        index
+                                    else
+                                        index + 1
+
+                                withExpressionBlockDepth depth (fun () -> expression locals case.Arm)
 
                             matchCode, case.Arm, arm)
 
@@ -4389,6 +4531,7 @@ module WasmCompiler =
                             match defaultTyped with
                             | Some(armExpr, typed) -> armValue armExpr typed
                             | None -> [ Unreachable ]
+                        | [ _, armExpr, typed ] when omitLastMatch -> armValue armExpr typed
                         | (matchCode, armExpr, typed) :: rest ->
                             matchCode
                             @ [ IfValue(storageType resultType, armValue armExpr typed, chain rest) ]
@@ -4399,7 +4542,17 @@ module WasmCompiler =
                         else
                             []
 
-                    resultType, discCode @ [ LocalSet discTemp ] @ chain typedArms @ discCleanup
+                    let tagInitialization =
+                        match variantTagLocal with
+                        | Some tagLocal -> [ LocalGet discTemp; LoadNonNull(ValType.I32, 0); LocalSet tagLocal ]
+                        | None -> []
+
+                    resultType,
+                    discCode
+                    @ [ LocalSet discTemp ]
+                    @ tagInitialization
+                    @ chain typedArms
+                    @ discCleanup
                 | Table elements ->
                     let values = elements |> List.map (expression locals)
 
@@ -5350,7 +5503,7 @@ module WasmCompiler =
                                         locals
 
                                 let inlineResultTarget =
-                                    if List.exists statementContainsErrorPropagation statements then
+                                    if List.exists statementRequiresInlineControlTarget statements then
                                         let resultLocal = allocateLocal (storageType ret)
                                         let flagLocal = allocateLocal ValType.I32
 
@@ -5370,6 +5523,8 @@ module WasmCompiler =
                                 match inlineResultTarget with
                                 | Some target -> inlineReturnTargets.Value <- target :: inlineReturnTargets.Value
                                 | None -> ()
+
+                                inlineReturnTypes.Value <- ret :: inlineReturnTypes.Value
 
                                 try
                                     for statement in statements |> List.take (statements.Length - 1) do
@@ -5419,6 +5574,7 @@ module WasmCompiler =
                                     rawBodyCode <- compiledCode
                                 finally
                                     inlineDepth <- inlineDepth - 1
+                                    inlineReturnTypes.Value <- List.tail inlineReturnTypes.Value
 
                                     match inlineResultTarget with
                                     | Some _ -> inlineReturnTargets.Value <- List.tail inlineReturnTargets.Value
@@ -5610,6 +5766,15 @@ module WasmCompiler =
                         | Coalesce(left, fallback) ->
                             rewritten (Coalesce(rewriteFieldNames left, rewriteFieldNames fallback))
                         | OrElseControl(inner, body) -> rewritten (OrElseControl(rewriteFieldNames inner, body))
+                        | RangeSlice(receiver, startIndex, endIndex, inclusive) ->
+                            rewritten (
+                                RangeSlice(
+                                    rewriteFieldNames receiver,
+                                    startIndex |> Option.map rewriteFieldNames,
+                                    endIndex |> Option.map rewriteFieldNames,
+                                    inclusive
+                                )
+                            )
                         | Integer _
                         | Float _
                         | Text _
@@ -5699,64 +5864,6 @@ module WasmCompiler =
                         Store(ValType.I32, 0)
                         LocalGet resultTable ]
                     @ collectionCleanup
-                | ColonCall(receiver, methodName, [ startArg; endArg ]) when isSliceMethod methodName ->
-                    let collectionType, rawCollectionCode = expression locals receiver
-
-                    let element =
-                        match collectionType with
-                        | Ty.Table element -> element
-                        | _ ->
-                            abort "E105" ("A slice requires a table, got " + format collectionType) receiver.Span.Start
-
-                    let sourceLocal = allocateLocal ValType.I32
-                    let startLocal = allocateLocal ValType.I32
-                    let endLocal = allocateLocal ValType.I32
-                    let lengthLocal = allocateLocal ValType.I32
-                    let dataLocal = allocateLocal ValType.I32
-                    let sourceLengthLocal = allocateLocal ValType.I32
-                    let descriptorTemp = allocateLocal ValType.I32
-
-                    let startType, startCode = expression locals startArg
-                    let endType, endCode = expression locals endArg
-
-                    if startType <> Ty.Int || endType <> Ty.Int then
-                        abort "E105" "Slice bounds must be int" receiver.Span.Start
-
-                    let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
-
-                    let endCode =
-                        if inclusive then
-                            endCode
-                            @ [ LocalSet endLocal
-                                LocalGet endLocal
-                                i32 System.Int32.MaxValue
-                                Numeric(ValType.I32, NumericOp.Equal)
-                                IfBlock([ Unreachable ], [])
-                                LocalGet endLocal
-                                i32 1
-                                Numeric(ValType.I32, NumericOp.Add) ]
-                        else
-                            endCode
-
-                    let ownedSourceCode =
-                        if automatic then
-                            managedValueCode locals receiver collectionType rawCollectionCode
-                        else
-                            rawCollectionCode
-
-                    let elementSize =
-                        match element with
-                        | Ty.Record rname -> 4 * (recordFields rname receiver.Span.Start).Length
-                        | _ -> 4
-
-                    Ty.Slice element,
-                    ownedSourceCode
-                    @ startCode
-                    @ endCode
-                    @ [ (if automatic then
-                             SliceCreateAuto elementSize
-                         else
-                             SliceCreateManual elementSize) ]
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
@@ -7784,6 +7891,127 @@ module WasmCompiler =
                 | _ -> abort "E204" "Unsupported WASM value expression" expr.Span.Start
 
             and compileErrorPropagation locals (expr: Expr) =
+                let effectiveReturnType =
+                    match inlineReturnTypes.Value with
+                    | inlineType :: _ -> inlineType
+                    | [] -> returnType
+
+                let emitFailureValue (valueCode: WasmInstruction list) =
+                    match inlineReturnTargets.Value with
+                    | target :: _ ->
+                        let depth = 2 + (expressionBlockDepth.Value - target.BaseBlockDepth)
+
+                        valueCode
+                        @ [ LocalSet target.ResultLocal
+                            i32 0
+                            LocalSet target.FlagLocal
+                            LoopBreak depth ]
+                    | [] -> emitErrorPropagationReturn locals valueCode expr.Span.Start
+
+                let payloadCodeFor (arg: Expr) (actual: Ty) (rawCode: WasmInstruction list) =
+                    if automatic && isManaged actual then
+                        managedExpression locals arg |> snd
+                    else
+                        rawCode
+
+                match expr.Kind with
+                | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, [ arg ]) }) when
+                    ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
+                    ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        compileErrorPropagationGeneric locals expr
+                    else
+                        let innerType =
+                            if ignoreCaseEquals ctor "some" then
+                                Ty.Option actual
+                            else
+                                Ty.Result(actual, Ty.Unknown)
+
+                        match innerType, effectiveReturnType with
+                        | Ty.Option _, Ty.Option _ -> ()
+                        | Ty.Option _, _ ->
+                            abort
+                                "E105"
+                                ("`?` on "
+                                 + format innerType
+                                 + " requires an option-returning function, got "
+                                 + format effectiveReturnType)
+                                expr.Span.Start
+                        | Ty.Result(_, errorType), Ty.Result(_, expectedError) when compatible expectedError errorType ->
+                            ()
+                        | Ty.Result(_, errorType), Ty.Result(_, expectedError) ->
+                            abort
+                                "E105"
+                                ("`?` requires the function to return result<_, "
+                                 + format errorType
+                                 + ">, got "
+                                 + format effectiveReturnType)
+                                expr.Span.Start
+                        | Ty.Result _, _ ->
+                            abort
+                                "E105"
+                                ("`?` on "
+                                 + format innerType
+                                 + " requires a result-returning function, got "
+                                 + format effectiveReturnType)
+                                expr.Span.Start
+                        | _ -> ()
+
+                        actual, payloadCodeFor arg actual rawCode
+                | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, []) }) when ignoreCaseEquals ctor "none" ->
+                    match effectiveReturnType with
+                    | Ty.Option _ -> ()
+                    | _ ->
+                        abort
+                            "E105"
+                            ("`?` on option<?> requires an option-returning function, got "
+                             + format effectiveReturnType)
+                            expr.Span.Start
+
+                    Ty.Unknown, emitFailureValue (makeTaggedRecord 0 Ty.Int [ i32 0 ])
+                | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, []) }) when ignoreCaseEquals ctor "ok" ->
+                    match effectiveReturnType with
+                    | Ty.Result _ -> ()
+                    | _ ->
+                        abort
+                            "E105"
+                            ("`?` on result<void, ?> requires a result-returning function, got "
+                             + format effectiveReturnType)
+                            expr.Span.Start
+
+                    Ty.Void, []
+                | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, [ arg ]) }) when ignoreCaseEquals ctor "err" ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        compileErrorPropagationGeneric locals expr
+                    else
+                        match effectiveReturnType with
+                        | Ty.Result(_, expectedError) when compatible expectedError actual -> ()
+                        | Ty.Result(_, expectedError) ->
+                            abort
+                                "E105"
+                                ("`?` requires the function to return result<_, "
+                                 + format actual
+                                 + ">, got "
+                                 + format effectiveReturnType)
+                                expr.Span.Start
+                        | _ ->
+                            abort
+                                "E105"
+                                ("`?` on "
+                                 + format (Ty.Result(Ty.Unknown, actual))
+                                 + " requires a result-returning function, got "
+                                 + format effectiveReturnType)
+                                expr.Span.Start
+
+                        let payload = payloadCodeFor arg actual rawCode
+                        Ty.Unknown, emitFailureValue (makeTaggedRecord 0 actual payload)
+                | _ -> compileErrorPropagationGeneric locals expr
+
+            and compileErrorPropagationGeneric locals (expr: Expr) =
                 match expr.Kind with
                 | ErrorPropagation(inner) ->
                     let scalarized =
@@ -7809,8 +8037,8 @@ module WasmCompiler =
                             innerType, None, Some container, innerCode @ [ LocalSet container ]
 
                     let effectiveReturnType =
-                        match inlineReturnTargets.Value with
-                        | target :: _ -> target.ReturnType
+                        match inlineReturnTypes.Value with
+                        | inlineType :: _ -> inlineType
                         | [] -> returnType
 
                     let okType, errorType =
@@ -7935,6 +8163,67 @@ module WasmCompiler =
                 | _ -> abort "E204" "Error propagation lowering expects an ErrorPropagation expression" expr.Span.Start
 
             and compileCoalesce locals (expr: Expr) =
+                let compileFallback (fallback: Expr) payloadType =
+                    withExpressionBlockDepth 1 (fun () ->
+                        if automatic && (isManaged payloadType || payloadType = Ty.Unknown) then
+                            managedExpression locals fallback
+                        else
+                            expression locals fallback)
+
+                match expr.Kind with
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when
+                    ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
+                    ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        compileCoalesceGeneric locals expr
+                    else
+                        let payloadCode =
+                            if automatic && isManaged actual then
+                                managedExpression locals arg |> snd
+                            else
+                                rawCode
+
+                        let fallbackType, _ = compileFallback fallback actual
+
+                        if not (compatible actual fallbackType) then
+                            abort
+                                "E105"
+                                ("`??` fallback must have type " + format actual + ", got " + format fallbackType)
+                                fallback.Span.Start
+
+                        actual, payloadCode
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, []) }, fallback) when ignoreCaseEquals ctor "none" ->
+                    let fallbackType, fallbackCode = compileFallback fallback Ty.Unknown
+                    fallbackType, fallbackCode
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when ignoreCaseEquals ctor "err" ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        compileCoalesceGeneric locals expr
+                    else
+                        let payloadCode =
+                            if automatic && isManaged actual then
+                                managedExpression locals arg |> snd
+                            else
+                                rawCode
+
+                        let discardCode =
+                            if automatic && isManaged actual then
+                                let temp = allocateLocal (storageType actual)
+
+                                payloadCode
+                                @ [ LocalSet temp; LocalGet temp ]
+                                @ managedReleaseCode actual expr.Span.Start
+                            else
+                                payloadCode @ [ Drop(storageType actual) ]
+
+                        let fallbackType, fallbackCode = compileFallback fallback Ty.Unknown
+                        fallbackType, discardCode @ fallbackCode
+                | _ -> compileCoalesceGeneric locals expr
+
+            and compileCoalesceGeneric locals (expr: Expr) =
                 match expr.Kind with
                 | Coalesce(left, fallback) ->
                     let scalarized =
@@ -8054,6 +8343,61 @@ module WasmCompiler =
                 | _ -> abort "E204" "Coalesce lowering expects a Coalesce expression" expr.Span.Start
 
             and compileOrElseControl locals (expr: Expr) =
+                let discardPayload (arg: Expr) =
+                    let actual, rawCode = expression locals arg
+
+                    let payloadCode =
+                        if automatic && isManaged actual then
+                            managedExpression locals arg |> snd
+                        else
+                            rawCode
+
+                    let discardCode =
+                        if automatic && isManaged actual then
+                            let temp = allocateLocal (storageType actual)
+
+                            payloadCode
+                            @ [ LocalSet temp; LocalGet temp ]
+                            @ managedReleaseCode actual expr.Span.Start
+                        else
+                            payloadCode @ [ Drop(storageType actual) ]
+
+                    actual, discardCode
+
+                match expr.Kind with
+                | OrElseControl({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, body) when
+                    ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
+                    ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        compileOrElseControlGeneric locals expr
+                    else
+                        let payloadCode =
+                            if automatic && isManaged actual then
+                                managedExpression locals arg |> snd
+                            else
+                                rawCode
+
+                        compileOrElseFallback locals body expr.Span.Start |> ignore
+                        actual, payloadCode
+                | OrElseControl({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, body) when ignoreCaseEquals ctor "err" ->
+                    let actual, discardCode = discardPayload arg
+
+                    if actual = Ty.Void then
+                        compileOrElseControlGeneric locals expr
+                    else
+                        let fallbackCode = compileOrElseFallback locals body expr.Span.Start
+                        Ty.Unknown, discardCode @ fallbackCode
+                | OrElseControl({ Kind = Call({ Kind = Name ctor }, []) }, body) when ignoreCaseEquals ctor "none" ->
+                    let fallbackCode = compileOrElseFallback locals body expr.Span.Start
+                    Ty.Unknown, fallbackCode
+                | OrElseControl({ Kind = Call({ Kind = Name ctor }, []) }, body) when ignoreCaseEquals ctor "ok" ->
+                    compileOrElseFallback locals body expr.Span.Start |> ignore
+                    Ty.Void, []
+                | _ -> compileOrElseControlGeneric locals expr
+
+            and compileOrElseControlGeneric locals (expr: Expr) =
                 match expr.Kind with
                 | OrElseControl(left, body) ->
                     let scalarized =
@@ -8151,6 +8495,84 @@ module WasmCompiler =
                        | None -> [])
                 | _ -> abort "E204" "OrElse lowering expects an OrElseControl expression" expr.Span.Start
 
+            and compileRangeSlice locals (expr: Expr) =
+                match expr.Kind with
+                | RangeSlice(receiver, startIndex, endIndex, inclusive) ->
+                    let collectionType, rawCollectionCode = expression locals receiver
+
+                    let element =
+                        match collectionType with
+                        | Ty.Table element -> element
+                        | _ ->
+                            abort "E105" ("A slice requires a table, got " + format collectionType) receiver.Span.Start
+
+                    let sourceLocal = allocateLocal ValType.I32
+
+                    let startCode =
+                        match startIndex with
+                        | Some startArg ->
+                            let startType, code = expression locals startArg
+
+                            if startType <> Ty.Int then
+                                abort "E105" "Slice bounds must be int" receiver.Span.Start
+
+                            code
+                        | None -> [ i32 0 ]
+
+                    let endCode =
+                        match endIndex with
+                        | Some endArg ->
+                            let endType, code = expression locals endArg
+
+                            if endType <> Ty.Int then
+                                abort "E105" "Slice bounds must be int" receiver.Span.Start
+
+                            if inclusive then
+                                let constantEnd =
+                                    match tryConstEval endArg with
+                                    | Some(CVInt value) when value < System.Int32.MaxValue -> Some value
+                                    | _ -> None
+
+                                match constantEnd with
+                                | Some value -> [ i32 value; i32 1; Numeric(ValType.I32, NumericOp.Add) ]
+                                | None ->
+                                    let endLocal = allocateLocal ValType.I32
+
+                                    code
+                                    @ [ LocalSet endLocal
+                                        LocalGet endLocal
+                                        i32 System.Int32.MaxValue
+                                        Numeric(ValType.I32, NumericOp.Equal)
+                                        IfBlock([ Unreachable ], [])
+                                        LocalGet endLocal
+                                        i32 1
+                                        Numeric(ValType.I32, NumericOp.Add) ]
+                            else
+                                code
+                        | None -> [ LocalGet sourceLocal; Load(ValType.I32, 0) ]
+
+                    let ownedSourceCode =
+                        if automatic then
+                            managedValueCode locals receiver collectionType rawCollectionCode
+                        else
+                            rawCollectionCode
+
+                    let elementSize =
+                        match element with
+                        | Ty.Record rname -> 4 * (recordFields rname receiver.Span.Start).Length
+                        | _ -> 4
+
+                    Ty.Slice element,
+                    ownedSourceCode
+                    @ [ LocalSet sourceLocal; LocalGet sourceLocal ]
+                    @ startCode
+                    @ endCode
+                    @ [ (if automatic then
+                             SliceCreateAuto elementSize
+                         else
+                             SliceCreateManual elementSize) ]
+                | _ -> abort "E204" "Range slice lowering expects a RangeSlice expression" expr.Span.Start
+
             and managedValueCode locals (expr: Expr) (actual: Ty) (code: WasmInstruction list) =
                 if automatic && isManaged actual then
                     let operation =
@@ -8238,6 +8660,13 @@ module WasmCompiler =
 
                 let discOwnedCode = managedValueCode locals discriminant discType discCode
                 let discTemp = allocateLocal (storageType discType)
+
+                let variantTagLocal =
+                    if variantLayout.IsSome then
+                        Some(allocateLocal ValType.I32)
+                    else
+                        None
+
                 let mutable seen = []
                 let mutable covered = []
 
@@ -8342,14 +8771,11 @@ module WasmCompiler =
                                 valueCode)
 
                         let compare valueCode =
-                            (if variantLayout.IsSome then
-                                 [ LocalGet discTemp; LoadNonNull(ValType.I32, 0) ]
-                             else
-                                 [ LocalGet discTemp ])
-                            @ valueCode
-                            @ (match discType with
-                               | Ty.String -> [ StringEqual ]
-                               | _ -> [ Numeric(ValType.I32, NumericOp.Equal) ])
+                            match discType, variantTagLocal with
+                            | Ty.String, _ -> [ LocalGet discTemp ] @ valueCode @ [ StringEqual ]
+                            | _, Some tagLocal ->
+                                [ LocalGet tagLocal ] @ valueCode @ [ Numeric(ValType.I32, NumericOp.Equal) ]
+                            | _ -> [ LocalGet discTemp ] @ valueCode @ [ Numeric(ValType.I32, NumericOp.Equal) ]
 
                         let rec orChain codes =
                             match codes with
@@ -8389,7 +8815,7 @@ module WasmCompiler =
                 if owner.IsNone && hasDefault && exhaustive then
                     abort "E228" "The else arm is unreachable because the switch is exhaustive" position
 
-                discType, discTemp, discOwnedCode, matches, exhaustive
+                discType, discTemp, discOwnedCode, matches, exhaustive, variantTagLocal
 
             and tryScalarizeResultConstant locals n t initial =
                 let scalarPayloadType (ty: Ty) =
@@ -8398,10 +8824,16 @@ module WasmCompiler =
                     | Ty.Bool
                     | Ty.Float
                     | Ty.Enum _ -> true
+                    | Ty.UserEnum _ -> true
+                    | Ty.Unit(_, baseType, _) when baseType = Ty.Int || baseType = Ty.Float -> true
+                    | Ty.Record name when emptyRecordNames.Contains name -> true
                     | _ -> false
 
                 match t, initial.Kind with
-                | Ty.Option payload, Call({ Kind = Name ctor }, args) when scalarPayloadType payload ->
+                | Ty.Option payload, Call({ Kind = Name ctor }, args) when
+                    scalarPayloadType payload
+                    && (ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "none")
+                    ->
                     let make () =
                         let tagLocal = allocateLocal ValType.I32
                         let valueLocal = allocateLocal (storageType payload)
@@ -8433,7 +8865,9 @@ module WasmCompiler =
                     else
                         None
                 | Ty.Result(okType, errorType), Call({ Kind = Name ctor }, args) when
-                    scalarPayloadType okType && scalarPayloadType errorType
+                    scalarPayloadType okType
+                    && scalarPayloadType errorType
+                    && (ignoreCaseEquals ctor "ok" || ignoreCaseEquals ctor "err")
                     ->
                     let make () =
                         let tagLocal = allocateLocal ValType.I32
@@ -8756,6 +9190,10 @@ module WasmCompiler =
                 | OrElseControl(left, body) ->
                     expressionWritesName name left || List.exists (statementWritesName name) body
                 | ErrorPropagation(inner) -> expressionWritesName name inner
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    expressionWritesName name receiver
+                    || (startIndex |> Option.exists (expressionWritesName name))
+                    || (endIndex |> Option.exists (expressionWritesName name))
                 | Member(receiver, _) -> expressionWritesName name receiver
                 | Call(callee, arguments) -> expressionWritesName name callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionWritesName name receiver || any arguments
@@ -8848,6 +9286,10 @@ module WasmCompiler =
                     forbiddenDeferExpression left
                     |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
                 | ErrorPropagation _ -> Some("error propagation", expr.Span.Start)
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    forbiddenDeferExpression receiver
+                    |> Option.orElseWith (fun () -> startIndex |> Option.bind forbiddenDeferExpression)
+                    |> Option.orElseWith (fun () -> endIndex |> Option.bind forbiddenDeferExpression)
                 | LabeledBlock(_, body) -> forbiddenDeferStatementList body
                 | DaoReset(receiver, _) -> forbiddenDeferExpression receiver
 
@@ -8910,7 +9352,9 @@ module WasmCompiler =
                     if deferScopes.Count = 0 then
                         abort "E253" "defer is only valid inside a lexical block" statement.Span.Start
 
-                    deferScopes.[deferScopes.Count - 1].Add(body, locals)
+                    if not body.IsEmpty then
+                        deferScopes.[deferScopes.Count - 1].Add(body, locals)
+
                     locals, offset, [], data
                 | _ ->
                     enter statement.Span.Start
@@ -8935,6 +9379,45 @@ module WasmCompiler =
 
             and statementCore (locals, offset, code, data) loops (statement: Statement) =
                 match statement.Kind with
+                | Return(Some expr) when not inlineReturnTargets.Value.IsEmpty ->
+                    let target = inlineReturnTargets.Value.Head
+
+                    if target.ReturnType = Ty.Void then
+                        abort "E113" "A void function cannot return a value" statement.Span.Start
+
+                    let managedReturn = automatic && isManaged target.ReturnType
+
+                    let actual, value =
+                        match target.ReturnType with
+                        | Ty.Record _ -> expression locals expr
+                        | _ when managedReturn -> managedExpression locals expr
+                        | _ -> expression locals expr
+
+                    if not (compatible target.ReturnType actual) then
+                        abort
+                            "E105"
+                            ("Expected " + format target.ReturnType + ", got " + format actual)
+                            expr.Span.Start
+
+                    let value =
+                        match target.ReturnType with
+                        | Ty.Record _ -> copyRecordValue locals expr target.ReturnType actual value expr.Span.Start
+                        | _ when managedReturn -> value @ managedPublishCode target.ReturnType expr.Span.Start
+                        | _ -> value
+
+                    // The fallback block is entered inside the orelse IfBlock; the
+                    // inline target itself contributes the enclosing block/loop pair.
+                    let depth = 1 + (expressionBlockDepth.Value - target.BaseBlockDepth)
+
+                    locals,
+                    offset,
+                    code
+                    @ value
+                    @ [ LocalSet target.ResultLocal
+                        i32 0
+                        LocalSet target.FlagLocal
+                        LoopBreak depth ],
+                    data
                 | Return None ->
                     if returnType <> Ty.Void then
                         abort "E113" "A non-void function must return a value" statement.Span.Start
@@ -9093,13 +9576,15 @@ module WasmCompiler =
 
                     locals, finalOffset, code @ branchCode, finalData
                 | Switch(discriminant, cases, defaultBody) ->
-                    let discType, discTemp, discCode, matchCodes, _ =
+                    let discType, discTemp, discCode, matchCodes, exhaustive, variantTagLocal =
                         switchPrep
                             locals
                             discriminant
                             (cases |> List.map (fun case -> case.Values))
                             defaultBody.IsSome
                             statement.Span.Start
+
+                    let omitLastMatch = exhaustive && defaultBody.IsNone && not cases.IsEmpty
 
                     if automatic && isManaged discType then
                         addManagedLocal discTemp discType
@@ -9131,6 +9616,11 @@ module WasmCompiler =
                                 let _, o, c, d = block locals offset data inner body
                                 o, c, d
                             | None -> offset, [], data
+                        | [ _, case, body ] when omitLastMatch ->
+                            let _, bodyOffset, bodyCode, bodyData =
+                                block (narrowVariantLocals case) offset data loops body
+
+                            bodyOffset, bodyCode, bodyData
                         | (matchCode, case, body) :: rest ->
                             let _, yesOffset, yesCode, yesData =
                                 block (narrowVariantLocals case) offset data inner body
@@ -9144,7 +9634,15 @@ module WasmCompiler =
 
                     let finalOffset, chainCode, finalData = chain loops offset data arms
 
-                    locals, finalOffset, code @ discCode @ [ LocalSet discTemp ] @ chainCode, finalData
+                    let tagInitialization =
+                        match variantTagLocal with
+                        | Some tagLocal -> [ LocalGet discTemp; LoadNonNull(ValType.I32, 0); LocalSet tagLocal ]
+                        | None -> []
+
+                    locals,
+                    finalOffset,
+                    code @ discCode @ [ LocalSet discTemp ] @ tagInitialization @ chainCode,
+                    finalData
                 | For(initial, condition, increment, body) ->
                     (match initial.Kind with
                      | Variable(_, counterType, _)
@@ -9665,9 +10163,7 @@ module WasmCompiler =
                             tryScalarizeResultConstant locals n t initial
                         elif sliceCandidateNames.Contains n then
                             match t, initial.Kind with
-                            | Ty.Slice declaredElement, ColonCall(receiver, methodName, [ startArg; endArg ]) when
-                                isSliceMethod methodName
-                                ->
+                            | Ty.Slice declaredElement, RangeSlice(receiver, startIndex, endIndex, inclusive) ->
                                 let sourceType, sourceRawCode = expression locals receiver
 
                                 let element =
@@ -9701,27 +10197,47 @@ module WasmCompiler =
                                 let startLocal = allocateLocal ValType.I32
                                 let endLocal = allocateLocal ValType.I32
                                 let sourceLengthLocal = allocateLocal ValType.I32
-                                let startType, startCode = expression locals startArg
-                                let endType, endCode = expression locals endArg
 
-                                if startType <> Ty.Int || endType <> Ty.Int then
-                                    abort "E105" "Slice bounds must be int" initial.Span.Start
+                                let startCode =
+                                    match startIndex with
+                                    | Some startArg ->
+                                        let startType, code = expression locals startArg
 
-                                let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
+                                        if startType <> Ty.Int then
+                                            abort "E105" "Slice bounds must be int" initial.Span.Start
+
+                                        code
+                                    | None -> [ i32 0 ]
 
                                 let endCode =
-                                    if inclusive then
-                                        endCode
-                                        @ [ LocalSet endLocal
-                                            LocalGet endLocal
-                                            i32 System.Int32.MaxValue
-                                            Numeric(ValType.I32, NumericOp.Equal)
-                                            IfBlock([ Unreachable ], [])
-                                            LocalGet endLocal
-                                            i32 1
-                                            Numeric(ValType.I32, NumericOp.Add) ]
-                                    else
-                                        endCode
+                                    match endIndex with
+                                    | Some endArg ->
+                                        let endType, code = expression locals endArg
+
+                                        if endType <> Ty.Int then
+                                            abort "E105" "Slice bounds must be int" initial.Span.Start
+
+                                        if inclusive then
+                                            let constantEnd =
+                                                match tryConstEval endArg with
+                                                | Some(CVInt value) when value < System.Int32.MaxValue -> Some value
+                                                | _ -> None
+
+                                            match constantEnd with
+                                            | Some value -> [ i32 value; i32 1; Numeric(ValType.I32, NumericOp.Add) ]
+                                            | None ->
+                                                code
+                                                @ [ LocalSet endLocal
+                                                    LocalGet endLocal
+                                                    i32 System.Int32.MaxValue
+                                                    Numeric(ValType.I32, NumericOp.Equal)
+                                                    IfBlock([ Unreachable ], [])
+                                                    LocalGet endLocal
+                                                    i32 1
+                                                    Numeric(ValType.I32, NumericOp.Add) ]
+                                        else
+                                            code
+                                    | None -> [ LocalGet sourceLengthLocal ]
 
                                 let sourceCode =
                                     if automatic then
@@ -10950,6 +11466,10 @@ module WasmCompiler =
                     | Coalesce(left, fallback) -> assignedInExpr left @ assignedInExpr fallback
                     | OrElseControl(left, body) -> assignedInExpr left @ assignedList body
                     | ErrorPropagation(inner) -> assignedInExpr inner
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        assignedInExpr receiver
+                        @ (startIndex |> Option.map assignedInExpr |> Option.defaultValue [])
+                        @ (endIndex |> Option.map assignedInExpr |> Option.defaultValue [])
                     | Member(receiver, _) -> assignedInExpr receiver
                     | Call(callee, arguments) -> assignedInExpr callee @ any arguments
                     | ColonCall(receiver, _, arguments) -> assignedInExpr receiver @ any arguments
@@ -11176,6 +11696,10 @@ module WasmCompiler =
             | Coalesce(left, fallback) -> check left || check fallback
             | OrElseControl(left, body) -> check left || List.exists checkStatement body
             | ErrorPropagation(inner) -> check inner
+            | RangeSlice(receiver, startIndex, endIndex, _) ->
+                check receiver
+                || (startIndex |> Option.exists check)
+                || (endIndex |> Option.exists check)
             | LabeledBlock(_, body) -> List.exists checkStatement body
 
         and checkStatement (s: Statement) =

@@ -466,6 +466,44 @@ fn main() {
         | Ok _ -> failwith "Expected a non-exhaustive switch diagnostic"
 
     [<Fact>]
+    let ``variant fields accept managed, record, unit, and error values`` () =
+        compileOk
+            """
+@AutomaticOwnershipManagment;
+unit Count = int;
+error Failure { code: int; }
+record Point { x: int; y: int; }
+variant Payload {
+    Empty,
+    Text { label: string; },
+    Pointed { point: Point; },
+    Counted { amount: Count; },
+    Failed { problem: Failure; }
+}
+fn describe(payload: Payload): int {
+    switch (payload) {
+        |> Empty => { return 0; }
+        |> Text => { return payload.label.Length; }
+        |> Pointed => { return payload.point.x + payload.point.y; }
+        |> Counted => { return int(payload.amount); }
+        |> Failed => { return payload.problem.code; }
+    }
+    return -1;
+}
+fn main() {
+    const first: int = describe(Text { label: "hello" });
+    const second: int = describe(Pointed { point: Point { x: 4; y: 5; } });
+    const third: int = describe(Counted { amount: Count(7) });
+    const fourth: int = describe(Failed { problem: Failure { code: 9; } });
+}
+"""
+        |> ignore
+
+        expectCode
+            "E104"
+            "variant Bad { Case { value: void; } } fn touch(): void { } fn main() { const x: Bad = Case { value: touch() }; }"
+
+    [<Fact>]
     let ``duplicate declarations and conflicting directives have dedicated codes`` () =
         match Parser.parse "@AutomaticOwnershipManagment; @ManualOwnershipManagment; fn main() {}" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E027")

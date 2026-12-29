@@ -45,6 +45,9 @@ and ExprKind =
     | Member of receiver: Expr * name: string
     | Call of callee: Expr * arguments: Expr list
     | ColonCall of receiver: Expr * name: string * arguments: Expr list
+    /// `table[start..end]`, `table[start..=end]`, `table[..end]`, `table[..=end]`,
+    /// `table[start..]`, and `table[..]`. A missing bound means the table edge.
+    | RangeSlice of receiver: Expr * startIndex: Expr option * endIndex: Expr option * inclusive: bool
     | Table of elements: Expr list
     | Binary of operator: string * left: Expr * right: Expr
     | Unary of operator: string * operand: Expr

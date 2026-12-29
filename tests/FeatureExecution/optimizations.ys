@@ -1,0 +1,102 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+unit Count = int;
+error Failure { code: int; }
+record Point { x: int; y: int; }
+
+variant Payload {
+    Empty,
+    Text { label: string; },
+    Pointed { point: Point; },
+    Counted { amount: Count; },
+    Failed { problem: Failure; }
+}
+
+fn describe(payload: Payload): int {
+    switch (payload) {
+        |> Empty => { return 0; }
+        |> Text => { return payload.label.Length; }
+        |> Pointed => { return payload.point.x + payload.point.y; }
+        |> Counted => { return int(payload.amount); }
+        |> Failed => { return payload.problem.code; }
+    }
+    return -1;
+}
+
+fn choose(): int {
+    const a: int = some(7) ?? 0;
+    const b: int = none() ?? 8;
+    const c: int = ok(5) ?? 9;
+    const d: int = some(3) orelse { return 99; };
+    return a + b + c + d;
+}
+
+fn pick(): result<int, Failure> {
+    const value: int = ok(5)?;
+    return ok(value);
+}
+
+fn make(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+
+fn chooseResult(flag: bool): result<int, Failure> {
+    const value: int = make(flag) orelse return err(Failure { code: 99 });
+    return ok(value);
+}
+
+fn nestedChoose(flag: bool, okFlag: bool): result<int, Failure> {
+    const value: int =
+        if (flag) (make(okFlag) orelse return err(Failure { code: 99 })) else 7;
+    return ok(value);
+}
+
+fn unitOption(): int {
+    const value: Count = Count(4);
+    const maybe: option<Count> = some(value);
+    if (maybe:IsSome()) {
+        const unwrapped: Count = maybe:Unwrap();
+        return int(unwrapped);
+    }
+    return 0;
+}
+
+fn main() {
+    const values: table<int> = {10, 20, 30, 40};
+    const tail: slice<int> = values[2..];
+    const head: slice<int> = values[..2];
+    const all: slice<int> = values[..];
+    const inclusive: slice<int> = values[1..=2];
+    console:print(convert:intToString(tail.Length));
+    console:print(convert:intToString(tail:Get(0)));
+    console:print(convert:intToString(head.Length));
+    console:print(convert:intToString(all.Length));
+    console:print(convert:intToString(inclusive.Length));
+    console:print(convert:intToString(describe(Text { label: "hello" })));
+    console:print(convert:intToString(describe(Pointed { point: Point { x: 4; y: 5; } })));
+    console:print(convert:intToString(describe(Counted { amount: Count(7) })));
+    console:print(convert:intToString(describe(Failed { problem: Failure { code: 9; } })));
+    console:print(convert:intToString(choose()));
+    console:print(convert:intToString(pick() ?? 0));
+    console:print(convert:intToString(unitOption()));
+
+    const chosen: result<int, Failure> = chooseResult(true);
+    if (chosen:IsOk()) { console:print(convert:intToString(chosen:Unwrap())); }
+    const rejected: result<int, Failure> = chooseResult(false);
+    if (rejected:IsErr()) { console:print(convert:intToString(rejected:UnwrapErr().code)); }
+    const nestedRejected: result<int, Failure> = nestedChoose(true, false);
+    if (nestedRejected:IsErr()) {
+        console:print(convert:intToString(nestedRejected:UnwrapErr().code));
+    }
+    const nestedOther: result<int, Failure> = nestedChoose(false, false);
+    if (nestedOther:IsOk()) { console:print(convert:intToString(nestedOther:Unwrap())); }
+
+    var total: int = 0;
+    for (i in 0..100) {
+        total += describe(Text { label: "abc" });
+    }
+    console:print(convert:intToString(total));
+}
