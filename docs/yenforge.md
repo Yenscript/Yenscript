@@ -15,7 +15,7 @@ backend rather than replacing the language frontend at once.
 - `formatTrace`;
 - `analyzeFunction`, `analyzeFunctions` and `formatAnalysisTrace`.
 
-The compiler uses `YenForge.defaultOptions` (`O2`).
+The compiler uses `YenForge.defaultOptions` (`O3`).
 
 ## Optimization levels and phases
 
@@ -26,10 +26,10 @@ The compiler uses `YenForge.defaultOptions` (`O2`).
 | `dead-write-elimination` | remove/neutralize unused local writes |  | yes | yes |
 | `ssa-value-numbering` | apply safe GVN candidates with scratch-local materialization |  | yes | yes |
 
-`O0` bypasses optimization. `O2` is the conservative compiler default.
-`O2` and `O3` run the SSA GVN phase for functions up to 128 instructions; larger
-functions are skipped by this first GVN budget. `O3` currently shares the `O2`
-phase set and is reserved for broader loop/code-size passes later.
+`O0` bypasses optimization. `O3` is the compiler default and runs the SSA GVN
+phase for functions up to 512 instructions with at most 8 transformations per
+function. `O2` is the conservative fallback with a 128-instruction GVN budget
+and at most 4 transformations per function. `O1` runs only CSE and peephole.
 
 Every Wasm IR phase reports `OptimizationPhaseMetrics` with instruction counts
 before and after. `WasmOptimizer.optimizeFunctionWithMetrics` and
@@ -114,8 +114,8 @@ safe candidates:
 - updates the original structured instruction tree through `ListPath`
   (nested paths are edited from deepest to shallowest so parent insertions do
   not shift child paths);
-- iterates while safe candidates remain, bounded to 4 transformations per
-  function;
+- iterates while safe candidates remain, bounded by the selected budget (4 for
+  `O2`, 8 for `O3`);
 - returns the transformed function and applied-change count.
 
 ### Analysis metrics
@@ -131,8 +131,9 @@ per-function report.
   over all values.
 - Stack values are resolved inside a single CFG block; cross-block stack values
   and loop PHIs are not fully modeled.
-- The SSA GVN phase is enabled in `O2`/`O3`, but is limited to functions of at
-  most 128 instructions and four transformations per function.
+- The SSA GVN phase is enabled in default `O3` (512 instructions / 8 changes)
+  and conservative `O2` (128 instructions / 4 changes); larger functions are
+  skipped by this first budget-based GVN.
 - Full inter-module LTO with loops/recursion is not present; the compiler has
   conservative function inlining and reachability pruning.
 - Range-based bounds-check elision covers the recognized

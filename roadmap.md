@@ -54,8 +54,9 @@ Checkboxes describe development capabilities, not published release availability
       value graph (`ForgeValues`) and cross-block value numbering
       (`ForgeValueNumbering`).
 - [x] First conservative GVN transformation (`ForgeGvn`) and `ssa-value-numbering`
-      enabled in the default `O2` path (up to 128 instructions / 4 changes per
-      function), with `WasmCompiler.lowerWithOptions` for explicit levels.
+      enabled in the default `O3` path (up to 512 instructions / 8 changes per
+      function), with `WasmCompiler.lowerWithOptions` for explicit levels; `O2`
+      remains a conservative 128-instruction / 4-change fallback.
 - [ ] Lift the GVN size budget and expand it from the conservative numeric subset
       to all eligible stack values.
 - [ ] Full stack-value SSA across CFG boundaries and loop PHI resolution.

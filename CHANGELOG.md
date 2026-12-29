@@ -99,9 +99,10 @@ compiler; see [roadmap.md](roadmap.md).
   `LocalGet`, preserving structured Wasm IR paths.
 - JSON runtime helpers are now emitted only when the IR actually references a
   JSON host symbol; importing `system` no longer links the JSON parser into WAT.
-  `ssa-value-numbering` is now enabled in default `O2`/`O3` with a conservative
-  128-instruction function budget and four transformations per function;
-  `WasmCompiler.lowerWithOptions` exposes explicit optimization levels.
+  `ssa-value-numbering` is now enabled at default `O3` with a 512-instruction
+  function budget and eight transformations per function; `O2` keeps the
+  conservative 128-instruction / four-change fallback. `WasmCompiler.lowerWithOptions`
+  exposes explicit optimization levels.
 - Refreshed the README, YenForge reference, roadmap, v0.2 checklist, language
   and package notes, and benchmark documentation for the current optimizer,
   helper emission, and slice metrics.

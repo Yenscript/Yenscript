@@ -33,7 +33,7 @@ module YenForge =
           Totals: AnalysisMetrics }
 
     let defaultOptions =
-        { Level = OptimizationLevel.O2
+        { Level = OptimizationLevel.O3
           CollectMetrics = false }
 
     let pipelineName = "YenForge"
@@ -66,10 +66,16 @@ module YenForge =
         | OptimizationLevel.O2
         | OptimizationLevel.O3 ->
             let before = WasmOptimizer.countInstructions baseResult.Function.Body
+            let instructionLimit, maxChanges =
+                match options.Level with
+                | OptimizationLevel.O2 -> 128, 4
+                | OptimizationLevel.O3 -> 512, 8
+                | _ -> 0, 0
 
             let transformed, after =
-                if before <= 128 then
-                    let transformed, _ = ForgeGvn.eliminate baseResult.Function
+                if before <= instructionLimit then
+                    let transformed, _ =
+                        ForgeGvn.eliminateWithLimit maxChanges baseResult.Function
                     transformed, WasmOptimizer.countInstructions transformed.Body
                 else
                     baseResult.Function, before

@@ -116,12 +116,12 @@ module ForgeGvn =
             | _ -> None
         | _ -> None
 
-    let eliminate (function': WasmFunction) =
+    let eliminateWithLimit (maxChanges: int) (function': WasmFunction) =
         let mutable current = function'
         let mutable changes = 0
         let mutable keepGoing = true
 
-        while keepGoing && changes < 4 do
+        while keepGoing && changes < maxChanges do
             let cfg = ForgeCfg.build current
             let ssa = current |> ForgeUseDef.analyze |> ForgeSsa.build
             let values = ForgeValues.analyzeWithSsa current ssa
@@ -137,3 +137,6 @@ module ForgeGvn =
             | [] -> keepGoing <- false
 
         current, changes
+
+    let eliminate (function': WasmFunction) =
+        eliminateWithLimit 4 function'

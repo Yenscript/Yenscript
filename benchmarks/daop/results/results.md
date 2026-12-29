@@ -12,9 +12,9 @@ Median of process-internal `monotonicMillis` measurements. Instruction/call/allo
 | read_runtime_condition | 1.000 | 53353 | 227 | 38 | 1 | 1 |
 | append_direct | 0.000 | 51196 | 119 | 26 | 1 | 1 |
 | append_before | 0.000 | 51219 | 119 | 26 | 1 | 1 |
-| write_direct | 0.000 | 53236 | 222 | 34 | 1 | 1 |
+| write_direct | 1.000 | 53236 | 222 | 34 | 1 | 1 |
 | write_before | 1.000 | 53260 | 222 | 34 | 1 | 1 |
 | iterate_direct | 1.000 | 53514 | 228 | 41 | 1 | 1 |
 | iterate_before | 1.000 | 53538 | 228 | 41 | 1 | 1 |
-| filter_direct | 0.000 | 54729 | 301 | 48 | 3 | 1 |
-| filter_around | 1.000 | 55514 | 342 | 55 | 3 | 1 |
+| filter_direct | 1.000 | 54729 | 301 | 48 | 3 | 1 |
+| filter_around | 0.000 | 55514 | 342 | 55 | 3 | 1 |
