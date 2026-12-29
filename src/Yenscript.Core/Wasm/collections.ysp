@@ -16,20 +16,19 @@ fn pushInt(stack: table<int>, value: int): void {
     stack:Append(value);
 }
 
+fn _popIntValue(stack: table<int>): int {
+    const index: int = stack.Length - 1;
+    const value: int = stack:Get(index);
+    stack:Resize(index);
+    return value;
+}
+
 fn popInt(stack: table<int>): result<int, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    const value: int = stack:Get(stack.Length - 1);
-    stack:Resize(stack.Length - 1);
-    return ok(value);
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(_popIntValue(stack));
 }
 
 fn peekInt(stack: table<int>): result<int, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    return ok(stack:Get(stack.Length - 1));
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(stack:Get(stack.Length - 1));
 }
 
 fn clearInt(stack: table<int>): void {
@@ -40,20 +39,19 @@ fn pushFloat(stack: table<float>, value: float): void {
     stack:Append(value);
 }
 
+fn _popFloatValue(stack: table<float>): float {
+    const index: int = stack.Length - 1;
+    const value: float = stack:Get(index);
+    stack:Resize(index);
+    return value;
+}
+
 fn popFloat(stack: table<float>): result<float, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    const value: float = stack:Get(stack.Length - 1);
-    stack:Resize(stack.Length - 1);
-    return ok(value);
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(_popFloatValue(stack));
 }
 
 fn peekFloat(stack: table<float>): result<float, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    return ok(stack:Get(stack.Length - 1));
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(stack:Get(stack.Length - 1));
 }
 
 fn clearFloat(stack: table<float>): void {
@@ -64,20 +62,19 @@ fn pushString(stack: table<string>, value: string): void {
     stack:Append(value);
 }
 
+fn _popStringValue(stack: table<string>): string {
+    const index: int = stack.Length - 1;
+    const value: string = stack:Get(index);
+    stack:Resize(index);
+    return value;
+}
+
 fn popString(stack: table<string>): result<string, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    const value: string = stack:Get(stack.Length - 1);
-    stack:Resize(stack.Length - 1);
-    return ok(value);
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(_popStringValue(stack));
 }
 
 fn peekString(stack: table<string>): result<string, EmptyCollection> {
-    if (stack.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    return ok(stack:Get(stack.Length - 1));
+    return if (stack.Length == 0) err(EmptyCollection { }) else ok(stack:Get(stack.Length - 1));
 }
 
 fn clearString(stack: table<string>): void {
@@ -97,26 +94,16 @@ fn queuePush(queue: table<int>, value: int): void {
 }
 
 fn queueLength(queue: table<int>): result<int, EmptyCollection> {
-    if (queue.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    return ok(queue.Length - queue:Get(0) - 1);
+    return if (queue.Length == 0) err(EmptyCollection { }) else ok(queue.Length - queue:Get(0) - 1);
 }
 
 fn queuePeek(queue: table<int>): result<int, EmptyCollection> {
-    const head: int = queue:Get(0);
-    if (head + 1 >= queue.Length) {
-        return err(EmptyCollection { });
-    }
-    return ok(queue:Get(head + 1));
+    return if (queue.Length == 0 || queue:Get(0) + 1 >= queue.Length) err(EmptyCollection { }) else ok(queue:Get(queue:Get(0) + 1));
 }
 
-fn queuePop(queue: table<int>): result<int, EmptyCollection> {
+fn _queuePopValue(queue: table<int>): int {
     const head: int = queue:Get(0);
     const length: int = queue.Length;
-    if (head + 1 >= length) {
-        return err(EmptyCollection { });
-    }
     const value: int = queue:Get(head + 1);
     const nextHead: int = head + 1;
     queue:Set(0, nextHead);
@@ -131,7 +118,11 @@ fn queuePop(queue: table<int>): result<int, EmptyCollection> {
         queue:Resize(newLength);
         queue:Set(0, 0);
     }
-    return ok(value);
+    return value;
+}
+
+fn queuePop(queue: table<int>): result<int, EmptyCollection> {
+    return if (queue.Length == 0 || queue:Get(0) + 1 >= queue.Length) err(EmptyCollection { }) else ok(_queuePopValue(queue));
 }
 
 fn queueClear(queue: table<int>): void {
@@ -157,36 +148,27 @@ fn dequePushBackInt(value: IntDeque, item: int): void {
     value.back:Append(item);
 }
 
-fn dequePeekFrontInt(value: IntDeque): result<int, EmptyCollection> {
+fn _dequePeekFrontIntValue(value: IntDeque): int {
     if (value.front.Length > 0) {
-        return ok(value.front:Get(value.front.Length - 1));
+        return value.front:Get(value.front.Length - 1);
     }
-    if (value.back.Length > 0) {
-        return ok(value.back:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.back:Get(0);
 }
 
-fn dequePeekBackInt(value: IntDeque): result<int, EmptyCollection> {
+fn _dequePeekBackIntValue(value: IntDeque): int {
     if (value.back.Length > 0) {
-        return ok(value.back:Get(value.back.Length - 1));
+        return value.back:Get(value.back.Length - 1);
     }
-    if (value.front.Length > 0) {
-        return ok(value.front:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.front:Get(0);
 }
 
-fn dequePopFrontInt(value: IntDeque): result<int, EmptyCollection> {
+fn _dequePopFrontIntValue(value: IntDeque): int {
     const front: table<int> = value.front;
     const back: table<int> = value.back;
     if (front.Length > 0) {
         const item: int = front:Get(front.Length - 1);
         front:Resize(front.Length - 1);
-        return ok(item);
-    }
-    if (back.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (back.Length > 0) {
         front:Append(back:Get(back.Length - 1));
@@ -194,19 +176,16 @@ fn dequePopFrontInt(value: IntDeque): result<int, EmptyCollection> {
     }
     const item: int = front:Get(front.Length - 1);
     front:Resize(front.Length - 1);
-    return ok(item);
+    return item;
 }
 
-fn dequePopBackInt(value: IntDeque): result<int, EmptyCollection> {
+fn _dequePopBackIntValue(value: IntDeque): int {
     const front: table<int> = value.front;
     const back: table<int> = value.back;
     if (back.Length > 0) {
         const item: int = back:Get(back.Length - 1);
         back:Resize(back.Length - 1);
-        return ok(item);
-    }
-    if (front.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (front.Length > 0) {
         back:Append(front:Get(front.Length - 1));
@@ -214,7 +193,23 @@ fn dequePopBackInt(value: IntDeque): result<int, EmptyCollection> {
     }
     const item: int = back:Get(back.Length - 1);
     back:Resize(back.Length - 1);
-    return ok(item);
+    return item;
+}
+
+fn dequePeekFrontInt(value: IntDeque): result<int, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekFrontIntValue(value));
+}
+
+fn dequePeekBackInt(value: IntDeque): result<int, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekBackIntValue(value));
+}
+
+fn dequePopFrontInt(value: IntDeque): result<int, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopFrontIntValue(value));
+}
+
+fn dequePopBackInt(value: IntDeque): result<int, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopBackIntValue(value));
 }
 
 fn dequeClearInt(value: IntDeque): void {
@@ -240,36 +235,27 @@ fn dequePushBackFloat(value: FloatDeque, item: float): void {
     value.back:Append(item);
 }
 
-fn dequePeekFrontFloat(value: FloatDeque): result<float, EmptyCollection> {
+fn _dequePeekFrontFloatValue(value: FloatDeque): float {
     if (value.front.Length > 0) {
-        return ok(value.front:Get(value.front.Length - 1));
+        return value.front:Get(value.front.Length - 1);
     }
-    if (value.back.Length > 0) {
-        return ok(value.back:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.back:Get(0);
 }
 
-fn dequePeekBackFloat(value: FloatDeque): result<float, EmptyCollection> {
+fn _dequePeekBackFloatValue(value: FloatDeque): float {
     if (value.back.Length > 0) {
-        return ok(value.back:Get(value.back.Length - 1));
+        return value.back:Get(value.back.Length - 1);
     }
-    if (value.front.Length > 0) {
-        return ok(value.front:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.front:Get(0);
 }
 
-fn dequePopFrontFloat(value: FloatDeque): result<float, EmptyCollection> {
+fn _dequePopFrontFloatValue(value: FloatDeque): float {
     const front: table<float> = value.front;
     const back: table<float> = value.back;
     if (front.Length > 0) {
         const item: float = front:Get(front.Length - 1);
         front:Resize(front.Length - 1);
-        return ok(item);
-    }
-    if (back.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (back.Length > 0) {
         front:Append(back:Get(back.Length - 1));
@@ -277,19 +263,16 @@ fn dequePopFrontFloat(value: FloatDeque): result<float, EmptyCollection> {
     }
     const item: float = front:Get(front.Length - 1);
     front:Resize(front.Length - 1);
-    return ok(item);
+    return item;
 }
 
-fn dequePopBackFloat(value: FloatDeque): result<float, EmptyCollection> {
+fn _dequePopBackFloatValue(value: FloatDeque): float {
     const front: table<float> = value.front;
     const back: table<float> = value.back;
     if (back.Length > 0) {
         const item: float = back:Get(back.Length - 1);
         back:Resize(back.Length - 1);
-        return ok(item);
-    }
-    if (front.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (front.Length > 0) {
         back:Append(front:Get(front.Length - 1));
@@ -297,7 +280,23 @@ fn dequePopBackFloat(value: FloatDeque): result<float, EmptyCollection> {
     }
     const item: float = back:Get(back.Length - 1);
     back:Resize(back.Length - 1);
-    return ok(item);
+    return item;
+}
+
+fn dequePeekFrontFloat(value: FloatDeque): result<float, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekFrontFloatValue(value));
+}
+
+fn dequePeekBackFloat(value: FloatDeque): result<float, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekBackFloatValue(value));
+}
+
+fn dequePopFrontFloat(value: FloatDeque): result<float, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopFrontFloatValue(value));
+}
+
+fn dequePopBackFloat(value: FloatDeque): result<float, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopBackFloatValue(value));
 }
 
 fn dequeClearFloat(value: FloatDeque): void {
@@ -323,36 +322,27 @@ fn dequePushBackString(value: StringDeque, item: string): void {
     value.back:Append(item);
 }
 
-fn dequePeekFrontString(value: StringDeque): result<string, EmptyCollection> {
+fn _dequePeekFrontStringValue(value: StringDeque): string {
     if (value.front.Length > 0) {
-        return ok(value.front:Get(value.front.Length - 1));
+        return value.front:Get(value.front.Length - 1);
     }
-    if (value.back.Length > 0) {
-        return ok(value.back:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.back:Get(0);
 }
 
-fn dequePeekBackString(value: StringDeque): result<string, EmptyCollection> {
+fn _dequePeekBackStringValue(value: StringDeque): string {
     if (value.back.Length > 0) {
-        return ok(value.back:Get(value.back.Length - 1));
+        return value.back:Get(value.back.Length - 1);
     }
-    if (value.front.Length > 0) {
-        return ok(value.front:Get(0));
-    }
-    return err(EmptyCollection { });
+    return value.front:Get(0);
 }
 
-fn dequePopFrontString(value: StringDeque): result<string, EmptyCollection> {
+fn _dequePopFrontStringValue(value: StringDeque): string {
     const front: table<string> = value.front;
     const back: table<string> = value.back;
     if (front.Length > 0) {
         const item: string = front:Get(front.Length - 1);
         front:Resize(front.Length - 1);
-        return ok(item);
-    }
-    if (back.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (back.Length > 0) {
         front:Append(back:Get(back.Length - 1));
@@ -360,19 +350,16 @@ fn dequePopFrontString(value: StringDeque): result<string, EmptyCollection> {
     }
     const item: string = front:Get(front.Length - 1);
     front:Resize(front.Length - 1);
-    return ok(item);
+    return item;
 }
 
-fn dequePopBackString(value: StringDeque): result<string, EmptyCollection> {
+fn _dequePopBackStringValue(value: StringDeque): string {
     const front: table<string> = value.front;
     const back: table<string> = value.back;
     if (back.Length > 0) {
         const item: string = back:Get(back.Length - 1);
         back:Resize(back.Length - 1);
-        return ok(item);
-    }
-    if (front.Length == 0) {
-        return err(EmptyCollection { });
+        return item;
     }
     while (front.Length > 0) {
         back:Append(front:Get(front.Length - 1));
@@ -380,7 +367,23 @@ fn dequePopBackString(value: StringDeque): result<string, EmptyCollection> {
     }
     const item: string = back:Get(back.Length - 1);
     back:Resize(back.Length - 1);
-    return ok(item);
+    return item;
+}
+
+fn dequePeekFrontString(value: StringDeque): result<string, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekFrontStringValue(value));
+}
+
+fn dequePeekBackString(value: StringDeque): result<string, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePeekBackStringValue(value));
+}
+
+fn dequePopFrontString(value: StringDeque): result<string, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopFrontStringValue(value));
+}
+
+fn dequePopBackString(value: StringDeque): result<string, EmptyCollection> {
+    return if (value.front.Length + value.back.Length == 0) err(EmptyCollection { }) else ok(_dequePopBackStringValue(value));
 }
 
 fn dequeClearString(value: StringDeque): void {
@@ -420,19 +423,13 @@ fn priorityQueuePushInt(value: IntPriorityQueue, item: int, priority: int): void
 }
 
 fn priorityQueuePeekInt(value: IntPriorityQueue): result<int, EmptyCollection> {
-    if (value.values.Length == 0) {
-        return err(EmptyCollection { });
-    }
-    return ok(value.values:Get(0));
+    return if (value.values.Length == 0) err(EmptyCollection { }) else ok(value.values:Get(0));
 }
 
-fn priorityQueuePopInt(value: IntPriorityQueue): result<int, EmptyCollection> {
+fn _priorityQueuePopIntValue(value: IntPriorityQueue): int {
     const priorities: table<int> = value.priorities;
     const values: table<int> = value.values;
     const length: int = values.Length;
-    if (length == 0) {
-        return err(EmptyCollection { });
-    }
     const result: int = values:Get(0);
     const lastIndex: int = length - 1;
     priorities:Set(0, priorities:Get(lastIndex));
@@ -461,7 +458,11 @@ fn priorityQueuePopInt(value: IntPriorityQueue): result<int, EmptyCollection> {
         values:Set(best, currentValue);
         index = best;
     }
-    return ok(result);
+    return result;
+}
+
+fn priorityQueuePopInt(value: IntPriorityQueue): result<int, EmptyCollection> {
+    return if (value.values.Length == 0) err(EmptyCollection { }) else ok(_priorityQueuePopIntValue(value));
 }
 
 fn priorityQueueClearInt(value: IntPriorityQueue): void {

@@ -1100,3 +1100,29 @@ fn main() {
 """
 
         compileWat source |> ignore
+
+    [<Fact>]
+    let ``collections result calls are scalarized on hot paths`` () =
+        let source =
+            """
+using package collections;
+from collections import *;
+fn consume(stack: table<int>): int {
+    const item: result<int, EmptyCollection> = popInt(stack);
+    if (item:IsOk()) {
+        return item:Unwrap();
+    }
+    return 0;
+}
+fn main() {
+    const stack: table<int> = {1};
+    const value: int = consume(stack);
+}
+"""
+
+        let wat = compileWat source
+        let consume = Regex.Match(wat, @"(?s)\(func \$f\d+_consume\b.*?\n  \)")
+        Assert.True(consume.Success)
+        Assert.False(Regex.IsMatch(consume.Value, @"call \$f\d+_popInt\b"))
+        Assert.True(Regex.IsMatch(consume.Value, @"call \$f\d+__popIntValue\b"))
+        Assert.Equal(1, Regex.Matches(consume.Value, @"call \$alloc\b").Count)

@@ -148,6 +148,10 @@ compiler; see [roadmap.md](roadmap.md).
   `operating_system`; `math:factorial` now reports `InvalidFactorial` and the
   byte/string/collection/config/date validation helpers return their package
   error types instead of opening intentional traps.
+- Optimized result-returning package calls on hot paths: simple manual-mode
+  `return if ... err(...) else ok(...)` package functions can be inlined into
+  scalar tag/value/error locals, eliminating temporary result-record allocations
+  for consumers such as `collections:popInt`, `peekInt`, queue/deque operations.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

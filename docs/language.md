@@ -699,7 +699,11 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   primitive payload, initialized directly with a constructor and read only
   through its tag/payload methods, keeps the tag and payload in Wasm locals. No
   temporary tagged record is allocated; values that escape or use other
-  operations keep the normal representation.
+  operations keep the normal representation. In manual ownership mode, the same
+  lowering also scalarizes a supported result-returning package call whose body
+  is a simple `return if ... err(...) else ok(...)` expression, so hot calls such
+  as `collections:popInt`/`peekInt` avoid allocating a temporary result record
+  when the result is consumed only through its methods.
 
 ## Custom errors (`error`)
 

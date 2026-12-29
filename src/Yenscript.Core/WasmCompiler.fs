@@ -2509,6 +2509,41 @@ module WasmCompiler =
                         None)
                 |> Map.ofList
 
+            let packageFunctionDeclarations =
+                packages
+                |> Map.toList
+                |> List.collect (fun (reference, package) ->
+                    if package.Module.IsNone then
+                        package.UserFunctions
+                        |> List.choose (fun functionDecl ->
+                            if importHasName imported reference functionDecl.Name then
+                                Some(functionDecl.Name, (reference, functionDecl))
+                            else
+                                None)
+                    else
+                        [])
+                |> List.groupBy fst
+                |> List.choose (fun (name, group) ->
+                    if group.Length = 1 then
+                        Some(name, snd group.Head)
+                    else
+                        None)
+                |> Map.ofList
+
+            let allPackageFunctionDeclarations =
+                packages
+                |> Map.toList
+                |> List.collect (fun (reference, package) ->
+                    package.UserFunctions
+                    |> List.map (fun functionDecl -> functionDecl.Name, (reference, functionDecl)))
+                |> List.groupBy fst
+                |> List.choose (fun (name, group) ->
+                    if group.Length = 1 then
+                        Some(name, snd group.Head)
+                    else
+                        None)
+                |> Map.ofList
+
             let isIgnoredPureBuiltin (expr: Expr) =
                 let pureName (name: string) =
                     let lowered = name.ToLowerInvariant()
@@ -3946,13 +3981,27 @@ module WasmCompiler =
                     if thenType = Ty.Void || elseType = Ty.Void then
                         abort "E105" "if-expression branches cannot be void" expr.Span.Start
 
+                    let mergeType left right =
+                        let mergeOne a b =
+                            if a = Ty.Unknown then Some b
+                            elif b = Ty.Unknown then Some a
+                            elif compatible a b then Some a
+                            elif compatible b a then Some b
+                            else None
+
+                        match left, right with
+                        | Ty.Result(okLeft, errorLeft), Ty.Result(okRight, errorRight) ->
+                            match mergeOne okLeft okRight, mergeOne errorLeft errorRight with
+                            | Some ok, Some error -> Some(Ty.Result(ok, error))
+                            | _ -> None
+                        | Ty.Option leftValue, Ty.Option rightValue ->
+                            mergeOne leftValue rightValue |> Option.map Ty.Option
+                        | _ -> mergeOne left right
+
                     let resultType =
-                        if compatible thenType elseType then
-                            thenType
-                        elif compatible elseType thenType then
-                            elseType
-                        else
-                            abort "E107" "if-expression branches must have compatible types" expr.Span.Start
+                        match mergeType thenType elseType with
+                        | Some merged -> merged
+                        | None -> abort "E107" "if-expression branches must have compatible types" expr.Span.Start
 
                     let temp = allocateLocal (storageType resultType)
 
@@ -4827,7 +4876,16 @@ module WasmCompiler =
                         let target =
                             match Map.tryFind name signatures with
                             | Some(call, parameters, result) -> Some(FunctionCall call, parameters, result)
-                            | None -> importedCallable name expr.Span.Start
+                            | None ->
+                                match importedCallable name expr.Span.Start with
+                                | Some importedTarget -> Some importedTarget
+                                | None when inlineDepth > 0 ->
+                                    Map.tryFind name allPackageFunctionDeclarations
+                                    |> Option.bind (fun (reference, declaration) ->
+                                        findSignature packageSignatures reference declaration.Name
+                                        |> Option.map (fun (call, parameters, result) ->
+                                            FunctionCall call, parameters, result))
+                                | None -> None
 
                         match target with
                         | None -> abort "E100" ("Unknown function '" + name + "'") expr.Span.Start
@@ -8529,6 +8587,134 @@ module WasmCompiler =
                                     )
                                 else
                                     None
+                            | Ty.Result(okType, errorType), Call({ Kind = Name callee }, args) when
+                                not automatic
+                                && not (Map.containsKey callee locals)
+                                && not (Map.containsKey callee functionDeclarations)
+                                && not (Map.containsKey callee moduleFunctionDeclarations)
+                                ->
+                                let inlineBody =
+                                    match Map.tryFind callee packageFunctionDeclarations with
+                                    | Some(reference, declaration) when
+                                        not (
+                                            declaration.Parameters
+                                            |> List.exists (fun parameter -> parameter.Dao.IsSome)
+                                        )
+                                        ->
+                                        let parameterNames =
+                                            declaration.Parameters
+                                            |> List.map (fun parameter -> parameter.Name)
+                                            |> Set.ofList
+
+                                        match
+                                            declaration.Body,
+                                            findSignature packageSignatures reference declaration.Name,
+                                            importedCallable callee initial.Span.Start
+                                        with
+                                        | [ { Kind = Return(Some body) } ],
+                                          Some(call, parameters, result),
+                                          Some(FunctionCall resolvedCall, _, _) when
+                                            parameters.Length = args.Length
+                                            && resolvedCall.Index = call.Index
+                                            && compatible t result
+                                            && expressionUsesOnlyParameters parameterNames body
+                                            ->
+                                            Some(reference, declaration, parameters, result, body)
+                                        | _ -> None
+                                    | _ -> None
+
+                                match inlineBody with
+                                | Some(_, declaration, parameters, _, body) ->
+                                    match body.Kind with
+                                    | IfExpression(condition, yesExpr, noExpr) ->
+                                        let branchInfo (branch: Expr) =
+                                            match branch.Kind with
+                                            | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "ok" ->
+                                                Some(true, argument)
+                                            | Call({ Kind = Name ctor }, [ argument ]) when ignoreCaseEquals ctor "err" ->
+                                                Some(false, argument)
+                                            | _ -> None
+
+                                        match branchInfo yesExpr, branchInfo noExpr with
+                                        | Some(yesIsOk, yesArgument), Some(noIsOk, noArgument) when yesIsOk <> noIsOk ->
+                                            let parts =
+                                                List.zip (List.zip declaration.Parameters args) parameters
+                                                |> List.map
+                                                    (fun (((parameter: FunctionParameter), argument), expected) ->
+                                                        let actual, argumentCode = expression locals argument
+
+                                                        if not (compatible expected actual) then
+                                                            abort
+                                                                "E105"
+                                                                ("Expected "
+                                                                 + format expected
+                                                                 + ", got "
+                                                                 + format actual)
+                                                                argument.Span.Start
+
+                                                        let local = allocateLocal (storageType expected)
+
+                                                        parameter.Name,
+                                                        (local, expected),
+                                                        argumentCode @ [ LocalSet local ])
+
+                                            let inlineLocals =
+                                                parts
+                                                |> List.fold
+                                                    (fun current (parameterName, binding, _) ->
+                                                        Map.add parameterName binding current)
+                                                    locals
+
+                                            inlineDepth <- inlineDepth + 1
+
+                                            try
+                                                let conditionType, conditionCode = expression inlineLocals condition
+
+                                                if conditionType <> Ty.Bool then
+                                                    abort "E105" "if condition must be bool" condition.Span.Start
+
+                                                let tagLocal = allocateLocal ValType.I32
+                                                let valueLocal = allocateLocal (storageType okType)
+                                                let errorLocal = allocateLocal (storageType errorType)
+
+                                                scalarizedValues.[tagLocal.Index] <-
+                                                    { TagLocal = tagLocal
+                                                      ValueLocal = valueLocal
+                                                      ErrorLocal = Some errorLocal
+                                                      SuccessType = okType
+                                                      ErrorType = Some errorType }
+
+                                                let branchCode (isOk: bool, argument: Expr) =
+                                                    let expected = if isOk then okType else errorType
+                                                    let actual, argumentCode = expression inlineLocals argument
+
+                                                    if not (compatible expected actual) then
+                                                        abort
+                                                            "E105"
+                                                            ("Expected " + format expected + ", got " + format actual)
+                                                            argument.Span.Start
+
+                                                    if isOk then
+                                                        argumentCode
+                                                        @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ]
+                                                    else
+                                                        argumentCode
+                                                        @ [ LocalSet errorLocal; i32 0; LocalSet tagLocal ]
+
+                                                let yesCode = branchCode (yesIsOk, yesArgument)
+                                                let noCode = branchCode (noIsOk, noArgument)
+
+                                                Some(
+                                                    Map.add n (tagLocal, t) locals,
+                                                    (parts |> List.collect (fun (_, _, code) -> code))
+                                                    @ conditionCode
+                                                    @ [ IfBlock(yesCode, noCode) ]
+                                                )
+                                            finally
+                                                inlineDepth <- inlineDepth - 1
+                                        | _ -> None
+                                    | _ -> None
+                                | _ -> None
                             | _ -> None
                         elif sliceCandidateNames.Contains n then
                             match t, initial.Kind with
