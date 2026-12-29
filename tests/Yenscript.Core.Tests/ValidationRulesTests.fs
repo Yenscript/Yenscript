@@ -94,6 +94,92 @@ fn main() { }
         |> ignore
 
     [<Fact>]
+    let ``?? requires an option or result left and a compatible fallback`` () =
+        compileOk
+            """
+error Failure { code: int; }
+fn maybe(flag: bool): option<int> {
+    return if (flag) some(5) else none();
+}
+fn resultVal(flag: bool): result<int, Failure> {
+    return if (flag) ok(7) else err(Failure { code: 3 });
+}
+fn use(flag: bool): int {
+    const a: int = maybe(flag) ?? 42;
+    const b: int = resultVal(flag) ?? 9;
+    return a + b;
+}
+fn main() { }
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const x: int = 5 ?? 6; }"
+
+        expectCode "E105" "fn main() { const o: option<int> = some(1); const x: string = o ?? \"s\"; }"
+
+        compileOk "fn main() { const x: int = none() ?? 5; }" |> ignore
+
+        compileOk
+            """
+error Failure { code: int; }
+fn make(): result<int, Failure> { return ok(1); }
+fn run(): result<void, Failure> {
+    make() ?? 0;
+    make() orelse return err(Failure { code: 2 });
+    return ok();
+}
+fn main() { }
+"""
+        |> ignore
+
+    [<Fact>]
+    let ``orelse requires an option or result left and a terminating fallback`` () =
+        compileOk
+            """
+error Failure { code: int; }
+fn maybe(flag: bool): option<int> {
+    return if (flag) some(5) else none();
+}
+fn resultVal(flag: bool): result<int, Failure> {
+    return if (flag) ok(7) else err(Failure { code: 3 });
+}
+fn withReturn(flag: bool): result<int, Failure> {
+    const value: int = resultVal(flag) orelse return err(Failure { code: 99 });
+    return ok(value);
+}
+fn withContinue(): int {
+    var i: int = 0;
+    while (i < 3) {
+        const value: int = maybe(false) orelse {
+            i += 1;
+            continue;
+        };
+        return value;
+    }
+    return -1;
+}
+fn withLabeledBreak(): int {
+    #outer: while (true) {
+        const value: int = maybe(false) orelse break #outer;
+        return value;
+    }
+    return 0;
+}
+fn main() { }
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const x: int = 5 orelse return; }"
+
+        expectCode
+            "E105"
+            "fn f(o: option<int>): option<int> { const x: int = o orelse { const y: int = 1; }; return some(x); } fn main() { }"
+
+        expectCode
+            "E105"
+            "error Failure { code: int; } fn f(o: option<int>): result<void, Failure> { const x: int = o orelse return 5; return ok(); } fn main() { }"
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

@@ -20,6 +20,16 @@ CASES = [
         True,
     ),
     ("error_propagation_auto.ys", ["13500"], True),
+    (
+        "coalesce_orelse.ys",
+        [
+            "5", "fallback", "42", "7", "fallback", "42", "9", "fallback", "42", "9", "12",
+            "7", "orelse", "99", "5", "option-orelse", "none", "8", "15", "orelse", "defer",
+            "88", "5", "combo-none",
+        ],
+        True,
+    ),
+    ("coalesce_orelse_auto.ys", ["18000"], True),
     ("slice_invalid.ys", [], False),
     ("slice_oob.ys", [], False),
     ("slice_shrink.ys", [], False),

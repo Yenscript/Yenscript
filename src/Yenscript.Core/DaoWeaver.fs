@@ -223,6 +223,12 @@ module DaoWeaver =
                 | ErrorPropagation(inner) ->
                     { expr with
                         Kind = ErrorPropagation(rewriteExpression bound inner) }
+                | Coalesce(left, fallback) ->
+                    { expr with
+                        Kind = Coalesce(rewriteExpression bound left, rewriteExpression bound fallback) }
+                | OrElseControl(left, body) ->
+                    { expr with
+                        Kind = OrElseControl(rewriteExpression bound left, rewriteBlock bound body) }
 
         and rewriteStatement (bound: Set<string>) (statement: Statement) =
             let rewriteFieldWrite (target: Expr) =

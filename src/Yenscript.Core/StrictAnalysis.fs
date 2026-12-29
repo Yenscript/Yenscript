@@ -271,6 +271,14 @@ module StrictAnalysis =
             | PipeVariant _ -> ()
             | DaoReset(receiver, _) -> walkExpr receiver
             | ErrorPropagation(inner) -> walkExpr inner
+            | Coalesce(left, fallback) ->
+                walkExpr left
+                walkExpr fallback
+            | OrElseControl(left, body) ->
+                walkExpr left
+                pushScope ()
+                walkBlock body
+                popScope ()
             | LabeledBlock(_, body) ->
                 pushScope ()
                 walkBlock body
@@ -367,6 +375,12 @@ module StrictAnalysis =
             | PipeVariant _ -> ()
             | DaoReset(receiver, _) -> addExpr receiver
             | ErrorPropagation(inner) -> addExpr inner
+            | Coalesce(left, fallback) ->
+                addExpr left
+                addExpr fallback
+            | OrElseControl(left, body) ->
+                addExpr left
+                body |> List.iter addStatement
             | LabeledBlock(_, body) -> body |> List.iter addStatement
 
         and addStatement (statement: Statement) =

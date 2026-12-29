@@ -1355,6 +1355,7 @@ module WasmCompiler =
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
             let inlineReturnTargets = ref (List.empty<InlineReturnTarget>)
             let expressionBlockDepth = ref 0
+            let currentLoopContext: (LoopTarget list * int * int) ref = ref ([], 0, 0)
 
             let withExpressionBlockDepth count action =
                 expressionBlockDepth.Value <- expressionBlockDepth.Value + count
@@ -1496,8 +1497,8 @@ module WasmCompiler =
                 // Lowering frames are larger than parser frames; the effective
                 // recursion ceiling is below the parser's nesting limit so the
                 // guard fires before the process stack is exhausted.
-                if nestDepth.Value > 48 then
-                    abort "E206" ("Nesting depth exceeds the supported limit of " + string 48) position
+                if nestDepth.Value > 32 then
+                    abort "E206" ("Nesting depth exceeds the supported limit of " + string 32) position
 
             let leave () = nestDepth.Value <- nestDepth.Value - 1
 
@@ -2602,9 +2603,17 @@ module WasmCompiler =
                     match statement.Kind with
                     | Break
                     | BreakLabel _ -> true
-                    | If(_, yes, no) -> loopBreaksOut yes || loopBreaksOut no
-                    | Switch(_, cases, defaultBody) ->
-                        (cases |> List.exists (fun case -> loopBreaksOut case.Arm))
+                    | Variable(_, _, initial) -> initial |> Option.exists (expressionBreaksOut)
+                    | StatementKind.Constant(_, _, initial) -> expressionBreaksOut initial
+                    | Assignment(target, value)
+                    | CompoundAssignment(target, _, value) -> expressionBreaksOut target || expressionBreaksOut value
+                    | ExpressionStatement expr -> expressionBreaksOut expr
+                    | Return(Some expr) -> expressionBreaksOut expr
+                    | Return None -> false
+                    | If(condition, yes, no) -> expressionBreaksOut condition || loopBreaksOut yes || loopBreaksOut no
+                    | Switch(discriminant, cases, defaultBody) ->
+                        expressionBreaksOut discriminant
+                        || (cases |> List.exists (fun case -> loopBreaksOut case.Arm))
                         || (defaultBody |> Option.exists loopBreaksOut)
                     | Labeled(_, inner) -> loopBreaksOut [ inner ]
                     | DaoWrapped(_, _, inner) -> loopBreaksOut [ inner ]
@@ -2613,6 +2622,43 @@ module WasmCompiler =
                     | For _
                     | ForIn _ -> false
                     | _ -> false)
+
+            and expressionBreaksOut (expr: Expr) =
+                let any = List.exists expressionBreaksOut
+
+                match expr.Kind with
+                | Coalesce(left, fallback) -> expressionBreaksOut left || expressionBreaksOut fallback
+                | OrElseControl(left, body) -> expressionBreaksOut left || loopBreaksOut body
+                | ErrorPropagation(inner) -> expressionBreaksOut inner
+                | Member(receiver, _) -> expressionBreaksOut receiver
+                | Call(callee, arguments) -> expressionBreaksOut callee || any arguments
+                | ColonCall(receiver, _, arguments) -> expressionBreaksOut receiver || any arguments
+                | Table elements -> any elements
+                | Binary(_, left, right) -> expressionBreaksOut left || expressionBreaksOut right
+                | Unary(_, operand) -> expressionBreaksOut operand
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> expressionBreaksOut hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, yes, no) -> any [ condition; yes; no ]
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    expressionBreaksOut discriminant
+                    || (cases
+                        |> List.exists (fun case -> any case.Values || expressionBreaksOut case.Arm))
+                    || (defaultArm |> Option.exists expressionBreaksOut)
+                | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionBreaksOut)
+                | Lambda(_, body) -> expressionBreaksOut body
+                | LabeledBlock(_, body) -> loopBreaksOut body
+                | DaoReset(receiver, _) -> expressionBreaksOut receiver
+                | Integer _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null
+                | Name _
+                | Intrinsic _
+                | PipeVariant _ -> false
 
             let rec loopAllocationPosition (statements: Statement list) =
                 let rec isStringish (expr: Expr) =
@@ -2650,6 +2696,8 @@ module WasmCompiler =
                         |> Option.orElseWith (fun () -> defaultArm |> Option.bind expr)
                     | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, fieldValue) -> expr fieldValue)
                     | Lambda(_, body) -> expr body
+                    | Coalesce(left, fallback) -> expr left |> Option.orElseWith (fun () -> expr fallback)
+                    | OrElseControl(left, body) -> expr left |> Option.orElseWith (fun () -> statements' body)
                     | ErrorPropagation(inner) -> expr inner
                     | LabeledBlock(_, body) -> statements' body
                     | _ -> None
@@ -2753,6 +2801,8 @@ module WasmCompiler =
                         || defaultArm |> Option.exists (usesName target)
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> usesName target)
                     | Lambda(_, body) -> usesName target body
+                    | Coalesce(left, fallback) -> usesName target left || usesName target fallback
+                    | OrElseControl(left, body) -> usesName target left || statementsUseName target body
                     | ErrorPropagation(inner) -> usesName target inner
                     | LabeledBlock(_, body) -> statementsUseName target body
                     | _ -> false
@@ -2789,6 +2839,9 @@ module WasmCompiler =
                         && (defaultArm |> Option.forall (exprOnlyFieldReads target))
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> exprOnlyFieldReads target)
                     | Lambda(_, body) -> exprOnlyFieldReads target body
+                    | Coalesce(left, fallback) -> exprOnlyFieldReads target left && exprOnlyFieldReads target fallback
+                    | OrElseControl(left, body) ->
+                        exprOnlyFieldReads target left && statementsOnlyFieldReads target body
                     | ErrorPropagation(inner) -> exprOnlyFieldReads target inner
                     | LabeledBlock(_, body) -> statementsOnlyFieldReads target body
                     | _ -> true
@@ -3033,6 +3086,8 @@ module WasmCompiler =
                         || defaultArm |> Option.exists expressionHasReturn
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionHasReturn)
                     | Lambda(_, body) -> expressionHasReturn body
+                    | Coalesce(left, fallback) -> expressionHasReturn left || expressionHasReturn fallback
+                    | OrElseControl(left, body) -> expressionHasReturn left || statementsHaveReturn body
                     | ErrorPropagation _ -> true
                     | LabeledBlock(_, body) -> statementsHaveReturn body
                     | _ -> false
@@ -3149,6 +3204,12 @@ module WasmCompiler =
                         markAllocation expr.Span.Start
                         fields |> List.iter (fun (_, value) -> walkExpression value)
                     | Lambda(_, body) -> walkExpression body
+                    | Coalesce(left, fallback) ->
+                        walkExpression left
+                        walkExpression fallback
+                    | OrElseControl(left, body) ->
+                        walkExpression left
+                        walkStatements body
                     | ErrorPropagation(inner) -> walkExpression inner
                     | LabeledBlock(_, body) -> walkStatements body
                     | _ -> ()
@@ -3248,6 +3309,12 @@ module WasmCompiler =
                         defaultArm |> Option.iter expr
                     | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, fieldValue) -> expr fieldValue)
                     | Lambda(_, body) -> expr body
+                    | Coalesce(left, fallback) ->
+                        expr left
+                        expr fallback
+                    | OrElseControl(left, body) ->
+                        expr left
+                        statements' body
                     | ErrorPropagation(inner) -> expr inner
                     | LabeledBlock(_, body) -> statements' body
                     | DaoReset(receiver, _) -> expr receiver
@@ -3342,6 +3409,8 @@ module WasmCompiler =
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check allowPropagation)
                     | Lambda(_, body) -> check false body
                     | DaoReset(receiver, _) -> check allowPropagation receiver
+                    | Coalesce(left, fallback) -> check allowPropagation left && check allowPropagation fallback
+                    | OrElseControl _ -> false
                     | ErrorPropagation inner -> allowPropagation && check allowPropagation inner
                     | LabeledBlock _ -> false
 
@@ -3377,6 +3446,12 @@ module WasmCompiler =
                 | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionContainsErrorPropagation)
                 | Lambda(_, body) -> expressionContainsErrorPropagation body
                 | DaoReset(receiver, _) -> expressionContainsErrorPropagation receiver
+                | Coalesce(left, fallback) ->
+                    expressionContainsErrorPropagation left
+                    || expressionContainsErrorPropagation fallback
+                | OrElseControl(left, body) ->
+                    expressionContainsErrorPropagation left
+                    || List.exists statementContainsErrorPropagation body
                 | LabeledBlock(_, body) -> List.exists statementContainsErrorPropagation body
                 | Integer _
                 | Float _
@@ -3520,6 +3595,8 @@ module WasmCompiler =
                                 || daoGuaranteedProceedExpression case.Arm)))
                 | RecordLiteral(_, fields) ->
                     fields |> List.exists (fun (_, value) -> daoGuaranteedProceedExpression value)
+                | Coalesce(left, _)
+                | OrElseControl(left, _) -> daoGuaranteedProceedExpression left
                 | ErrorPropagation(inner) -> daoGuaranteedProceedExpression inner
                 | LabeledBlock(_, body) -> daoGuaranteedProceedStatements body
                 | _ -> false
@@ -3734,13 +3811,39 @@ module WasmCompiler =
                 : Map<string, WasmLocal * Ty> -> WasmInstruction list -> Position -> WasmInstruction list =
                 fun _ _ position -> abort "E204" "Error propagation lowering was not initialized" position
 
+            let mutable compileOrElseFallback
+                : Map<string, WasmLocal * Ty> -> Statement list -> Position -> WasmInstruction list =
+                fun _ _ position -> abort "E204" "orelse fallback lowering was not initialized" position
+
+            let rec blockTerminates (statements: Statement list) =
+                statements |> List.exists statementTerminates
+
+            and statementTerminates (statement: Statement) =
+                match statement.Kind with
+                | Return _
+                | Break
+                | Continue
+                | BreakLabel _
+                | ContinueLabel _ -> true
+                | If(_, yes, no) -> blockTerminates yes && blockTerminates no
+                | Switch(_, cases, Some defaultBody) ->
+                    not cases.IsEmpty
+                    && (cases |> List.forall (fun case -> blockTerminates case.Arm))
+                    && blockTerminates defaultBody
+                | DaoWrapped(_, _, inner)
+                | Labeled(_, inner) -> statementTerminates inner
+                | _ -> false
+
             let rec expression locals (expr: Expr) =
                 enter expr.Span.Start
 
                 let result =
-                    match tryConstEval expr with
-                    | Some cv -> constOutput cv
-                    | None -> expressionCore locals expr
+                    if nestDepth.Value > 8 then
+                        expressionCore locals expr
+                    else
+                        match tryConstEval expr with
+                        | Some cv -> constOutput cv
+                        | None -> expressionCore locals expr
 
                 leave ()
                 result
@@ -3956,6 +4059,8 @@ module WasmCompiler =
                         context.ResultType, context.Code @ [ LocalSet resultLocal; LocalGet resultLocal ]
                     | _ -> context.ResultType, context.Code
                 | ErrorPropagation _ -> compileErrorPropagation locals expr
+                | Coalesce _ -> compileCoalesce locals expr
+                | OrElseControl _ -> compileOrElseControl locals expr
 
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
@@ -5458,6 +5563,9 @@ module WasmCompiler =
                                 )
                             )
                         | ErrorPropagation(inner) -> rewritten (ErrorPropagation(rewriteFieldNames inner))
+                        | Coalesce(left, fallback) ->
+                            rewritten (Coalesce(rewriteFieldNames left, rewriteFieldNames fallback))
+                        | OrElseControl(inner, body) -> rewritten (OrElseControl(rewriteFieldNames inner, body))
                         | Integer _
                         | Float _
                         | Text _
@@ -7766,6 +7874,223 @@ module WasmCompiler =
                        | None -> [])
                 | _ -> abort "E204" "Error propagation lowering expects an ErrorPropagation expression" expr.Span.Start
 
+            and compileCoalesce locals (expr: Expr) =
+                match expr.Kind with
+                | Coalesce(left, fallback) ->
+                    let scalarized =
+                        match left.Kind with
+                        | Name n ->
+                            match Map.tryFind n locals with
+                            | Some(local, leftType) when scalarizedValues.ContainsKey local.Index ->
+                                Some(leftType, scalarizedValues.[local.Index])
+                            | _ -> None
+                        | _ -> None
+
+                    let innerType, scalarizedInfo, containerLocal, setupCode =
+                        match scalarized with
+                        | Some(innerType, info) -> innerType, Some info, None, []
+                        | None ->
+                            let innerType, innerCode =
+                                if automatic then
+                                    managedExpression locals left
+                                else
+                                    expression locals left
+
+                            let container = allocateLocal ValType.I32
+                            innerType, None, Some container, innerCode @ [ LocalSet container ]
+
+                    let payloadType =
+                        match Ty.tryPropagate innerType with
+                        | Some(payload, _) -> payload
+                        | None ->
+                            abort
+                                "E105"
+                                ("`??` requires an option or result value, got " + format innerType)
+                                left.Span.Start
+
+                    let fallbackType, fallbackCode =
+                        withExpressionBlockDepth 1 (fun () ->
+                            if automatic && (isManaged payloadType || payloadType = Ty.Unknown) then
+                                managedExpression locals fallback
+                            else
+                                expression locals fallback)
+
+                    let resultType =
+                        if payloadType = Ty.Unknown then
+                            fallbackType
+                        elif compatible payloadType fallbackType then
+                            payloadType
+                        else
+                            abort
+                                "E105"
+                                ("`??` fallback must have type "
+                                 + format payloadType
+                                 + ", got "
+                                 + format fallbackType)
+                                fallback.Span.Start
+
+                    let resultLocal =
+                        if resultType = Ty.Void then
+                            None
+                        else
+                            Some(allocateLocal (storageType resultType))
+
+                    let payloadCode, releaseContainerCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ ->
+                            (if resultType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet info.ValueLocal ]
+                                 @ (if automatic && isManaged resultType then
+                                        managedRetainCode resultType expr.Span.Start
+                                    else
+                                        [])),
+                            []
+                        | None, Some container ->
+                            (if resultType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet container; Load(storageType resultType, 4) ]
+                                 @ (if automatic && isManaged resultType then
+                                        managedRetainCode resultType expr.Span.Start
+                                    else
+                                        [])),
+                            (if automatic then
+                                 [ LocalGet container ] @ managedReleaseCode innerType expr.Span.Start
+                             else
+                                 [])
+                        | None, None -> [], []
+
+                    let successBranch =
+                        (match resultLocal with
+                         | Some local -> payloadCode @ [ LocalSet local ]
+                         | None -> [])
+                        @ releaseContainerCode
+
+                    let failureBranch =
+                        (if automatic && containerLocal.IsSome then
+                             [ LocalGet containerLocal.Value ] @ managedReleaseCode innerType expr.Span.Start
+                         else
+                             [])
+                        @ (match resultLocal with
+                           | Some local -> fallbackCode @ [ LocalSet local ]
+                           | None -> fallbackCode)
+
+                    let tagCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ -> [ LocalGet info.TagLocal ]
+                        | None, Some container -> [ LocalGet container; Load(ValType.I32, 0) ]
+                        | _ -> [ i32 1 ]
+
+                    resultType,
+                    setupCode
+                    @ tagCode
+                    @ [ Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(failureBranch, successBranch) ]
+                    @ (match resultLocal with
+                       | Some local -> [ LocalGet local ]
+                       | None -> [])
+                | _ -> abort "E204" "Coalesce lowering expects a Coalesce expression" expr.Span.Start
+
+            and compileOrElseControl locals (expr: Expr) =
+                match expr.Kind with
+                | OrElseControl(left, body) ->
+                    let scalarized =
+                        match left.Kind with
+                        | Name n ->
+                            match Map.tryFind n locals with
+                            | Some(local, leftType) when scalarizedValues.ContainsKey local.Index ->
+                                Some(leftType, scalarizedValues.[local.Index])
+                            | _ -> None
+                        | _ -> None
+
+                    let innerType, scalarizedInfo, containerLocal, setupCode =
+                        match scalarized with
+                        | Some(innerType, info) -> innerType, Some info, None, []
+                        | None ->
+                            let innerType, innerCode =
+                                if automatic then
+                                    managedExpression locals left
+                                else
+                                    expression locals left
+
+                            let container = allocateLocal ValType.I32
+                            innerType, None, Some container, innerCode @ [ LocalSet container ]
+
+                    let payloadType =
+                        match Ty.tryPropagate innerType with
+                        | Some(payload, _) -> payload
+                        | None ->
+                            abort
+                                "E105"
+                                ("`orelse` requires an option or result value, got " + format innerType)
+                                left.Span.Start
+
+                    let fallbackCode = compileOrElseFallback locals body expr.Span.Start
+
+                    let resultLocal =
+                        if payloadType = Ty.Void then
+                            None
+                        else
+                            Some(allocateLocal (storageType payloadType))
+
+                    let payloadCode, releaseContainerCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ ->
+                            (if payloadType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet info.ValueLocal ]
+                                 @ (if automatic && isManaged payloadType then
+                                        managedRetainCode payloadType expr.Span.Start
+                                    else
+                                        [])),
+                            []
+                        | None, Some container ->
+                            (if payloadType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet container; Load(storageType payloadType, 4) ]
+                                 @ (if automatic && isManaged payloadType then
+                                        managedRetainCode payloadType expr.Span.Start
+                                    else
+                                        [])),
+                            (if automatic then
+                                 [ LocalGet container ] @ managedReleaseCode innerType expr.Span.Start
+                             else
+                                 [])
+                        | None, None -> [], []
+
+                    let successBranch =
+                        (match resultLocal with
+                         | Some local -> payloadCode @ [ LocalSet local ]
+                         | None -> [])
+                        @ releaseContainerCode
+
+                    let failureBranch =
+                        (if automatic && containerLocal.IsSome then
+                             [ LocalGet containerLocal.Value ] @ managedReleaseCode innerType expr.Span.Start
+                         else
+                             [])
+                        @ fallbackCode
+
+                    let tagCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ -> [ LocalGet info.TagLocal ]
+                        | None, Some container -> [ LocalGet container; Load(ValType.I32, 0) ]
+                        | _ -> [ i32 1 ]
+
+                    payloadType,
+                    setupCode
+                    @ tagCode
+                    @ [ Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(failureBranch, successBranch) ]
+                    @ (match resultLocal with
+                       | Some local -> [ LocalGet local ]
+                       | None -> [])
+                | _ -> abort "E204" "OrElse lowering expects an OrElseControl expression" expr.Span.Start
+
             and managedValueCode locals (expr: Expr) (actual: Ty) (code: WasmInstruction list) =
                 if automatic && isManaged actual then
                     let operation =
@@ -8323,27 +8648,78 @@ module WasmCompiler =
                     | _ -> false
 
                 match statement.Kind with
-                | Assignment(target, _)
-                | CompoundAssignment(target, _, _) -> targetWrites target
-                | Variable(n, _, _)
-                | StatementKind.Constant(n, _, _) -> n = name
-                | If(_, thenBody, elseBody) ->
-                    (thenBody |> List.exists (statementWritesName name))
+                | Assignment(target, value)
+                | CompoundAssignment(target, _, value) -> targetWrites target || expressionWritesName name value
+                | Variable(n, _, initial) -> n = name || initial |> Option.exists (expressionWritesName name)
+                | StatementKind.Constant(n, _, initial) -> n = name || expressionWritesName name initial
+                | ExpressionStatement expr -> expressionWritesName name expr
+                | Return(Some expr) -> expressionWritesName name expr
+                | Return None -> false
+                | If(condition, thenBody, elseBody) ->
+                    expressionWritesName name condition
+                    || (thenBody |> List.exists (statementWritesName name))
                     || (elseBody |> List.exists (statementWritesName name))
-                | While(_, body) -> body |> List.exists (statementWritesName name)
-                | For(initial, _, increment, body) ->
+                | While(condition, body) ->
+                    expressionWritesName name condition
+                    || body |> List.exists (statementWritesName name)
+                | For(initial, condition, increment, body) ->
                     statementWritesName name initial
+                    || expressionWritesName name condition
                     || statementWritesName name increment
                     || body |> List.exists (statementWritesName name)
-                | ForIn(_, _, _, body) -> body |> List.exists (statementWritesName name)
+                | ForIn(_, _, collection, body) ->
+                    expressionWritesName name collection
+                    || body |> List.exists (statementWritesName name)
                 | DaoWrapped(_, _, inner) -> statementWritesName name inner
-                | Switch(_, cases, defaultBody) ->
-                    (cases
-                     |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
+                | Switch(discriminant, cases, defaultBody) ->
+                    expressionWritesName name discriminant
+                    || (cases
+                        |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
                     || (defaultBody |> Option.exists (List.exists (statementWritesName name)))
                 | Labeled(_, inner) -> statementWritesName name inner
                 | Defer body -> body |> List.exists (statementWritesName name)
-                | _ -> false
+                | BreakLabel(_, value) -> value |> Option.exists (expressionWritesName name)
+                | Break
+                | Continue
+                | ContinueLabel _ -> false
+
+            and expressionWritesName (name: string) (expr: Expr) =
+                let any = List.exists (expressionWritesName name)
+
+                match expr.Kind with
+                | Name n -> n = name
+                | Coalesce(left, fallback) -> expressionWritesName name left || expressionWritesName name fallback
+                | OrElseControl(left, body) ->
+                    expressionWritesName name left || List.exists (statementWritesName name) body
+                | ErrorPropagation(inner) -> expressionWritesName name inner
+                | Member(receiver, _) -> expressionWritesName name receiver
+                | Call(callee, arguments) -> expressionWritesName name callee || any arguments
+                | ColonCall(receiver, _, arguments) -> expressionWritesName name receiver || any arguments
+                | Table elements -> any elements
+                | Binary(_, left, right) -> expressionWritesName name left || expressionWritesName name right
+                | Unary(_, operand) -> expressionWritesName name operand
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> expressionWritesName name hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, yes, no) -> any [ condition; yes; no ]
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    expressionWritesName name discriminant
+                    || (cases
+                        |> List.exists (fun case -> any case.Values || expressionWritesName name case.Arm))
+                    || (defaultArm |> Option.exists (expressionWritesName name))
+                | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionWritesName name)
+                | Lambda(_, body) -> expressionWritesName name body
+                | LabeledBlock(_, body) -> List.exists (statementWritesName name) body
+                | DaoReset(receiver, _) -> expressionWritesName name receiver
+                | Integer _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null
+                | Intrinsic _
+                | PipeVariant _ -> false
 
             let shiftLoopsBy amount (loops: LoopTarget list) =
                 loops
@@ -8358,25 +8734,6 @@ module WasmCompiler =
                 match label with
                 | None -> List.tryHead loops
                 | Some name -> loops |> List.tryFind (fun target -> target.Label = Some name)
-
-            let rec blockTerminates (statements: Statement list) =
-                statements |> List.exists statementTerminates
-
-            and statementTerminates (statement: Statement) =
-                match statement.Kind with
-                | Return _
-                | Break
-                | Continue
-                | BreakLabel _
-                | ContinueLabel _ -> true
-                | If(_, yes, no) -> blockTerminates yes && blockTerminates no
-                | Switch(_, cases, Some defaultBody) ->
-                    not cases.IsEmpty
-                    && (cases |> List.forall (fun case -> blockTerminates case.Arm))
-                    && blockTerminates defaultBody
-                | DaoWrapped(_, _, inner)
-                | Labeled(_, inner) -> statementTerminates inner
-                | _ -> false
 
             let rec forbiddenDeferExpression (expr: Expr) =
                 match expr.Kind with
@@ -8420,6 +8777,12 @@ module WasmCompiler =
                     |> Option.orElseWith (fun () -> defaultArm |> Option.bind forbiddenDeferExpression)
                 | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, value) -> forbiddenDeferExpression value)
                 | Lambda(_, body) -> forbiddenDeferExpression body
+                | Coalesce(left, fallback) ->
+                    forbiddenDeferExpression left
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression fallback)
+                | OrElseControl(left, body) ->
+                    forbiddenDeferExpression left
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
                 | ErrorPropagation _ -> Some("error propagation", expr.Span.Start)
                 | LabeledBlock(_, body) -> forbiddenDeferStatementList body
                 | DaoReset(receiver, _) -> forbiddenDeferExpression receiver
@@ -8490,10 +8853,17 @@ module WasmCompiler =
                         else
                             []
 
-                    let result = statementCore (locals, offset, marker, data) loops statement
+                    let savedLoopContext = currentLoopContext.Value
 
-                    leave ()
-                    result
+                    currentLoopContext.Value <- (loops, expressionBlockDepth.Value, inlineReturnTargets.Value.Length)
+
+                    try
+                        let result = statementCore (locals, offset, marker, data) loops statement
+
+                        leave ()
+                        result
+                    finally
+                        currentLoopContext.Value <- savedLoopContext
 
             and statementCore (locals, offset, code, data) loops (statement: Statement) =
                 match statement.Kind with
@@ -9776,7 +10146,7 @@ module WasmCompiler =
                             data
                         else
                             locals, offset, code @ value @ [ LocalSet index ], data
-                | ExpressionStatement({ Kind = ErrorPropagation _ } as expr) ->
+                | ExpressionStatement({ Kind = (ErrorPropagation _ | Coalesce _ | OrElseControl _) } as expr) ->
                     let actual, value =
                         if automatic then
                             managedExpression locals expr
@@ -10194,6 +10564,24 @@ module WasmCompiler =
                     else
                         valueCode @ cleanup @ [ FunctionReturn(Some(storageType returnType)) ]
 
+            compileOrElseFallback <-
+                fun locals statements position ->
+                    if not (blockTerminates statements) then
+                        abort "E105" "orelse fallback must exit with return, break, or continue" position
+
+                    let loops, loopBase, inlineBase = currentLoopContext.Value
+
+                    let extraFrames =
+                        (expressionBlockDepth.Value - loopBase)
+                        + 2 * (inlineReturnTargets.Value.Length - inlineBase)
+                        + 1
+
+                    let shiftedLoops = shiftLoopsBy extraFrames loops
+
+                    withExpressionBlockDepth 1 (fun () ->
+                        let _, _, code, _ = block locals stringOffset.Value [] shiftedLoops statements
+                        code)
+
             try
                 let parameterNames = main.Parameters |> List.map (fun p -> p.Name)
 
@@ -10341,20 +10729,65 @@ module WasmCompiler =
                     statements
                     |> List.collect (fun s ->
                         match s.Kind with
-                        | Assignment({ Kind = Name n }, _) -> [ n ]
-                        | CompoundAssignment({ Kind = Name n }, _, _) -> [ n ]
-                        | If(_, yes, no) -> assignedList yes @ assignedList no
-                        | While(_, body) -> assignedList body
-                        | For(init, _, incr, body) ->
-                            assignedList [ init ] @ assignedList [ incr ] @ assignedList body
-                        | ForIn(_, _, _, body) -> assignedList body
+                        | Assignment({ Kind = Name n }, value) -> n :: assignedInExpr value
+                        | CompoundAssignment({ Kind = Name n }, _, value) -> n :: assignedInExpr value
+                        | Variable(_, _, initial) -> initial |> Option.map assignedInExpr |> Option.defaultValue []
+                        | StatementKind.Constant(_, _, initial) -> assignedInExpr initial
+                        | ExpressionStatement expr -> assignedInExpr expr
+                        | Return(Some expr) -> assignedInExpr expr
+                        | If(condition, yes, no) -> assignedInExpr condition @ assignedList yes @ assignedList no
+                        | While(condition, body) -> assignedInExpr condition @ assignedList body
+                        | For(init, condition, incr, body) ->
+                            assignedList [ init ]
+                            @ assignedInExpr condition
+                            @ assignedList [ incr ]
+                            @ assignedList body
+                        | ForIn(_, _, collection, body) -> assignedInExpr collection @ assignedList body
                         | DaoWrapped(_, _, inner) -> assignedList [ inner ]
-                        | Switch(_, cases, defaultBody) ->
-                            (cases |> List.collect (fun c -> assignedList c.Arm))
+                        | Switch(discriminant, cases, defaultBody) ->
+                            assignedInExpr discriminant
+                            @ (cases |> List.collect (fun c -> assignedList c.Arm))
                             @ (defaultBody |> Option.map assignedList |> Option.defaultValue [])
                         | Labeled(_, inner) -> assignedList [ inner ]
                         | Defer body -> assignedList body
+                        | BreakLabel(_, value) -> value |> Option.map assignedInExpr |> Option.defaultValue []
                         | _ -> [])
+
+                and assignedInExpr (expr: Expr) =
+                    let any = List.collect assignedInExpr
+
+                    match expr.Kind with
+                    | Coalesce(left, fallback) -> assignedInExpr left @ assignedInExpr fallback
+                    | OrElseControl(left, body) -> assignedInExpr left @ assignedList body
+                    | ErrorPropagation(inner) -> assignedInExpr inner
+                    | Member(receiver, _) -> assignedInExpr receiver
+                    | Call(callee, arguments) -> assignedInExpr callee @ any arguments
+                    | ColonCall(receiver, _, arguments) -> assignedInExpr receiver @ any arguments
+                    | Table elements -> any elements
+                    | Binary(_, left, right) -> assignedInExpr left @ assignedInExpr right
+                    | Unary(_, operand) -> assignedInExpr operand
+                    | Interpolated parts ->
+                        parts
+                        |> List.collect (function
+                            | HolePart hole -> assignedInExpr hole
+                            | LiteralPart _ -> [])
+                    | IfExpression(condition, yes, no) -> any [ condition; yes; no ]
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        assignedInExpr discriminant
+                        @ (cases |> List.collect (fun case -> any case.Values @ assignedInExpr case.Arm))
+                        @ (defaultArm |> Option.map assignedInExpr |> Option.defaultValue [])
+                    | RecordLiteral(_, fields) -> fields |> List.collect (snd >> assignedInExpr)
+                    | Lambda(_, body) -> assignedInExpr body
+                    | LabeledBlock(_, body) -> assignedList body
+                    | DaoReset(receiver, _) -> assignedInExpr receiver
+                    | Integer _
+                    | Float _
+                    | Text _
+                    | Boolean _
+                    | Null
+                    | Name _
+                    | Intrinsic _
+                    | PipeVariant _ -> []
 
                 let rec unmodifiedVars statements assigned =
                     statements
@@ -10549,6 +10982,8 @@ module WasmCompiler =
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
             | PipeVariant _ -> false
             | DaoReset(receiver, _) -> check receiver
+            | Coalesce(left, fallback) -> check left || check fallback
+            | OrElseControl(left, body) -> check left || List.exists checkStatement body
             | ErrorPropagation(inner) -> check inner
             | LabeledBlock(_, body) -> List.exists checkStatement body
 

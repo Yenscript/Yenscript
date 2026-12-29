@@ -709,6 +709,26 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   just like an explicit `return`. A `result<void, E>` expression used as
   `expr?;` is considered inspected and satisfies the mandatory-result rule
   (`E225`).
+- `expr ?? fallback` supplies a value only when `option<T>` is `none` or
+  `result<T, E>` is `err`. The left operand is evaluated once; on `some(v)`/`ok(v)`
+  the result is `v` and `fallback` is not evaluated. The fallback must be
+  compatible with `T`, and the whole expression has type `T`. `??` is
+  right-associative and binds less tightly than comparisons/arithmetic and
+  `||`, but more tightly than `|>`.
+- `expr orelse { ... }` and `expr orelse return/break/continue` are fallback
+  control-flow operators. They require an `option<T>` or `result<T, E>` on the
+  left and expand to `T` on the success path. The `orelse` branch runs only for
+  `none`/`err` and must transfer control with `return`, `break`, or `continue`
+  (including `break #label` and `continue #label`); a branch that can fall
+  through is rejected with `E105`. The fallback body may use `??`, `return`,
+  `break`, `continue`, and `defer`. Leaving through `orelse` runs active
+  `defer` blocks and automatic-ownership cleanup just like the corresponding
+  direct control-flow statement.
+- `orelse` has the lowest expression precedence. The postfix `?` binds more
+  tightly than both `??` and `orelse`, so `fetchNested()? ?? defaultVal` and
+  `fetchNested()? orelse return err(...)` are unambiguous. Using either
+  operator inspects its left `result`/`option` value, so such an expression
+  satisfies the mandatory-result rule (`E225`).
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.
@@ -783,6 +803,24 @@ if (outcome:IsErr()) {
 
   The propagated error type must be compatible with the function's declared
   error type; custom `error` types are checked nominally.
+- Custom errors also work with `??` and `orelse`:
+
+  ```yenscript
+  fn amountOrZero(balance: int, amount: int): int {
+      return withdraw(balance, amount) ?? 0;
+  }
+
+  fn requireWithdraw(balance: int, amount: int): result<int, InsufficientBalance> {
+      const remaining: int = withdraw(balance, amount) orelse {
+          return err(InsufficientBalance { available: balance, required: amount });
+      };
+      return ok(remaining);
+  }
+  ```
+
+  `??` evaluates its fallback only on `err`, while `orelse` executes its control
+  branch only on `err`; the branch must leave the current path through
+  `return`, `break`, or `continue`.
 - Error declarations can be imported from `.ys` modules and `.ysp` packages with
   `from alias import *;` or `from alias import InsufficientBalance;`.
 - Lowering uses the same flat record-shaped payload as records, with no runtime

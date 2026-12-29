@@ -243,6 +243,12 @@ compiler; see [roadmap.md](roadmap.md).
   named-function inliner keeps inlining functions containing `?` by giving
   each inlined call its own result exit target instead of returning from the
   caller.
+- Added lazy coalescing and fallback-control operators for `option<T>` and
+  `result<T, E>`: `expr ?? fallback` evaluates the fallback only for `none`/`err`,
+  and `expr orelse { ... }` / `expr orelse return/break/continue` requires its
+  control branch to exit. Both preserve scalarized result/option locals, run
+  active `defer` scopes and automatic-ownership cleanup on control transfer, and
+  count as inspected results for `E225`.
 - Embedded filesystem functions in `operating_system`: text read/write/append,
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,

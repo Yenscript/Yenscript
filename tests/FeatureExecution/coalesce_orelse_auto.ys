@@ -1,0 +1,63 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+error Failure {
+    text: string;
+}
+
+fn maybe(flag: bool): option<string> {
+    return if (flag) some("yes") else none();
+}
+
+fn resultVal(flag: bool): result<string, Failure> {
+    return if (flag) ok("yes") else err(Failure { text: "bad" });
+}
+
+fn choose(flag: bool): string {
+    const fallback: string = "fallback";
+    const value: string = maybe(flag) ?? fallback;
+    return value;
+}
+
+fn chooseResult(flag: bool): string {
+    const fallback: string = "fallback";
+    const value: string = resultVal(flag) ?? fallback;
+    return value;
+}
+
+fn deferContinue(): int {
+    var total: int = 0;
+
+    for (var i: int = 0; i < 3; i += 1) {
+        defer { total += 1; }
+        const owned: string = "local";
+        const value: option<string> = if (i < 2) none() else some("done");
+        const chosen: string = value orelse {
+            total += strings:byteLength(owned);
+            continue;
+        };
+        total += strings:byteLength(chosen);
+    }
+
+    return total;
+}
+
+fn main() {
+    var total: int = 0;
+
+    for (var i: int = 0; i < 500; i += 1) {
+        const first: string = choose(true);
+        total += strings:byteLength(first);
+
+        const second: string = choose(false);
+        total += strings:byteLength(second);
+
+        const third: string = chooseResult(false);
+        total += strings:byteLength(third);
+
+        total += deferContinue();
+    }
+
+    console:print(convert:intToString(total));
+}

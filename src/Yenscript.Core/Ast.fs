@@ -69,6 +69,12 @@ and ExprKind =
     /// Postfix error propagation: `expr?` unwraps `ok`/`some` and returns
     /// `err`/`none` from the current function.
     | ErrorPropagation of expression: Expr
+    /// `expr ?? fallback`: use the payload on `some`/`ok` and evaluate the
+    /// fallback only for `none`/`err`.
+    | Coalesce of left: Expr * fallback: Expr
+    /// `expr orelse { ... }`: execute the fallback control body only for
+    /// `none`/`err`; the body must transfer execution via return/break/continue.
+    | OrElseControl of left: Expr * fallbackBody: Statement list
 
 and SwitchCase<'arm> =
     { Values: Expr list

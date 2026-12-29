@@ -1,0 +1,153 @@
+using package system;
+from system import *;
+
+error Failure {
+    code: int;
+}
+
+fn maybe(flag: bool): option<int> {
+    return if (flag) some(5) else none();
+}
+
+fn maybeAt(i: int, target: int): option<int> {
+    return if (i == target) some(5) else none();
+}
+
+fn resultVal(flag: bool): result<int, Failure> {
+    return if (flag) ok(7) else err(Failure { code: 3 });
+}
+
+fn nested(flag: bool): result<option<int>, Failure> {
+    return if (flag) ok(some(9)) else ok(none());
+}
+
+fn fallback(): int {
+    console:print("fallback");
+    return 42;
+}
+
+fn coalesceOption(flag: bool): int {
+    return maybe(flag) ?? fallback();
+}
+
+fn coalesceResult(flag: bool): int {
+    return resultVal(flag) ?? fallback();
+}
+
+fn chained(flag: bool): result<int, Failure> {
+    return ok(nested(flag)? ?? fallback());
+}
+
+fn chainedOrElse(flag: bool): result<int, Failure> {
+    const value: int = nested(flag)? orelse return err(Failure { code: 12 });
+    return ok(value);
+}
+
+fn withReturn(flag: bool): result<int, Failure> {
+    const value: int = resultVal(flag) orelse {
+        console:print("orelse");
+        return err(Failure { code: 99 });
+    };
+    return ok(value);
+}
+
+fn withReturnOption(flag: bool): option<int> {
+    const value: int = maybe(flag) orelse {
+        console:print("option-orelse");
+        return none();
+    };
+    return some(value);
+}
+
+fn continueLoop(): int {
+    var i: int = 0;
+
+    while (i < 5) {
+        const value: int = maybeAt(i, 3) orelse {
+            i += 1;
+            continue;
+        };
+        return value + i;
+    }
+
+    return -1;
+}
+
+fn labeledBreak(): int {
+    var total: int = 0;
+
+    #outer: for (var i: int = 0; i < 4; i += 1) {
+        const value: int = maybeAt(i, 0) orelse {
+            total += 10;
+            break #outer;
+        };
+        total += value;
+    }
+
+    return total;
+}
+
+fn deferredOrelse(flag: bool): result<int, Failure> {
+    defer { console:print("defer"); }
+
+    const value: int = resultVal(flag) orelse {
+        console:print("orelse");
+        return err(Failure { code: 88 });
+    };
+
+    return ok(value);
+}
+
+fn combined(): option<int> {
+    const value: int = maybe(false) orelse {
+        const other: int = maybe(true) ?? 100;
+        console:print(convert:intToString(other));
+        return none();
+    };
+
+    return some(value);
+}
+
+fn main() {
+    console:print(convert:intToString(coalesceOption(true)));
+    console:print(convert:intToString(coalesceOption(false)));
+
+    console:print(convert:intToString(coalesceResult(true)));
+    console:print(convert:intToString(coalesceResult(false)));
+
+    const firstChained: result<int, Failure> = chained(true);
+    if (firstChained:IsOk()) { console:print(convert:intToString(firstChained:Unwrap())); }
+
+    const secondChained: result<int, Failure> = chained(false);
+    if (secondChained:IsOk()) { console:print(convert:intToString(secondChained:Unwrap())); }
+
+    const firstOrElse: result<int, Failure> = chainedOrElse(true);
+    if (firstOrElse:IsOk()) { console:print(convert:intToString(firstOrElse:Unwrap())); }
+
+    const secondOrElse: result<int, Failure> = chainedOrElse(false);
+    if (secondOrElse:IsErr()) { console:print(convert:intToString(secondOrElse:UnwrapErr().code)); }
+
+    const returned: result<int, Failure> = withReturn(true);
+    if (returned:IsOk()) { console:print(convert:intToString(returned:Unwrap())); }
+
+    const returnedError: result<int, Failure> = withReturn(false);
+    if (returnedError:IsErr()) { console:print(convert:intToString(returnedError:UnwrapErr().code)); }
+
+    const optionSome: option<int> = withReturnOption(true);
+    if (optionSome:IsSome()) { console:print(convert:intToString(optionSome:Unwrap())); }
+
+    const optionNone: option<int> = withReturnOption(false);
+    if (optionNone:IsNone()) { console:print("none"); }
+
+    console:print(convert:intToString(continueLoop()));
+    console:print(convert:intToString(labeledBreak()));
+
+    const deferred: result<int, Failure> = deferredOrelse(false);
+    if (deferred:IsErr()) { console:print(convert:intToString(deferred:UnwrapErr().code)); }
+
+    const combinedValue: option<int> = combined();
+    if (combinedValue:IsNone()) { console:print("combo-none"); }
+
+    maybe(true) ?? 0;
+    resultVal(true) orelse return;
+}

@@ -1306,6 +1306,86 @@ fn main() {
         Assert.True(run.Value.Contains("call $managed_release"))
 
     [<Fact>]
+    let ``coalesce preserves scalarized package result locals`` () =
+        let source =
+            """
+using package math;
+from math import *;
+fn run(flag: bool): result<int, InvalidFactorial> {
+    const outcome: result<int, InvalidFactorial> = factorial(5);
+    const value: int = outcome ?? 0;
+    return ok(value + 1);
+}
+fn main() {
+    const result: result<int, InvalidFactorial> = run(true);
+    if (result:IsErr()) {
+        const _: int = result:UnwrapErr().value;
+    }
+}
+"""
+
+        let wat = compileWat source
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
+        Assert.True(wat.Contains("_factorialValue"))
+
+    [<Fact>]
+    let ``orelse preserves scalarized package result locals`` () =
+        let source =
+            """
+using package math;
+from math import *;
+using package system;
+from system import *;
+fn run(flag: bool): result<int, InvalidFactorial> {
+    const outcome: result<int, InvalidFactorial> = factorial(5);
+    const value: int = outcome orelse return err(InvalidFactorial { value: -1 });
+    return ok(value + 1);
+}
+fn main() {
+    const result: result<int, InvalidFactorial> = run(true);
+    if (result:IsErr()) {
+        const _: int = result:UnwrapErr().value;
+    }
+}
+"""
+
+        let wat = compileWat source
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
+        Assert.True(wat.Contains("_factorialValue"))
+
+    [<Fact>]
+    let ``orelse fallback runs defer blocks on early exit`` () =
+        let source =
+            """
+using package system;
+from system import *;
+error Failure { code: int; }
+fn make(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+fn run(flag: bool): result<int, Failure> {
+    defer { console:print("cleanup"); }
+    const value: int = make(flag) orelse {
+        console:print("orelse");
+        return err(Failure { code: 99 });
+    };
+    return ok(value + 1);
+}
+fn main() {
+    const result: result<int, Failure> = run(true);
+    if (result:IsErr()) {
+        const _: int = result:UnwrapErr().code;
+    }
+}
+"""
+
+        let wat = compileWat source
+        let run = Regex.Match(wat, @"(?s)\(func \$f\d+_run\b.*?\n  \)")
+        Assert.True(run.Success)
+        Assert.Equal(3, Regex.Matches(run.Value, @"call \$h\d+\b").Count)
+
+    [<Fact>]
     let ``functions containing error propagation are inlined`` () =
         let source =
             """

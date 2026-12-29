@@ -36,6 +36,7 @@ module Parser =
               "break"
               "continue"
               "defer"
+              "orelse"
               "error"
               "switch"
               "enum"
@@ -79,6 +80,9 @@ module Parser =
 
     let private expression, private expressionImpl =
         createParserForwardedToRef<Expr, ParserState> ()
+
+    let private orelseFallback, private orelseFallbackImpl =
+        createParserForwardedToRef<Statement list, ParserState> ()
 
     let private locatedExpr p : Parser<Expr, ParserState> =
         pipe3 getPosition p getPosition (fun start kind finish ->
@@ -315,11 +319,14 @@ module Parser =
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
-              pipe2 (symbol "?") getPosition (fun _ finish receiver ->
-                  { Kind = ErrorPropagation receiver
-                    Span =
-                      { Start = receiver.Span.Start
-                        End = position finish } }) ]
+              pipe2
+                  (attempt (pstring "?" .>> notFollowedBy (pchar '?')) .>> whitespace)
+                  getPosition
+                  (fun _ finish receiver ->
+                      { Kind = ErrorPropagation receiver
+                        Span =
+                          { Start = receiver.Span.Start
+                            End = position finish } }) ]
 
     let private operators = OperatorPrecedenceParser<Expr, unit, ParserState>()
 
@@ -349,28 +356,37 @@ module Parser =
 
         for op, precedence in
             [ "|>", 1
-              "||", 2
-              "&&", 3
-              "==", 4
-              "!=", 4
-              "<=", 5
-              ">=", 5
-              "<", 5
-              ">", 5
-              "+", 6
-              "-", 6
-              "*", 7
-              "/", 7
-              "%", 7 ] do
+              "??", 2
+              "||", 3
+              "&&", 4
+              "==", 5
+              "!=", 5
+              "<=", 6
+              ">=", 6
+              "<", 6
+              ">", 6
+              "+", 7
+              "-", 7
+              "*", 8
+              "/", 8
+              "%", 8 ] do
             operators.AddOperator(
                 InfixOperator(
                     op,
                     whitespace,
                     precedence,
-                    Associativity.Left,
+                    (if op = "??" then
+                         Associativity.Right
+                     else
+                         Associativity.Left),
                     fun left right ->
                         if op = "|>" then
                             pipeline left right
+                        elif op = "??" then
+                            { Kind = Coalesce(left, right)
+                              Span =
+                                { Start = left.Span.Start
+                                  End = right.Span.End } }
                         else
                             { Kind = Binary(op, left, right)
                               Span =
@@ -383,7 +399,7 @@ module Parser =
             PrefixOperator(
                 "!",
                 whitespace,
-                8,
+                9,
                 true,
                 fun operand ->
                     { Kind = Unary("!", operand)
@@ -397,7 +413,7 @@ module Parser =
             PrefixOperator(
                 "-",
                 notFollowedBy digit >>. whitespace,
-                8,
+                9,
                 true,
                 fun operand ->
                     { Kind = Unary("-", operand)
@@ -405,7 +421,21 @@ module Parser =
             )
         )
 
-        expressionImpl.Value <- operators.ExpressionParser
+        let orelseChain =
+            operators.ExpressionParser
+            .>>. many (pipe2 (keyword "orelse" >>. orelseFallback) getPosition (fun body finish -> body, finish))
+            |>> fun (first: Expr, clauses) ->
+                clauses
+                |> List.fold
+                    (fun (left: Expr) (body, finish) ->
+                        ({ Kind = OrElseControl(left, body)
+                           Span =
+                             { Start = left.Span.Start
+                               End = position finish } }
+                        : Expr))
+                    first
+
+        expressionImpl.Value <- orelseChain
 
     let private locatedStatement p : Parser<Statement, ParserState> =
         pipe3 getPosition (p .>> symbol ";") getPosition (fun start kind finish ->
@@ -495,6 +525,8 @@ module Parser =
                       | Call _
                       | ColonCall _
                       | ErrorPropagation _
+                      | Coalesce _
+                      | OrElseControl _
                       | LabeledBlock _ -> preturn (ExpressionStatement value)
                       | _ -> fail "expected assignment or function/method call"))
 
@@ -601,7 +633,20 @@ module Parser =
             | None -> preturn Continue
             | Some label -> preturn (ContinueLabel label)
 
+    let private orelseControl =
+        pipe3
+            getPosition
+            ((keyword "return" >>. opt expression |>> Return)
+             <|> breakStatement
+             <|> continueStatement)
+            getPosition
+            (fun start kind finish ->
+                [ { Kind = kind
+                    Span = span start finish } ])
+
     do
+        orelseFallbackImpl.Value <- body <|> orelseControl
+
         statementImpl.Value <-
             attempt labeledStatement
             <|> pipe3 getPosition control getPosition (fun start kind finish ->
