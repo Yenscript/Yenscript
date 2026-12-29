@@ -190,6 +190,11 @@ module WasmCompiler =
             )
         | "/" -> Some NumericOp.Divide
         | "%" -> Some NumericOp.Remainder
+        | "&" -> Some NumericOp.BitwiseAnd
+        | "|" -> Some NumericOp.BitwiseOr
+        | "^" -> Some NumericOp.BitwiseXor
+        | "<<" -> Some NumericOp.ShiftLeft
+        | ">>" -> Some NumericOp.ShiftRight
         | _ -> None
 
     let private ownershipMode (syntax: CompilationUnit) =
@@ -648,6 +653,11 @@ module WasmCompiler =
                 |> Option.bind (function
                     | CVBool b -> Some(CVBool(not b))
                     | _ -> None)
+            | Unary("~", operand) ->
+                evalGlobalConstAt lookup (depth + 1) operand
+                |> Option.bind (function
+                    | CVInt n -> Some(CVInt(~~~n))
+                    | _ -> None)
             | Binary(op, left, right) ->
                 match evalGlobalConstAt lookup (depth + 1) left, evalGlobalConstAt lookup (depth + 1) right with
                 | Some a, Some b -> evalGlobalConstBinary op a b
@@ -673,6 +683,11 @@ module WasmCompiler =
                 else
                     Some(CVInt(x / y))
             | "%" -> if y = 0 then None else Some(CVInt(x % y))
+            | "&" -> Some(CVInt(x &&& y))
+            | "|" -> Some(CVInt(x ||| y))
+            | "^" -> Some(CVInt(x ^^^ y))
+            | "<<" -> Some(CVInt(x <<< y))
+            | ">>" -> Some(CVInt(x >>> y))
             | "==" -> Some(CVBool(x = y))
             | "!=" -> Some(CVBool(x <> y))
             | "<" -> Some(CVBool(x < y))
@@ -2271,6 +2286,11 @@ module WasmCompiler =
                         |> Option.bind (function
                             | CVBool b -> Some(CVBool(not b))
                             | _ -> None)
+                    | Unary("~", operand) ->
+                        tryConstEvalAt (depth + 1) operand
+                        |> Option.bind (function
+                            | CVInt n -> Some(CVInt(~~~n))
+                            | _ -> None)
                     | Binary(op, left, right) ->
                         match tryConstEvalAt (depth + 1) left, tryConstEvalAt (depth + 1) right with
                         | Some a, Some b -> evalConstBinary op a b
@@ -2433,6 +2453,11 @@ module WasmCompiler =
                         else
                             Some(CVInt(x / y))
                     | "%" -> if y = 0 then None else Some(CVInt(x % y))
+                    | "&" -> Some(CVInt(x &&& y))
+                    | "|" -> Some(CVInt(x ||| y))
+                    | "^" -> Some(CVInt(x ^^^ y))
+                    | "<<" -> Some(CVInt(x <<< y))
+                    | ">>" -> Some(CVInt(x >>> y))
                     | "==" -> Some(CVBool(x = y))
                     | "!=" -> Some(CVBool(x <> y))
                     | "<" -> Some(CVBool(x < y))
@@ -7489,6 +7514,12 @@ module WasmCompiler =
                     let t, code = expression locals operand
                     require Ty.Bool t
                     Ty.Bool, code @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
+                | Unary("~", operand) ->
+                    let t, code = expression locals operand
+
+                    match t with
+                    | Ty.Int -> Ty.Int, code @ [ i32 (-1); Numeric(ValType.I32, NumericOp.BitwiseXor) ]
+                    | _ -> abort "E105" ("Expected int, got " + format t) expr.Span.Start
                 | Binary(("&&" | "||" as op), left, right) ->
                     let lt, lc = expression locals left
                     let leftConstant = tryConstEval left
@@ -7841,6 +7872,13 @@ module WasmCompiler =
                                         Ty.Int, NumericOp.Remainder
                                     else
                                         abort "E105" "Remainder requires int operands" expr.Span.Start
+                                | "&" when lt = Ty.Int -> Ty.Int, NumericOp.BitwiseAnd
+                                | "|" when lt = Ty.Int -> Ty.Int, NumericOp.BitwiseOr
+                                | "^" when lt = Ty.Int -> Ty.Int, NumericOp.BitwiseXor
+                                | "<<" when lt = Ty.Int -> Ty.Int, NumericOp.ShiftLeft
+                                | ">>" when lt = Ty.Int -> Ty.Int, NumericOp.ShiftRight
+                                | ("&" | "|" | "^" | "<<" | ">>") ->
+                                    abort "E105" "Bitwise operators require int operands" expr.Span.Start
                                 | "==" -> Ty.Bool, NumericOp.Equal
                                 | "!=" -> Ty.Bool, NumericOp.NotEqual
                                 | "<" -> requireNumeric Ty.Bool NumericOp.LessThan

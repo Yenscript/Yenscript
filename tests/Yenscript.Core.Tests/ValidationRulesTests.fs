@@ -222,6 +222,29 @@ fn main() { }
         expectCode "E105" "fn main() { for (i in true..=false) { } }"
 
     [<Fact>]
+    let ``bitwise operators and shifts require int operands and fold constants`` () =
+        compileOk
+            """
+const BASE: int = (1 << 4) | 3;
+fn main() {
+    var value: int = (12 & 10) | (5 ^ 3) | (~0) | (1 << 33) | (-8 >> 1);
+    value &= 7;
+    value |= 1;
+    value ^= 2;
+    value <<= 1;
+    value >>= 2;
+    const comparison: bool = (5 ^ 3) == 6;
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const x: bool = true & false; }"
+        expectCode "E105" "fn main() { const x: int = ~true; }"
+        expectCode "E105" "fn main() { const x: int = 1.0 & 1; }"
+        expectCode "E105" "fn main() { const x: int = 1 << 1.0; }"
+        expectCode "E105" "fn main() { var x: float = 1.0; x &= 1; }"
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

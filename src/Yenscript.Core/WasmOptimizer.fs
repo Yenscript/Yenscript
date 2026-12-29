@@ -36,6 +36,10 @@ module WasmOptimizer =
             | NumericOp.UnsignedGreaterOrEqual -> "uge"
             | NumericOp.UnsignedGreaterThan -> "ugt"
             | NumericOp.BitwiseOr -> "or"
+            | NumericOp.BitwiseAnd -> "and"
+            | NumericOp.BitwiseXor -> "xor"
+            | NumericOp.ShiftLeft -> "shl"
+            | NumericOp.ShiftRight -> "shr"
             | NumericOp.IsZero -> "zero"
             | NumericOp.Negate -> "neg"
 

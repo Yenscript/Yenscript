@@ -1574,6 +1574,34 @@ fn main() {
         Assert.Equal(normalizedWat (compileWat withoutDefer), normalizedWat (compileWat withDefer))
 
     [<Fact>]
+    let ``bitwise operators and shifts lower to wasm integer instructions`` () =
+        let source =
+            """
+export fn bits(a: int, b: int): int {
+    return (a & b) | (a ^ b) | (a << 1) | (a >> 2) | ~a;
+}
+export fn assign(a: int, b: int): int {
+    var x: int = a;
+    x &= b;
+    x |= a;
+    x ^= b;
+    x <<= 1;
+    x >>= 2;
+    return x;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+
+        for name in [ "bits"; "assign" ] do
+            let function' = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
+            Assert.True(function'.Success, name)
+
+            for opcode in [ "i32.and"; "i32.or"; "i32.xor"; "i32.shl"; "i32.shr_s" ] do
+                Assert.Contains(opcode, function'.Value)
+
+    [<Fact>]
     let ``functions with orelse-return fallbacks are inlined`` () =
         let source =
             """

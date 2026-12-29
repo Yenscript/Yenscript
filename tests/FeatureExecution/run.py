@@ -59,6 +59,14 @@ CASES = [
         ],
         True,
     ),
+    (
+        "bitwise.ys",
+        [
+            "-1", "2", "-4", "8", "3", "19", "11", "31", "-1", "-2", "-2147483648", "3",
+            "boolean-ok",
+        ],
+        True,
+    ),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

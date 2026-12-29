@@ -29,6 +29,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
   ranges `table[start..end]`, and lightweight index-selection
   `table[|> field condition]`.
+- Integer bitwise operators `&`, `|`, `^`, unary `~`, and shifts `<<`/`>>`,
+  plus compound assignments `&=`, `|=`, `^=`, `<<=`, and `>>=`. They lower
+  directly to Wasm `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`;
+  `>>` is arithmetic, and shift counts use Wasm's low-five-bit masking.
 - `|> Case` shorthand for enum cases inside switch arms, with the existing
   duplicate and exhaustiveness checks.
 - Table API `Remove(index)`, `Copy()`, and `Find(value)` for scalar and record

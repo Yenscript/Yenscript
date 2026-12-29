@@ -1,0 +1,34 @@
+using package system;
+from system import *;
+
+const BASE: int = (1 << 4) | 3;
+
+fn compound(a: int, b: int): int {
+    var x: int = a;
+    x &= b;
+    x |= 1;
+    x ^= 2;
+    x <<= 1;
+    x >>= 1;
+    return x;
+}
+
+fn main() {
+    console:print(convert:intToString(~0));
+    console:print(convert:intToString(1 << 33));
+    console:print(convert:intToString(-8 >> 1));
+    console:print(convert:intToString(1 << 2 + 1));
+    console:print(convert:intToString(1 | 2 ^ 3 & 1));
+    console:print(convert:intToString(BASE));
+    console:print(convert:intToString(compound(12, 10)));
+    console:print(convert:intToString(255 & 15 | 16));
+    console:print(convert:intToString((1 << 31) >> 31));
+    console:print(convert:intToString(2147483647 << 1));
+    console:print(convert:intToString(1 << 31));
+    console:print(convert:intToString(7 >> 33));
+    if ((5 ^ 3) == 6) {
+        console:print("boolean-ok");
+    } else {
+        console:print("bad");
+    }
+}

@@ -366,17 +366,22 @@ module Parser =
               "??", 2
               "||", 3
               "&&", 4
-              "==", 5
-              "!=", 5
-              "<=", 6
-              ">=", 6
-              "<", 6
-              ">", 6
-              "+", 7
-              "-", 7
-              "*", 8
-              "/", 8
-              "%", 8 ] do
+              "|", 5
+              "^", 6
+              "&", 7
+              "==", 8
+              "!=", 8
+              "<=", 9
+              ">=", 9
+              "<<", 10
+              ">>", 10
+              "<", 9
+              ">", 9
+              "+", 11
+              "-", 11
+              "*", 12
+              "/", 12
+              "%", 12 ] do
             operators.AddOperator(
                 InfixOperator(
                     op,
@@ -406,10 +411,22 @@ module Parser =
             PrefixOperator(
                 "!",
                 whitespace,
-                9,
+                13,
                 true,
                 fun operand ->
                     { Kind = Unary("!", operand)
+                      Span = operand.Span }
+            )
+        )
+
+        operators.AddOperator(
+            PrefixOperator(
+                "~",
+                whitespace,
+                13,
+                true,
+                fun operand ->
+                    { Kind = Unary("~", operand)
                       Span = operand.Span }
             )
         )
@@ -420,7 +437,7 @@ module Parser =
             PrefixOperator(
                 "-",
                 notFollowedBy digit >>. whitespace,
-                9,
+                13,
                 true,
                 fun operand ->
                     { Kind = Unary("-", operand)
@@ -463,7 +480,12 @@ module Parser =
               symbol "-=" >>% "-"
               symbol "*=" >>% "*"
               symbol "/=" >>% "/"
-              symbol "%=" >>% "%" ]
+              symbol "%=" >>% "%"
+              symbol "&=" >>% "&"
+              symbol "|=" >>% "|"
+              symbol "^=" >>% "^"
+              symbol "<<=" >>% "<<"
+              symbol ">>=" >>% ">>" ]
 
     let private incrementFromTarget (target: Expr) (operator: string) : Parser<StatementKind, ParserState> =
         match target.Kind with

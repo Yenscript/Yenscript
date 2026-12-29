@@ -44,6 +44,10 @@ type NumericOp =
     | UnsignedGreaterOrEqual
     | UnsignedGreaterThan
     | BitwiseOr
+    | BitwiseAnd
+    | BitwiseXor
+    | ShiftLeft
+    | ShiftRight
     | IsZero
     | Negate
 

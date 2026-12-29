@@ -318,9 +318,10 @@ fn main() {
 - Assignment has the form `target = expression;`. The target is a variable or a chain
   of property accesses (`object.Property`). The value must be compatible with the
   target type.
-- For `int` variables and `int` properties, `+=`, `-=`, `*=`, `/=`, and `%=` are
-  supported. Compound assignment is int-only; the right-hand side must be an `int`.
-  A property getter and setter are each invoked once for a compound assignment.
+- For `int` variables and `int` properties, `+=`, `-=`, `*=`, `/=`, `%=`,
+  `&=`, `|=`, `^=`, `<<=`, and `>>=` are supported. Compound assignment is
+  int-only; the right-hand side must be an `int`. A property getter and setter
+  are each invoked once for a compound assignment.
 - `++` and `--` are statement-level shorthand for adding or subtracting `1` from an
   `int` variable or property. Prefix and postfix forms have the same effect. They are not
   expressions and cannot be nested inside another expression.
@@ -339,15 +340,21 @@ Precedence from low to high:
 
 | Level | Operators | Associativity |
 | --- | --- | --- |
-| 0 | `\|>` | left |
-| 1 | `\|\|` | left |
-| 2 | `&&` | left |
-| 3 | `==`, `!=` | left |
-| 4 | `<`, `>`, `<=`, `>=` | left |
-| 5 | `+`, `-` | left |
-| 6 | `*`, `/`, `%` | left |
-| 7 | unary `!`, `-` | prefix |
-| 8 | calls, `:` method calls, `.` member access | postfix |
+| 0 | `orelse` fallback | lowest |
+| 1 | `\|>` | left |
+| 2 | `??` | right |
+| 3 | `\|\|` | left |
+| 4 | `&&` | left |
+| 5 | `\|` | left |
+| 6 | `^` | left |
+| 7 | `&` | left |
+| 8 | `==`, `!=` | left |
+| 9 | `<`, `>`, `<=`, `>=` | left |
+| 10 | `<<`, `>>` | left |
+| 11 | `+`, `-` | left |
+| 12 | `*`, `/`, `%` | left |
+| 13 | unary `!`, `-`, `~` | prefix |
+| 14 | calls, `:` method calls, `.` member access | postfix |
 
 Parentheses group expressions. `&&` and `||` require `bool` operands and short-circuit:
 the right operand is not evaluated when the result is already known (`false && ...`,
@@ -356,7 +363,20 @@ the right operand is not evaluated when the result is already known (`false && .
 - `+`, `-`, `*`, `/` require both operands to have the same numeric type (`int` or
   `float`). Mixing `int` and `float` is a type error (`E105`).
 - `%` requires two `int` operands. `%` on floats is rejected.
-- Unary `-` accepts `int` or `float`. Unary `!` accepts `bool`.
+- Unary `-` accepts `int` or `float`. Unary `!` accepts `bool`. Unary `~`
+  accepts `int`.
+- `&`, `|`, and `^` are 32-bit bitwise AND, OR, and XOR on `int` operands.
+  They do not short-circuit, and they do not accept `bool`, `float`, units,
+  enums, or strings; use `&&`/`||` for boolean short-circuit logic and explicit
+  conversions for units.
+- `<<` and `>>` require `int` operands. `<<` shifts left and discards high bits;
+  `>>` is an arithmetic, sign-propagating right shift. The shift count is
+  masked to its low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl` /
+  `i32.shr_s`). Bitwise and shift operations never trap on overflow.
+- Bitwise operators follow C-style precedence: `&` binds tighter than `^`, which
+  binds tighter than `|`; all three bind looser than comparisons. Shifts bind
+  tighter than comparisons and looser than `+`/`-`. Parenthesize before a
+  comparison, for example `(flags & mask) != 0`.
 - Int `+`, `-`, `*` and unary `-` trap on signed 32-bit overflow. Int `/` truncates
   toward zero and traps on division by zero or signed overflow (`-2147483648 / -1`).
   Int `%` traps when the divisor is zero. `math:abs`, `math:pow`, and
@@ -377,9 +397,9 @@ the right operand is not evaluated when the result is already known (`false && .
   equality operator.
 - Enum and native equality compares i32 values after static type checking. Host-produced
   bool values must be canonical `0` or `1`.
-- There are no bitwise operators, no string ordering operators, no casts, and no `?:`
-  operator. Use `+` for string concatenation and the built-in `convert` functions for
-  numeric conversions.
+- There are no string ordering operators, no casts, and no `?:` operator. Use `+`
+  for string concatenation and the built-in `convert` functions for numeric
+  conversions.
 - Calls, method calls, and member access bind tighter than unary operators; `f(x).Name`
   and `object:Method()` are valid expression forms.
 
