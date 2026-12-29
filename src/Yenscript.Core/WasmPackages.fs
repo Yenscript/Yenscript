@@ -50,6 +50,8 @@ type WasmPackage =
         Types: Map<string, NativeTypeInfo>
         Enums: Map<string, string list>
         Records: Map<string, RecordDeclaration>
+        Variants: Map<string, VariantDeclaration>
+        Units: Map<string, UnitDeclaration>
         Module: ModuleInfo option
     }
 
@@ -69,6 +71,8 @@ module WasmPackages =
         | Native of string * NativeTypeInfo
         | Enum of string * string list
         | Record of RecordDeclaration
+        | Variant of VariantDeclaration
+        | Unit of UnitDeclaration
 
     let private typ, private typImpl =
         createParserForwardedToRef<TypeRef, ParserState> ()
@@ -187,6 +191,14 @@ module WasmPackages =
              >>= function
                  | TopLevel.Record r -> preturn (Record r)
                  | _ -> fail "expected a record declaration")
+        <|> (Parser.variantDeclaration
+             >>= function
+                 | TopLevel.Variant v -> preturn (Variant v)
+                 | _ -> fail "expected a variant declaration")
+        <|> (Parser.unitDeclaration
+             >>= function
+                 | TopLevel.Unit u -> preturn (Unit u)
+                 | _ -> fail "expected a unit declaration")
 
     let private dependency =
         pipe3
@@ -230,7 +242,9 @@ module WasmPackages =
                     | Object(n, _)
                     | Native(n, _)
                     | Enum(n, _) -> n
-                    | Record r -> r.Name)
+                    | Record r -> r.Name
+                    | Variant v -> v.Name
+                    | Unit u -> u.Name)
 
             let invalid =
                 not (unique names)
@@ -247,6 +261,12 @@ module WasmPackages =
                             )
                         | Enum(_, cases) -> not (unique cases)
                         | Record r -> not (unique (r.Fields |> List.map fst))
+                        | Variant v ->
+                            not (
+                                unique (v.Cases |> List.map (fun c -> c.Name))
+                                && v.Cases
+                                   |> List.forall (fun c -> unique (c.Fields |> List.map fst)))
+                        | Unit u -> System.String.IsNullOrWhiteSpace u.Name
                         | Func f -> not (unique (f.Parameters |> List.map fst))
                         | Code f -> not (unique (f.Parameters |> List.map (fun p -> p.Name)))))
 
@@ -311,6 +331,18 @@ module WasmPackages =
                         decls
                         |> List.choose (function
                             | Record r -> Some(r.Name, r)
+                            | _ -> None)
+                        |> Map.ofList
+                      Variants =
+                        decls
+                        |> List.choose (function
+                            | Variant v -> Some(v.Name, v)
+                            | _ -> None)
+                        |> Map.ofList
+                      Units =
+                        decls
+                        |> List.choose (function
+                            | Unit u -> Some(u.Name, u)
                             | _ -> None)
                         |> Map.ofList
                       Module = None })
@@ -408,6 +440,18 @@ module WasmPackages =
                   Types = Map.empty
                   Enums = enums |> List.map (fun e -> e.Name, e.Cases) |> Map.ofList
                   Records = records |> List.map (fun r -> r.Name, r) |> Map.ofList
+                  Variants =
+                      syntax.Members
+                      |> List.choose (function
+                          | TopLevel.Variant v -> Some(v.Name, v)
+                          | _ -> None)
+                      |> Map.ofList
+                  Units =
+                      syntax.Members
+                      |> List.choose (function
+                          | TopLevel.Unit u -> Some(u.Name, u)
+                          | _ -> None)
+                      |> Map.ofList
                   Module =
                     Some
                         { Syntax = syntax

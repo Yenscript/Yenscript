@@ -261,6 +261,12 @@ module WasmCompiler =
             |> List.choose (function
                 | Unit unit -> Some unit
                 | _ -> None)
+            |> fun localUnits ->
+                localUnits
+                @ (packages
+                   |> Map.toList
+                   |> List.collect (fun (_, package) ->
+                       package.Units |> Map.toList |> List.map snd))
 
         let rec resolveUnit (visiting: Set<string>) (unitExpr: UnitExpr) =
             let combine multiply left right =
@@ -427,6 +433,9 @@ module WasmCompiler =
             |> List.exists (function
                 | Variant v -> v.Name = name
                 | _ -> false)
+            || packages
+               |> Map.toList
+               |> List.exists (fun (_, package) -> Map.containsKey name package.Variants)
             ->
             Ty.Record(VariantEncoding.layoutName name)
         | NamedType [ name ] when
@@ -1418,6 +1427,14 @@ module WasmCompiler =
                 |> List.choose (function
                     | Variant v -> Some v
                     | _ -> None)
+                |> fun localVariants ->
+                    localVariants
+                    @ (packages
+                       |> Map.toList
+                       |> List.collect (fun (_, package) ->
+                           package.Variants |> Map.toList |> List.map snd))
+                |> List.groupBy (fun variant -> variant.Name)
+                |> List.map (fun (_, group) -> group.Head)
 
             let variantFields (variant: VariantDeclaration) =
                 variant.Cases
@@ -4605,10 +4622,11 @@ module WasmCompiler =
                             LocalGet resultTable ]
                         @ collectionCleanup
                 | Call({ Kind = Name name }, [ argument ])
-                    when syntax.Members
-                         |> List.exists (function
-                             | Unit unit -> unit.Name = name
-                             | _ -> false) ->
+                    when (syntax.Members
+                          |> List.exists (function
+                              | Unit unit -> unit.Name = name
+                              | _ -> false))
+                         || (packages |> Map.toList |> List.exists (fun (_, package) -> package.Units.ContainsKey name)) ->
                     let unitType = primitive expr.Span.Start (NamedType [ name ])
                     let actualType, code = expression locals argument
 
@@ -9472,8 +9490,25 @@ module WasmCompiler =
                     |> Option.defaultValue []
                 | None -> [])
 
+        let importedTypes =
+            imports
+            |> Map.toList
+            |> List.collect (fun (reference, _) ->
+                match Map.tryFind reference packages with
+                | Some package ->
+                    package.Module
+                    |> Option.map (fun moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Variant variant when importHasName imports reference variant.Name ->
+                                Some(Variant variant)
+                            | Unit unit when importHasName imports reference unit.Name -> Some(Unit unit)
+                            | _ -> None))
+                    |> Option.defaultValue []
+                | None -> [])
+
         { syntax with
-            Members = syntax.Members @ importedConstants @ importedAspects }
+            Members = syntax.Members @ importedConstants @ importedAspects @ importedTypes }
 
     let rec private syntaxUsesAom (syntax: CompilationUnit) =
         let rec typeRef name =

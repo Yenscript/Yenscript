@@ -346,3 +346,39 @@ fn main() {
         match WasmCompiler.compile "unit Cycle = Cycle; fn main() {}" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E028")
         | Ok _ -> failwith "Expected cyclic unit diagnostic"
+
+    [<Fact>]
+    let ``variant and unit declarations import from modules and packages`` () =
+        let defs =
+            "unit PlayerId = int; variant Choice { Left { x: int; }, Right }"
+
+        let useSource =
+            "fn main() { const id: PlayerId = PlayerId(4); const value: Choice = Left { x: int(id) }; switch (value) { |> Left => { const n: int = value.x; }, |> Right => { } } }"
+
+        match
+            WasmCompiler.compileWithPackagesAndModules
+                Map.empty
+                (Map.ofList [ "defs.ys", defs ])
+                ("using module \"defs.ys\" as d; from d import *; " + useSource)
+        with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+        let package =
+            "package defs; version \"0.1.0\";\n" + defs
+
+        match
+            WasmCompiler.compileWithPackages
+                (Map.ofList [ "defs.ysp", package ])
+                ("using package \"defs.ysp\" as d; from d import *; " + useSource)
+        with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+        match
+            WasmCompiler.compileWithPackages
+                (Map.ofList [ "defs.ysp", package ])
+                ("using package \"defs.ysp\" as d; from d import PlayerId, Choice; " + useSource)
+        with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics

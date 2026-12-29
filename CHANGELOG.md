@@ -133,6 +133,9 @@ compiler; see [roadmap.md](roadmap.md).
   `int`/`float`: constructors and explicit unwrap are stack no-ops, dimensions
   are normalized through `*`/`/`, nominal mismatches are rejected, and cyclic
   units report `E028`.
+- `variant` and `unit` declarations are now exported and importable from `.ys`
+  modules and `.ysp` packages, including constructors, variant cases, switch
+  narrowing, and exhaustiveness checks.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

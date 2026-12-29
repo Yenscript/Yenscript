@@ -25,6 +25,9 @@ other units. `+`/`-` require equal units; `*`/`/` combine normalized dimension
 maps, and empty dimensions collapse back to the base primitive. Cyclic unit
 declarations report `E028`. Units have the same `i32`/`f32` machine
 representation as their base primitive and emit no wrapper instructions.
+Units declared in `.ys` modules and `.ysp` packages can be imported with
+`from alias import *;` or `from alias import Name;`; imported constructors and
+explicit unwraps remain zero-cost.
 
 ## Tagged unions (`variant`)
 
@@ -56,6 +59,9 @@ switch (state) {
 
 Reading a field not present in the selected case is rejected statically, as is
 accessing fields on an unnarrowed variant value.
+Variant declarations are importable across modules and packages like other
+top-level types, and imported cases participate in switch narrowing and
+exhaustiveness checks.
 
 Yenscript is a statically typed language that compiles to core WebAssembly through WAT
 and WABT. This document describes the source language. See also:
@@ -113,10 +119,10 @@ fn main() {
 ```
 
 `using module` only registers the alias. `from <alias> import name;` imports just
-that function, record, or constant; `from <alias> import *;` imports all
+that function, record, enum, variant, unit, or constant; `from <alias> import *;` imports all
 declarations. Imported names work both unqualified and qualified
 (`geometry:pointSum(...)`); `using` alone exposes no names. A module declares
-functions, records, and top-level constants,
+functions, records, enums, variants, units, and top-level constants,
 and may itself use packages and other modules. It does not need a `main` function;
 the executing file must still provide the single `fn main()` entry point. Module
 files may not contain executable top-level statements.
@@ -816,7 +822,7 @@ from host import *;
   allowed.
 - `from alias import *;` imports all unqualified declarations from an already registered
   package. `from alias import name1, name2;` imports only the named top-level
-  functions, objects, types, enums, or module constants. Bindings are per source file
+  functions, objects, types, enums, variants, units, or module constants. Bindings are per source file
   and do not leak.
 - `using` alone exposes no names. After `from math import sqrt;`, only `sqrt` is
   available, both unqualified (`sqrt(9.0)`) and through the alias
