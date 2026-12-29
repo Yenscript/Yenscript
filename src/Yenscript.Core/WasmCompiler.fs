@@ -112,6 +112,9 @@ module WasmCompiler =
     let private ignoreCaseEquals (left: string) (right: string) =
         System.String.Equals(left, right, System.StringComparison.OrdinalIgnoreCase)
 
+    let private isSliceMethod (name: string) =
+        ignoreCaseEquals name "__Slice" || ignoreCaseEquals name "__SliceInclusive"
+
     /// Finds a package signature by exact name, falling back to a case-insensitive
     /// match for embedded built-in packages. User package declarations stay exact.
     let private findSignature (signatures: Map<string * string, 'a>) reference name =
@@ -2620,7 +2623,8 @@ module WasmCompiler =
                     | Defer body -> loopBreaksOut body
                     | While _
                     | For _
-                    | ForIn _ -> false
+                    | ForIn _
+                    | ForRange _ -> false
                     | _ -> false)
 
             and expressionBreaksOut (expr: Expr) =
@@ -2722,6 +2726,10 @@ module WasmCompiler =
                         |> Option.orElseWith (fun () -> statements' body)
                     | ForIn(_, _, collection, body) ->
                         expr collection |> Option.orElseWith (fun () -> statements' body)
+                    | ForRange(_, startValue, finishValue, _, body) ->
+                        expr startValue
+                        |> Option.orElseWith (fun () -> expr finishValue)
+                        |> Option.orElseWith (fun () -> statements' body)
                     | DaoWrapped(_, _, inner) -> statement inner
                     | Switch(discriminant, cases, defaultBody) ->
                         expr discriminant
@@ -2763,6 +2771,7 @@ module WasmCompiler =
                             collect no
                         | While(_, body)
                         | ForIn(_, _, _, body) -> collect body
+                        | ForRange(_, _, _, _, body) -> collect body
                         | For(initial, _, increment, body) ->
                             collect [ initial ]
                             collect [ increment ]
@@ -2878,6 +2887,10 @@ module WasmCompiler =
                         && statementsOnlyFieldReads target body
                     | ForIn(_, _, collection, body) ->
                         exprOnlyFieldReads target collection && statementsOnlyFieldReads target body
+                    | ForRange(_, startValue, finishValue, _, body) ->
+                        exprOnlyFieldReads target startValue
+                        && exprOnlyFieldReads target finishValue
+                        && statementsOnlyFieldReads target body
                     | DaoWrapped(_, _, inner) -> statementOnlyFieldReads target inner
                     | Switch(discriminant, cases, defaultBody) ->
                         exprOnlyFieldReads target discriminant
@@ -2916,6 +2929,10 @@ module WasmCompiler =
                             || statementsUseName target [ inc ]
                             || statementsUseName target b
                         | ForIn(_, _, c, b) -> usesName target c || statementsUseName target b
+                        | ForRange(_, startValue, finishValue, _, b) ->
+                            usesName target startValue
+                            || usesName target finishValue
+                            || statementsUseName target b
                         | Switch(d, cases, def) ->
                             usesName target d
                             || cases
@@ -3114,6 +3131,10 @@ module WasmCompiler =
                             || statementsHaveReturn [ increment ]
                             || statementsHaveReturn body
                         | ForIn(_, _, collection, body) -> expressionHasReturn collection || statementsHaveReturn body
+                        | ForRange(_, startValue, finishValue, _, body) ->
+                            expressionHasReturn startValue
+                            || expressionHasReturn finishValue
+                            || statementsHaveReturn body
                         | DaoWrapped(_, _, inner) -> statementsHaveReturn [ inner ]
                         | Switch(discriminant, cases, defaultBody) ->
                             expressionHasReturn discriminant
@@ -3162,7 +3183,7 @@ module WasmCompiler =
                         if
                             ignoreCaseEquals methodName "Append"
                             || ignoreCaseEquals methodName "Resize"
-                            || ignoreCaseEquals methodName "__Slice"
+                            || isSliceMethod methodName
                             || ignoreCaseEquals methodName "__FilterBy"
                         then
                             markAllocation expr.Span.Start
@@ -3245,6 +3266,10 @@ module WasmCompiler =
                         walkStatements body
                     | ForIn(_, _, collection, body) ->
                         walkExpression collection
+                        walkStatements body
+                    | ForRange(_, startValue, finishValue, _, body) ->
+                        walkExpression startValue
+                        walkExpression finishValue
                         walkStatements body
                     | DaoWrapped(_, _, inner) -> walkStatement inner
                     | Switch(discriminant, cases, defaultBody) ->
@@ -3344,6 +3369,10 @@ module WasmCompiler =
                         statements' body
                     | ForIn(_, _, collection, body) ->
                         expr collection
+                        statements' body
+                    | ForRange(_, startValue, finishValue, _, body) ->
+                        expr startValue
+                        expr finishValue
                         statements' body
                     | DaoWrapped(_, _, inner) -> statement inner
                     | Switch(discriminant, cases, defaultBody) ->
@@ -3488,6 +3517,10 @@ module WasmCompiler =
                 | ForIn(_, _, collection, body) ->
                     expressionContainsErrorPropagation collection
                     || List.exists statementContainsErrorPropagation body
+                | ForRange(_, startValue, finishValue, _, body) ->
+                    expressionContainsErrorPropagation startValue
+                    || expressionContainsErrorPropagation finishValue
+                    || List.exists statementContainsErrorPropagation body
                 | Switch(discriminant, cases, defaultBody) ->
                     expressionContainsErrorPropagation discriminant
                     || cases
@@ -3617,6 +3650,9 @@ module WasmCompiler =
                     daoGuaranteedProceedStatement initial
                     || daoGuaranteedProceedExpression condition
                 | ForIn(_, _, collection, _) -> daoGuaranteedProceedExpression collection
+                | ForRange(_, startValue, finishValue, _, _) ->
+                    daoGuaranteedProceedExpression startValue
+                    || daoGuaranteedProceedExpression finishValue
                 | Switch(discriminant, cases, defaultBody) ->
                     daoGuaranteedProceedExpression discriminant
                     || (defaultBody.IsSome
@@ -4005,10 +4041,12 @@ module WasmCompiler =
                                 Some(integerCode value @ [ i32 0; Numeric(ValType.I32, NumericOp.LessThan) ])
                             | None -> None
                         | Slice, ColonCall({ Kind = Name receiverName }, methodName, [ startExpr; endExpr ]) when
-                            receiverName = tableName && ignoreCaseEquals methodName "__Slice"
+                            receiverName = tableName && isSliceMethod methodName
                             ->
                             match simpleInt startExpr, simpleInt endExpr with
                             | Some startValue, Some endValue ->
+                                let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
+
                                 let checks =
                                     integerCode startValue
                                     @ [ LocalGet tableLocal
@@ -4017,7 +4055,13 @@ module WasmCompiler =
                                     @ integerCode endValue
                                     @ [ LocalGet tableLocal
                                         Load(ValType.I32, 0)
-                                        Numeric(ValType.I32, NumericOp.UnsignedGreaterThan)
+                                        Numeric(
+                                            ValType.I32,
+                                            (if inclusive then
+                                                 NumericOp.UnsignedGreaterOrEqual
+                                             else
+                                                 NumericOp.UnsignedGreaterThan)
+                                        )
                                         Numeric(ValType.I32, NumericOp.BitwiseOr) ]
                                     @ integerCode endValue
                                     @ integerCode startValue
@@ -5655,7 +5699,7 @@ module WasmCompiler =
                         Store(ValType.I32, 0)
                         LocalGet resultTable ]
                     @ collectionCleanup
-                | ColonCall(receiver, methodName, [ startArg; endArg ]) when ignoreCaseEquals methodName "__Slice" ->
+                | ColonCall(receiver, methodName, [ startArg; endArg ]) when isSliceMethod methodName ->
                     let collectionType, rawCollectionCode = expression locals receiver
 
                     let element =
@@ -5677,6 +5721,22 @@ module WasmCompiler =
 
                     if startType <> Ty.Int || endType <> Ty.Int then
                         abort "E105" "Slice bounds must be int" receiver.Span.Start
+
+                    let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
+
+                    let endCode =
+                        if inclusive then
+                            endCode
+                            @ [ LocalSet endLocal
+                                LocalGet endLocal
+                                i32 System.Int32.MaxValue
+                                Numeric(ValType.I32, NumericOp.Equal)
+                                IfBlock([ Unreachable ], [])
+                                LocalGet endLocal
+                                i32 1
+                                Numeric(ValType.I32, NumericOp.Add) ]
+                        else
+                            endCode
 
                     let ownedSourceCode =
                         if automatic then
@@ -8670,6 +8730,10 @@ module WasmCompiler =
                 | ForIn(_, _, collection, body) ->
                     expressionWritesName name collection
                     || body |> List.exists (statementWritesName name)
+                | ForRange(_, startValue, finishValue, _, body) ->
+                    expressionWritesName name startValue
+                    || expressionWritesName name finishValue
+                    || body |> List.exists (statementWritesName name)
                 | DaoWrapped(_, _, inner) -> statementWritesName name inner
                 | Switch(discriminant, cases, defaultBody) ->
                     expressionWritesName name discriminant
@@ -8816,6 +8880,10 @@ module WasmCompiler =
                     |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
                 | ForIn(_, _, collection, body) ->
                     forbiddenDeferExpression collection
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
+                | ForRange(_, startValue, finishValue, _, body) ->
+                    forbiddenDeferExpression startValue
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression finishValue)
                     |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
                 | DaoWrapped(_, _, inner) -> forbiddenDeferStatement inner
                 | Switch(discriminant, cases, defaultBody) ->
@@ -9218,6 +9286,110 @@ module WasmCompiler =
                     @ [ ForBlock(conditionCode, bodyCode, stepCode) ]
                     @ forCleanup,
                     finalData
+                | ForRange(name, startValue, finishValue, inclusive, body) ->
+                    if Map.containsKey name locals then
+                        abort "E220" ("Variable '" + name + "' shadows an outer declaration") statement.Span.Start
+
+                    validateLoopAllocation body
+                    validateLoopRecordCopy body
+
+                    let label = pendingLoopLabel.Value
+                    pendingLoopLabel.Value <- None
+
+                    if
+                        match label with
+                        | Some labelName -> loops |> List.exists (fun target -> target.Label = Some labelName)
+                        | None -> false
+                    then
+                        abort "E112" "Duplicate loop label in the same scope" statement.Span.Start
+
+                    let startType, startCode = expression locals startValue
+                    let finishType, finishCode = expression locals finishValue
+
+                    let isIntegerRangeType (ty: Ty) =
+                        match ty with
+                        | Ty.Int
+                        | Ty.Unit(_, Ty.Int, _) -> true
+                        | _ -> false
+
+                    if
+                        not (
+                            isIntegerRangeType startType
+                            && isIntegerRangeType finishType
+                            && compatible startType finishType
+                        )
+                    then
+                        abort
+                            "E105"
+                            ("Range bounds must have the same int-compatible type, got "
+                             + format startType
+                             + " and "
+                             + format finishType)
+                            statement.Span.Start
+
+                    let counterLocal = allocateLocal ValType.I32
+                    let endLocal = allocateLocal ValType.I32
+
+                    let conditionCode =
+                        [ LocalGet counterLocal
+                          LocalGet endLocal
+                          Numeric(
+                              ValType.I32,
+                              (if inclusive then
+                                   NumericOp.LessOrEqual
+                               else
+                                   NumericOp.LessThan)
+                          ) ]
+
+                    let stepCode =
+                        if inclusive then
+                            [ LocalGet counterLocal
+                              LocalGet endLocal
+                              Numeric(ValType.I32, NumericOp.Equal)
+                              IfBlock(
+                                  [ LoopBreak 2 ],
+                                  [ LocalGet counterLocal
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet counterLocal ]
+                              ) ]
+                        else
+                            [ LocalGet counterLocal
+                              i32 1
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalSet counterLocal ]
+
+                    let cleanupDepth = managedScopes.Count
+
+                    let rangeTarget =
+                        { Label = label
+                          BreakDepth = 2
+                          ContinueDepth = Some 0
+                          CleanupDepth = cleanupDepth
+                          DeferDepth = deferScopes.Count
+                          BlockResult = None }
+
+                    let loopLocals = Map.add name (counterLocal, startType) locals
+                    let savedConstCount = constNames.Count
+                    constNames.Add name
+
+                    let bodyCode, bodyOffset, bodyData =
+                        try
+                            let _, bodyOffset, bodyCode, bodyData =
+                                block loopLocals offset data (rangeTarget :: shiftLoopsBy 3 loops) body
+
+                            bodyCode, bodyOffset, bodyData
+                        finally
+                            constNames.RemoveRange(savedConstCount, constNames.Count - savedConstCount)
+
+                    locals,
+                    bodyOffset,
+                    code
+                    @ startCode
+                    @ [ LocalSet counterLocal ]
+                    @ finishCode
+                    @ [ LocalSet endLocal; ForBlock(conditionCode, bodyCode, stepCode) ],
+                    bodyData
                 | ForIn(itemName, itemType, collection, body) ->
                     validateLoopAllocation body
 
@@ -9494,7 +9666,7 @@ module WasmCompiler =
                         elif sliceCandidateNames.Contains n then
                             match t, initial.Kind with
                             | Ty.Slice declaredElement, ColonCall(receiver, methodName, [ startArg; endArg ]) when
-                                ignoreCaseEquals methodName "__Slice"
+                                isSliceMethod methodName
                                 ->
                                 let sourceType, sourceRawCode = expression locals receiver
 
@@ -9534,6 +9706,22 @@ module WasmCompiler =
 
                                 if startType <> Ty.Int || endType <> Ty.Int then
                                     abort "E105" "Slice bounds must be int" initial.Span.Start
+
+                                let inclusive = ignoreCaseEquals methodName "__SliceInclusive"
+
+                                let endCode =
+                                    if inclusive then
+                                        endCode
+                                        @ [ LocalSet endLocal
+                                            LocalGet endLocal
+                                            i32 System.Int32.MaxValue
+                                            Numeric(ValType.I32, NumericOp.Equal)
+                                            IfBlock([ Unreachable ], [])
+                                            LocalGet endLocal
+                                            i32 1
+                                            Numeric(ValType.I32, NumericOp.Add) ]
+                                    else
+                                        endCode
 
                                 let sourceCode =
                                     if automatic then
@@ -10743,6 +10931,8 @@ module WasmCompiler =
                             @ assignedList [ incr ]
                             @ assignedList body
                         | ForIn(_, _, collection, body) -> assignedInExpr collection @ assignedList body
+                        | ForRange(_, startValue, finishValue, _, body) ->
+                            assignedInExpr startValue @ assignedInExpr finishValue @ assignedList body
                         | DaoWrapped(_, _, inner) -> assignedList [ inner ]
                         | Switch(discriminant, cases, defaultBody) ->
                             assignedInExpr discriminant
@@ -10808,6 +10998,7 @@ module WasmCompiler =
                             @ unmodifiedVars [ incr ] assigned
                             @ unmodifiedVars body assigned
                         | ForIn(_, _, _, body) -> unmodifiedVars body assigned
+                        | ForRange(_, _, _, _, body) -> unmodifiedVars body assigned
                         | DaoWrapped(_, _, inner) -> unmodifiedVars [ inner ] assigned
                         | Switch(_, cases, defaultBody) ->
                             (cases |> List.collect (fun c -> unmodifiedVars c.Arm assigned))
@@ -11014,6 +11205,10 @@ module WasmCompiler =
                 || List.exists checkStatement body
             | StatementKind.ForIn(_, itemType, collection, body) ->
                 typeRef itemType || expression collection || List.exists checkStatement body
+            | StatementKind.ForRange(_, startValue, finishValue, _, body) ->
+                expression startValue
+                || expression finishValue
+                || List.exists checkStatement body
             | StatementKind.DaoWrapped(_, _, inner) -> checkStatement inner
             | StatementKind.Switch(discriminant, cases, defaultBody) ->
                 expression discriminant

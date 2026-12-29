@@ -1,0 +1,69 @@
+using package system;
+from system import *;
+
+unit Count = int;
+
+fn sumRange(): int {
+    var total: int = 0;
+    for (i in 1..=5) { total += i; }
+    for (j in 1..5) { total += j; }
+    return total;
+}
+
+fn unitRange(): int {
+    var total: int = 0;
+    const start: Count = Count(1);
+    const finish: Count = Count(3);
+    for (i in start..=finish) { total += int(i); }
+    return total;
+}
+
+fn maxRange(): int {
+    var count: int = 0;
+    for (i in 2147483646..=2147483647) { count += 1; }
+    return count;
+}
+
+fn labeled(): int {
+    var total: int = 0;
+    #outer: for (i in 0..=10) {
+        if (i == 2) { continue; }
+        if (i == 5) { break #outer; }
+        total += i;
+    }
+    return total;
+}
+
+fn deferred(): int {
+    var total: int = 0;
+    for (i in 2..=4) {
+        defer { total += 1; }
+        total += i;
+    }
+    return total;
+}
+
+fn main() {
+    const values: table<int> = {10, 20, 30, 40};
+    const sliceValue: slice<int> = values[1..=3];
+    console:print(convert:intToString(sliceValue.Length));
+    console:print(convert:intToString(sliceValue:Get(0)));
+    console:print(convert:intToString(sliceValue:Get(2)));
+
+    const openSlice: slice<int> = values[..=2];
+    console:print(convert:intToString(openSlice.Length));
+    console:print(convert:intToString(openSlice:Get(0)));
+    console:print(convert:intToString(openSlice:Get(2)));
+
+    const fullSlice: slice<int> = values[0..=values.Length - 1];
+    console:print(convert:intToString(fullSlice.Length));
+
+    const halfOpen: slice<int> = values[1..3];
+    console:print(convert:intToString(halfOpen.Length));
+
+    console:print(convert:intToString(sumRange()));
+    console:print(convert:intToString(unitRange()));
+    console:print(convert:intToString(maxRange()));
+    console:print(convert:intToString(labeled()));
+    console:print(convert:intToString(deferred()));
+}

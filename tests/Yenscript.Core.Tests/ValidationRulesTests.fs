@@ -180,6 +180,48 @@ fn main() { }
             "error Failure { code: int; } fn f(o: option<int>): result<void, Failure> { const x: int = o orelse return 5; return ok(); } fn main() { }"
 
     [<Fact>]
+    let ``inclusive slices require int bounds and accept an open start`` () =
+        compileOk
+            """
+fn main() {
+    const values: table<int> = {1, 2, 3, 4};
+    const a: slice<int> = values[1..=3];
+    const b: slice<int> = values[..=2];
+    const c: slice<int> = values[0..=values.Length - 1];
+    const x: int = a:Get(0);
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const values: table<int> = {1, 2}; const s: slice<int> = values[0..=\"x\"]; }"
+
+    [<Fact>]
+    let ``range-for loops require int-compatible bounds and immutable variables`` () =
+        compileOk
+            """
+unit Count = int;
+fn total(): int {
+    var sum: int = 0;
+    for (i in 1..=5) { sum += i; }
+    for (j in 1..5) { sum += j; }
+    const start: Count = Count(1);
+    const finish: Count = Count(3);
+    for (k in start..=finish) { sum += int(k); }
+    return sum;
+}
+fn main() { }
+"""
+        |> ignore
+
+        expectCode "E218" "fn main() { for (i in 0..=3) { i = 2; } }"
+        expectCode "E218" "fn main() { for (i in 0..=3) { i += 1; } }"
+        expectCode "E220" "fn main() { const i: int = 0; for (i in 0..=3) { } }"
+        expectCode "E220" "fn main() { for (i in 0..=3) { var i: int = 1; } }"
+        expectCode "E105" "fn main() { for (i in 0.0..=3.0) { } }"
+        expectCode "E105" "fn main() { for (i in 1..=2.0) { } }"
+        expectCode "E105" "fn main() { for (i in true..=false) { } }"
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

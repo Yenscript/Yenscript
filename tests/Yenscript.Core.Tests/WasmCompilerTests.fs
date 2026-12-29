@@ -1386,6 +1386,86 @@ fn main() {
         Assert.Equal(3, Regex.Matches(run.Value, @"call \$h\d+\b").Count)
 
     [<Fact>]
+    let ``inclusive slices are scalarized without descriptor allocation`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+fn main() {
+    const values: table<int> = {1, 2, 3};
+    const part: slice<int> = values[0..=2];
+    const open: slice<int> = values[..=1];
+    const x: int = part:Get(0);
+    const n: int = open.Length;
+}
+"""
+
+        let wat = compileWat source
+        let main = Regex.Match(wat, @"(?s)\(func \$f\d+_main\b.*?\n  \)")
+        Assert.True(main.Success)
+        Assert.Equal(1, Regex.Matches(main.Value, @"call \$managed_alloc\b").Count)
+
+    [<Fact>]
+    let ``range-for lowers to a structured loop without allocations`` () =
+        let source =
+            """
+fn sum(): int {
+    var total: int = 0;
+    for (i in 1..=5) { total += i; }
+    return total;
+}
+fn half(): int {
+    var total: int = 0;
+    for (i in 1..5) { total += i; }
+    return total;
+}
+fn maxBound(): int {
+    var count: int = 0;
+    for (i in 2147483646..=2147483647) { count += 1; }
+    return count;
+}
+fn main() {
+    const value: int = sum() + half() + maxBound();
+}
+"""
+
+        let wat = compileWat source
+
+        for name in [ "sum"; "half"; "maxBound" ] do
+            let function' = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
+            Assert.True(function'.Success, name)
+            Assert.Contains("loop", function'.Value)
+            Assert.Equal(0, Regex.Matches(function'.Value, @"call \$alloc\b").Count)
+            Assert.Equal(0, Regex.Matches(function'.Value, @"call \$managed_alloc\b").Count)
+
+    [<Fact>]
+    let ``range-for supports labels and defer`` () =
+        let source =
+            """
+using package system;
+from system import *;
+fn work(): int {
+    var total: int = 0;
+    #outer: for (i in 0..=10) {
+        defer { console:print("cleanup"); }
+        if (i == 2) { continue; }
+        if (i == 5) { break #outer; }
+        total += i;
+    }
+    return total;
+}
+fn main() {
+    const value: int = work();
+}
+"""
+
+        let wat = compileWat source
+        let work = Regex.Match(wat, @"(?s)\(func \$f\d+_work\b.*?\n  \)")
+        Assert.True(work.Success)
+        Assert.Contains("loop", work.Value)
+        Assert.True(Regex.IsMatch(work.Value, @"call \$h\d+\b"))
+        Assert.Equal(0, Regex.Matches(work.Value, @"call \$alloc\b").Count)
+
+    [<Fact>]
     let ``functions containing error propagation are inlined`` () =
         let source =
             """

@@ -249,6 +249,12 @@ compiler; see [roadmap.md](roadmap.md).
   control branch to exit. Both preserve scalarized result/option locals, run
   active `defer` scopes and automatic-ownership cleanup on control transfer, and
   count as inspected results for `E225`.
+- Added inclusive range slices (`table[start..=end]`, `table[..=end]`) and direct
+  range loops (`for (i in start..end)` / `for (i in start..=end)`). Inclusive
+  slices check `end + 1` overflow and the existing slice bounds; range loops
+  evaluate bounds once, support int/unit-over-int types, immutable loop
+  variables, labels, `break`/`continue`, `defer`, and automatic ownership with
+  no heap allocation, including a safe stop at `int.MaxValue`.
 - Embedded filesystem functions in `operating_system`: text read/write/append,
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,

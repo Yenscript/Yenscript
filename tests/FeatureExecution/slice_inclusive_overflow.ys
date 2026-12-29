@@ -1,0 +1,5 @@
+fn main() {
+    const values: table<int> = {1, 2, 3};
+    const sliceValue: slice<int> = values[0..=2147483647];
+    const count: int = sliceValue.Length;
+}

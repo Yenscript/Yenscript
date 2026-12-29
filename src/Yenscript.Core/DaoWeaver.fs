@@ -51,7 +51,10 @@ module DaoWeaver =
                 Some Copy
             elif ignoreCaseEquals methodName "__FilterBy" then
                 Some Filter
-            elif ignoreCaseEquals methodName "__Slice" then
+            elif
+                ignoreCaseEquals methodName "__Slice"
+                || ignoreCaseEquals methodName "__SliceInclusive"
+            then
                 Some Slice
             else
                 None
@@ -313,6 +316,16 @@ module DaoWeaver =
                             rewriteStatement bound initial,
                             rewriteExpression bound condition,
                             rewriteStatement bound increment,
+                            rewriteBlock bound body
+                        ) }
+            | ForRange(itemName, startValue, finishValue, inclusive, body) ->
+                { statement with
+                    Kind =
+                        ForRange(
+                            itemName,
+                            rewriteExpression bound startValue,
+                            rewriteExpression bound finishValue,
+                            inclusive,
                             rewriteBlock bound body
                         ) }
             | ForIn(itemName, itemType, collection, body) ->

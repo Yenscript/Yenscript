@@ -195,6 +195,13 @@ module StrictAnalysis =
                 declare itemName statement.Span false None |> ignore
                 walkBlock body
                 popScope ()
+            | ForRange(itemName, startValue, finishValue, _, body) ->
+                walkExpr startValue
+                walkExpr finishValue
+                pushScope ()
+                declare itemName statement.Span false None |> ignore
+                walkBlock body
+                popScope ()
             | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 walkExpr discriminant
@@ -415,6 +422,11 @@ module StrictAnalysis =
             | ForIn(itemName, itemType, collection, body) ->
                 addTypeRef itemType
                 addExpr collection
+                identifiers.Add(itemName) |> ignore
+                body |> List.iter addStatement
+            | ForRange(itemName, startValue, finishValue, _, body) ->
+                addExpr startValue
+                addExpr finishValue
                 identifiers.Add(itemName) |> ignore
                 body |> List.iter addStatement
             | DaoWrapped(_, _, inner) -> addStatement inner

@@ -73,6 +73,11 @@ module ScalarReplacement =
                 increment declared itemName
                 walkExpr collection
                 walkBlock body
+            | ForRange(itemName, startValue, finishValue, _, body) ->
+                increment declared itemName
+                walkExpr startValue
+                walkExpr finishValue
+                walkBlock body
             | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->
                 walkExpr discriminant
@@ -201,6 +206,7 @@ module ScalarReplacement =
             || ignoreCaseEquals name "GetView"
             || ignoreCaseEquals name "Set"
             || ignoreCaseEquals name "__Slice"
+            || ignoreCaseEquals name "__SliceInclusive"
             || ignoreCaseEquals name "__FilterBy"
 
         let rec walkBlock (statements: Statement list) =
@@ -239,6 +245,11 @@ module ScalarReplacement =
             | ForIn(itemName, _, collection, body) ->
                 increment declared itemName
                 walkExpr collection
+                walkBlock body
+            | ForRange(itemName, startValue, finishValue, _, body) ->
+                increment declared itemName
+                walkExpr startValue
+                walkExpr finishValue
                 walkBlock body
             | DaoWrapped(_, _, inner) -> walkStatement inner
             | Switch(discriminant, cases, defaultBody) ->

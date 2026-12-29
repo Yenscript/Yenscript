@@ -670,6 +670,16 @@ for (const value: int in index:Values()) {
 order. `break` and `continue` work as in ordinary loops. To iterate a map direct by
 keys or values, use `Keys()`/`Values()`; to iterate a set, use `Items()`.
 
+Integer ranges can be iterated directly with `for (i in start..end)` (half-open)
+and `for (i in start..=end)` (inclusive). Both bounds must have the same type:
+`int` or a compatible `unit` based on `int`; otherwise the compiler reports
+`E105`. The loop variable is implicitly immutable and has the bounds' type, so
+assigning to it is `E218` and shadowing it is `E220`. Both bounds are evaluated
+once before the loop, and the loop lowers directly to a structured Wasm loop
+with no heap allocation. Inclusive ranges stop safely at `2147483647` without
+incrementing past `int` range. `break`, `continue`, named labels, `defer`, and
+automatic ownership cleanup work as in other loops.
+
 ## Options and results
 
 `option<T>` and `result<T, E>` are built-in tagged value types. They replace `null`
@@ -1132,8 +1142,17 @@ that do not reallocate are visible through the slice. Under automatic ownership
 the slice retains its source table and releases it when the slice is released;
 in manual mode the source lifetime remains the programmer's responsibility.
 
+`values[start..=end]` is the inclusive variant: its effective length is
+`end - start + 1`. The implementation computes `end + 1` with an overflow trap,
+then uses the same slice bounds as the half-open form, so
+`values[0..=values.Length - 1]` covers the whole table while an out-of-range
+`end` causes the normal controlled Wasm trap. The open-start shorthand
+`values[..=end]` uses zero as `start`; `values[..end]` is the corresponding
+half-open shorthand.
+
 As with `option`/`result`, a non-escaping local `const` slice initialized directly
-from `table[start..end]` and used only through `Get`/`GetView`/`Set`/`Length` is
+from `table[start..end]` or `table[start..=end]` and used only through
+`Get`/`GetView`/`Set`/`Length` is
 scalarized into Wasm locals: no descriptor object or managed allocation is
 created. The source table is still retained/released under automatic ownership.
 Slice-typed function parameters whose uses are limited to the same methods read

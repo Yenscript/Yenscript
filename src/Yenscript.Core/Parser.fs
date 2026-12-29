@@ -281,14 +281,36 @@ module Parser =
               )
               locatedExpr (name |>> Name) ]
 
+    let private rangeOperator =
+        (attempt (symbol "..=" >>% true)) <|> (symbol ".." >>% false)
+
     let private bracketContent: Parser<Expr -> ExprKind, ParserState> =
         symbol "["
         >>. choice
                 [ (attempt (symbol "|>" >>. expression)
                    |>> fun condition receiver -> ColonCall(receiver, "__FilterBy", [ condition ]))
-                  (pipe2 expression (opt (symbol ".." >>. expression)) (fun first last receiver ->
+                  (attempt (symbol "..=" >>. expression)
+                   |>> fun finalIndex receiver ->
+                       ColonCall(
+                           receiver,
+                           "__SliceInclusive",
+                           [ { Kind = Integer 0
+                               Span = finalIndex.Span }
+                             finalIndex ]
+                       ))
+                  (attempt (symbol ".." >>. expression)
+                   |>> fun finalIndex receiver ->
+                       ColonCall(
+                           receiver,
+                           "__Slice",
+                           [ { Kind = Integer 0
+                               Span = finalIndex.Span }
+                             finalIndex ]
+                       ))
+                  (pipe2 expression (opt (rangeOperator .>>. expression)) (fun first last receiver ->
                       match last with
-                      | Some finalIndex -> ColonCall(receiver, "__Slice", [ first; finalIndex ])
+                      | Some(true, finalIndex) -> ColonCall(receiver, "__SliceInclusive", [ first; finalIndex ])
+                      | Some(false, finalIndex) -> ColonCall(receiver, "__Slice", [ first; finalIndex ])
                       | None -> ColonCall(receiver, "Get", [ first ]))) ]
         .>> symbol "]"
 
@@ -593,6 +615,19 @@ module Parser =
             (fun start (itemName, itemType, collection, loopBody) finish ->
                 ForIn(itemName, itemType, collection, loopBody))
 
+    let private rangeFor =
+        attempt (
+            keyword "for"
+            >>. symbol "("
+            >>. pipe4
+                (name .>> keyword "in")
+                (pipe2 expression rangeOperator (fun startExpr inclusive -> startExpr, inclusive))
+                (expression .>> symbol ")")
+                body
+                (fun itemName (startExpr, inclusive) finishExpr loopBody ->
+                    ForRange(itemName, startExpr, finishExpr, inclusive, loopBody))
+        )
+
     let private control =
         (ifStatement |>> (fun statement -> statement.Kind))
         <|> switchStatement
@@ -604,6 +639,7 @@ module Parser =
                                Span = value.Span } ]))
              |>> Defer)
         <|> (keyword "while" >>. pipe2 condition body (fun c b -> While(c, b)))
+        <|> rangeFor
         <|> forIn
         <|> (keyword "for"
              >>. symbol "("

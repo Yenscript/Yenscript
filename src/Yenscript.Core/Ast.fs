@@ -103,6 +103,9 @@ and StatementKind =
     | If of condition: Expr * thenBody: Statement list * elseBody: Statement list
     | While of condition: Expr * body: Statement list
     | For of initializer: Statement * condition: Expr * increment: Statement * body: Statement list
+    /// `for (name in start..end)` / `for (name in start..=end)`; the loop
+    /// variable is an immutable binding over the range's integer/unit type.
+    | ForRange of name: string * startValue: Expr * finishValue: Expr * inclusive: bool * body: Statement list
     | Break
     | Continue
     /// `break #label [value]`; value is required when the label names a block.
