@@ -285,6 +285,9 @@ module DaoWeaver =
             | ExpressionStatement expr ->
                 { statement with
                     Kind = ExpressionStatement(rewriteExpression bound expr) }
+            | Defer body ->
+                { statement with
+                    Kind = Defer(rewriteBlock bound body) }
             | Return value ->
                 { statement with
                     Kind = Return(value |> Option.map (rewriteExpression bound)) }

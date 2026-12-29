@@ -5,6 +5,16 @@ open Xunit
 open Yenscript.Core
 
 module WasmCompilerTests =
+    let private compileWat source =
+        match WasmCompiler.compile source with
+        | Ok wat -> wat
+        | Error errors -> failwithf "%A" errors
+
+    let private normalizedWat (wat: string) =
+        wat.Replace("\r\n", "\n")
+        |> fun text -> Regex.Replace(text, @"(?m)^[ \t]*nop ;; ys:\d+:\d+[ \t]*\n?", "")
+        |> fun text -> Regex.Replace(text, @";; ys:\d+:\d+", "")
+
     [<Theory>]
     [<InlineData("export fn add(left: int, right: int): int { return left + right; } fn main() {}")>]
     [<InlineData("export fn ping() {} fn main() {}")>]
@@ -840,3 +850,144 @@ module WasmCompilerTests =
             Assert.True(main.Success)
             Assert.DoesNotContain("managed_alloc", main.Value)
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``defer runs in LIFO order and matches manual cleanup WAT`` () =
+        let deferred =
+            """
+using package system;
+from system import *;
+fn main() {
+    defer { console:print("first"); }
+    defer { console:print("second"); }
+    console:print("body");
+}
+"""
+
+        let manual =
+            """
+using package system;
+from system import *;
+fn main() {
+    console:print("body");
+    console:print("second");
+    console:print("first");
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))
+
+    [<Fact>]
+    let ``defer runs before return and preserves the returned expression`` () =
+        let deferred =
+            """
+using package system;
+from system import *;
+fn compute(x: int): int {
+    defer { console:print("cleanup"); }
+    return x + 1;
+}
+fn main() {
+    const value: int = compute(3);
+    console:print(convert:intToString(value));
+}
+"""
+
+        let manual =
+            """
+using package system;
+from system import *;
+fn compute(x: int): int {
+    const result: int = x + 1;
+    console:print("cleanup");
+    return result;
+}
+fn main() {
+    const value: int = compute(3);
+    console:print(convert:intToString(value));
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))
+
+    [<Fact>]
+    let ``defer runs on continue and break at loop-body scope`` () =
+        let deferred =
+            """
+fn bump() { }
+fn main() {
+    for (var i: int = 0; i < 5; i++) {
+        defer { bump(); }
+        if (i == 1) { continue; }
+        if (i == 3) { break; }
+        bump();
+    }
+}
+"""
+
+        let manual =
+            """
+fn bump() { }
+fn main() {
+    for (var i: int = 0; i < 5; i++) {
+        if (i == 1) { bump(); continue; }
+        if (i == 3) { bump(); break; }
+        bump();
+        bump();
+    }
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))
+
+    [<Fact>]
+    let ``defer runs at the end of its own lexical block`` () =
+        let deferred =
+            """
+fn bump() { }
+fn main() {
+    if (true) {
+        defer { bump(); }
+        bump();
+    }
+    bump();
+}
+"""
+
+        let manual =
+            """
+fn bump() { }
+fn main() {
+    if (true) {
+        bump();
+        bump();
+    }
+    bump();
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))
+
+    [<Fact>]
+    let ``defer accepts a single expression body`` () =
+        let deferred =
+            """
+using package system;
+from system import *;
+fn main() {
+    defer console:print("cleanup");
+    console:print("body");
+}
+"""
+
+        let manual =
+            """
+using package system;
+from system import *;
+fn main() {
+    console:print("body");
+    console:print("cleanup");
+}
+"""
+
+        Assert.Equal(normalizedWat (compileWat deferred), normalizedWat (compileWat manual))

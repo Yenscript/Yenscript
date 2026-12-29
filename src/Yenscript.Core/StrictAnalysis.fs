@@ -162,6 +162,10 @@ module StrictAnalysis =
                 walkExpr target
                 walkExpr value
             | ExpressionStatement expr -> walkExpr expr
+            | Defer body ->
+                pushScope ()
+                walkBlock body
+                popScope ()
             | Return value -> value |> Option.iter walkExpr
             | If(condition, yes, no) ->
                 walkExpr condition
@@ -378,6 +382,7 @@ module StrictAnalysis =
                 addExpr target
                 addExpr value
             | ExpressionStatement expr -> addExpr expr
+            | Defer body -> body |> List.iter addStatement
             | Return value -> value |> Option.iter addExpr
             | If(condition, yes, no) ->
                 addExpr condition
@@ -448,13 +453,15 @@ module StrictAnalysis =
                 enumDecl.Cases |> List.iter (fun name -> identifiers.Add(name) |> ignore)
             | Variant variant ->
                 identifiers.Add(variant.Name) |> ignore
+
                 for case in variant.Cases do
                     identifiers.Add(case.Name) |> ignore
-                    case.Fields |> List.iter (fun (fieldName, typ) ->
+
+                    case.Fields
+                    |> List.iter (fun (fieldName, typ) ->
                         identifiers.Add(fieldName) |> ignore
                         addTypeRef typ)
-            | Unit unit ->
-                identifiers.Add(unit.Name) |> ignore
+            | Unit unit -> identifiers.Add(unit.Name) |> ignore
             | Statement { Kind = StatementKind.Constant(_, typeRef, initial) } ->
                 addTypeRef typeRef
                 addExpr initial

@@ -111,6 +111,14 @@ fn main() { }
         compileOk "fn helper() { while (true) { break; } } fn main() { }" |> ignore
 
     [<Fact>]
+    let ``E253 rejects control flow inside defer blocks`` () =
+        expectCode "E253" "fn main() { defer { return; } }"
+        expectCode "E253" "fn main() { defer { break; } }"
+        expectCode "E253" "fn main() { while (true) { defer { continue; } break; } }"
+        expectCode "E253" "fn main() { defer { if (true) { return; } } }"
+        compileOk "fn main() { defer { } while (true) { defer { }; break; } }" |> ignore
+
+    [<Fact>]
     let ``E250 rejects whole-record copy in a loop when only fields are read`` () =
         let source =
             """
@@ -338,7 +346,8 @@ fn main() {
         | Error diagnostics -> failwithf "%A" diagnostics
 
         match
-            WasmCompiler.compile "unit First = int; unit Second = int; fn main() { const a: First = First(1); const b: Second = a; }"
+            WasmCompiler.compile
+                "unit First = int; unit Second = int; fn main() { const a: First = First(1); const b: Second = a; }"
         with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E105")
         | Ok _ -> failwith "Expected nominal unit mismatch"
@@ -349,8 +358,7 @@ fn main() {
 
     [<Fact>]
     let ``variant and unit declarations import from modules and packages`` () =
-        let defs =
-            "unit PlayerId = int; variant Choice { Left { x: int; }, Right }"
+        let defs = "unit PlayerId = int; variant Choice { Left { x: int; }, Right }"
 
         let useSource =
             "fn main() { const id: PlayerId = PlayerId(4); const value: Choice = Left { x: int(id) }; switch (value) { |> Left => { const n: int = value.x; }, |> Right => { } } }"
@@ -364,8 +372,7 @@ fn main() {
         | Ok _ -> ()
         | Error diagnostics -> failwithf "%A" diagnostics
 
-        let package =
-            "package defs; version \"0.1.0\";\n" + defs
+        let package = "package defs; version \"0.1.0\";\n" + defs
 
         match
             WasmCompiler.compileWithPackages

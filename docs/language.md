@@ -474,6 +474,38 @@ var label: string = switch (x) {
   result participates in automatic ownership like an if expression.
 - String discriminants compare bytewise; int/bool/enum compare by value.
 
+### Deferred execution (`defer`)
+
+`defer` registers a block (or a single expression) to run when the current lexical
+block exits:
+
+```yenscript
+fn main() {
+    defer { console:print("second"); }
+    defer console:print("first");
+    console:print("body");
+}
+```
+
+- The scope is the current braced block: a function body, `if`/`else` branch, loop
+  body, `switch` arm, or labeled value block. It is not tied to the whole function.
+- Multiple deferred blocks in one scope run in strict LIFO order (last registered
+  first). Deferred blocks attached to nested scopes run before those of enclosing
+  scopes.
+- Deferred blocks run on normal fallthrough, before `return`, and before `break` or
+  `continue` leaves the scope. For `return expr;`, the expression is evaluated and
+  saved first, then active deferred blocks run from inner to outer scopes, and only
+  then is the saved value returned.
+- `return`, `break`, and `continue` are rejected inside a deferred block (`E253`),
+  including nested blocks inside it.
+- Lowering is a static AST/IR transformation: deferred blocks are inserted at their
+  exit points as ordinary instructions. No closure, heap allocation, or
+  `call_indirect` table is created.
+- A WASM trap stops execution immediately; deferred blocks do not run during a trap.
+  Defers are local to the executing task and introduce no synchronization.
+- In automatic ownership mode, local releases are emitted after the deferred blocks,
+  so managed variables used by a defer remain alive until it finishes.
+
 ## Functions
 
 ```yenscript
@@ -1255,6 +1287,7 @@ Additional static safety checks outside DAOP:
   `vec2Add`) is rejected.
 * `E252`: `while (true)` in a non-`main` function must contain a `break` or
   `return`.
+* `E253`: `return`, `break`, or `continue` appears inside a `defer` block.
 * `E250`: copying a whole record with `table:Get(i)` inside a loop when only
   fields are read is rejected; use `table:GetView(i)` or `table[i].field`.
 * `E022`: parser-level `E022` covers `|> Variant` outside a switch, a dangling

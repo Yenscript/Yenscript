@@ -55,6 +55,7 @@ module ScalarReplacement =
                 walkExpr target
                 walkExpr value
             | ExpressionStatement expr -> walkExpr expr
+            | Defer body -> walkBlock body
             | Return value -> value |> Option.iter walkExpr
             | If(condition, yes, no) ->
                 walkExpr condition
@@ -207,6 +208,7 @@ module ScalarReplacement =
                 walkExpr target
                 walkExpr value
             | ExpressionStatement expr -> walkExpr expr
+            | Defer body -> walkBlock body
             | Return value -> value |> Option.iter walkExpr
             | If(condition, yes, no) ->
                 walkExpr condition

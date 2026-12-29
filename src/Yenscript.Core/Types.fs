@@ -17,11 +17,15 @@ module VariantEncoding =
     let isCaseName (name: string) = name.StartsWith(CasePrefix)
 
     let layoutVariant (name: string) =
-        if isLayoutName name then Some(name.Substring(LayoutPrefix.Length)) else None
+        if isLayoutName name then
+            Some(name.Substring(LayoutPrefix.Length))
+        else
+            None
 
     let caseParts (name: string) =
         if isCaseName name then
             let rest = name.Substring(CasePrefix.Length)
+
             match rest.Split('$') with
             | [| variantName; caseName |] -> Some(variantName, caseName)
             | _ -> None
@@ -57,9 +61,7 @@ type Ty =
 module Ty =
     let unitBinaryOperation (op: string) (left: Ty) (right: Ty) =
         match left, right with
-        | Ty.Unit(leftName, leftBase, leftDimensions), Ty.Unit(_, rightBase, rightDimensions) when
-            leftBase = rightBase
-            ->
+        | Ty.Unit(leftName, leftBase, leftDimensions), Ty.Unit(_, rightBase, rightDimensions) when leftBase = rightBase ->
             match op with
             | "+"
             | "-" when leftDimensions = rightDimensions -> Some left
@@ -77,8 +79,10 @@ module Ty =
 
                 let normalized = dimensions |> Map.filter (fun _ value -> value <> 0)
 
-                if normalized.IsEmpty then Some leftBase
-                else Some(Ty.Unit("", leftBase, normalized))
+                if normalized.IsEmpty then
+                    Some leftBase
+                else
+                    Some(Ty.Unit("", leftBase, normalized))
             | _ -> None
         | _ -> None
 

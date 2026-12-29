@@ -35,6 +35,7 @@ module Parser =
               "for"
               "break"
               "continue"
+              "defer"
               "switch"
               "enum"
               "variant"
@@ -556,6 +557,13 @@ module Parser =
     let private control =
         (ifStatement |>> (fun statement -> statement.Kind))
         <|> switchStatement
+        <|> (keyword "defer"
+             >>. (attempt (body .>> opt (symbol ";"))
+                  <|> (expression .>> symbol ";"
+                       |>> fun value ->
+                           [ { Kind = ExpressionStatement value
+                               Span = value.Span } ]))
+             |>> Defer)
         <|> (keyword "while" >>. pipe2 condition body (fun c b -> While(c, b)))
         <|> forIn
         <|> (keyword "for"
@@ -824,9 +832,9 @@ module Parser =
             getPosition
             (keyword "variant"
              >>. pipe2
-                     name
-                     (between (symbol "{") (symbol "}") (sepEndBy1 variantCase ((symbol ",") <|> (symbol ";"))))
-                     (fun variantName cases -> variantName, cases))
+                 name
+                 (between (symbol "{") (symbol "}") (sepEndBy1 variantCase ((symbol ",") <|> (symbol ";"))))
+                 (fun variantName cases -> variantName, cases))
             getPosition
             (fun start (name, cases) finish ->
                 Variant
@@ -834,7 +842,8 @@ module Parser =
                       Cases = cases
                       Span = span start finish })
 
-    let private unitExpr, private unitExprImpl = createParserForwardedToRef<UnitExpr, ParserState>()
+    let private unitExpr, private unitExprImpl =
+        createParserForwardedToRef<UnitExpr, ParserState> ()
 
     do
         let atom =
@@ -844,12 +853,16 @@ module Parser =
             <|> (name |>> UnitReference)
 
         unitExprImpl.Value <-
-            atom
-            .>>. many ((symbol "*" >>% true) <|> (symbol "/" >>% false) .>>. atom)
+            atom .>>. many ((symbol "*" >>% true) <|> (symbol "/" >>% false) .>>. atom)
             |>> fun (first, rest) ->
                 rest
-                |> List.fold (fun left (multiply, right) ->
-                    if multiply then UnitMultiply(left, right) else UnitDivide(left, right)) first
+                |> List.fold
+                    (fun left (multiply, right) ->
+                        if multiply then
+                            UnitMultiply(left, right)
+                        else
+                            UnitDivide(left, right))
+                    first
 
     let internal unitDeclaration =
         pipe3
@@ -1047,11 +1060,13 @@ module Parser =
 
     let private directiveDiagnostics (source: string) =
         let text = withoutCommentsAndStrings source
+
         let matches =
             System.Text.RegularExpressions.Regex.Matches(
                 text,
                 @"@(AutomaticOwnershipManag(?:e)?ment|ManualOwnershipManag(?:e)?ment|CheckedArithmetic|UncheckedArithmetic);"
             )
+
         let diagnostics = ResizeArray<Diagnostic>()
         let mutable ownership: string option = None
         let mutable arithmetic: string option = None
@@ -1059,12 +1074,14 @@ module Parser =
         let positionAt index =
             let mutable line = 1
             let mutable column = 1
+
             for i in 0 .. index - 1 do
                 if text.[i] = '\n' then
                     line <- line + 1
                     column <- 1
                 else
                     column <- column + 1
+
             { Line = line; Column = column }
 
         for matched in matches do
@@ -1092,6 +1109,7 @@ module Parser =
                           File = None }
                     )
                 | None -> ()
+
                 ownership <- Some name
             else
                 match arithmetic with
@@ -1114,6 +1132,7 @@ module Parser =
                           File = None }
                     )
                 | None -> ()
+
                 arithmetic <- Some name
 
         List.ofSeq diagnostics
@@ -1122,31 +1141,31 @@ module Parser =
         match directiveDiagnostics source with
         | diagnostics when not diagnostics.IsEmpty -> Result.Error diagnostics
         | _ ->
-        match runDiagnostic "E020" compilationUnit source with
-        | Result.Error [ diagnostic ] when diagnostic.Code = "E020" ->
-            let danglingPipeline =
-                System.Text.RegularExpressions.Regex.IsMatch(
-                    source,
-                    @"\|\>\s*(?:;|\}|\)|\]|,|else\b|$)",
-                    System.Text.RegularExpressions.RegexOptions.Multiline
-                )
-                || System.Text.RegularExpressions.Regex.IsMatch(
-                    source,
-                    @"(?:^|[=({,\[])\s*\|\>",
-                    System.Text.RegularExpressions.RegexOptions.Multiline
-                )
+            match runDiagnostic "E020" compilationUnit source with
+            | Result.Error [ diagnostic ] when diagnostic.Code = "E020" ->
+                let danglingPipeline =
+                    System.Text.RegularExpressions.Regex.IsMatch(
+                        source,
+                        @"\|\>\s*(?:;|\}|\)|\]|,|else\b|$)",
+                        System.Text.RegularExpressions.RegexOptions.Multiline
+                    )
+                    || System.Text.RegularExpressions.Regex.IsMatch(
+                        source,
+                        @"(?:^|[=({,\[])\s*\|\>",
+                        System.Text.RegularExpressions.RegexOptions.Multiline
+                    )
 
-            let doubleElse = hasDuplicateElse source
+                let doubleElse = hasDuplicateElse source
 
-            if danglingPipeline || doubleElse then
-                Result.Error
-                    [ { diagnostic with
-                          Code = "E022"
-                          Message =
-                              if doubleElse then
-                                  "Two else clauses in a row"
-                              else
-                                  "A pipeline stage |> is missing its left or right operand" } ]
-            else
-                Result.Error [ diagnostic ]
-        | other -> other
+                if danglingPipeline || doubleElse then
+                    Result.Error
+                        [ { diagnostic with
+                              Code = "E022"
+                              Message =
+                                  if doubleElse then
+                                      "Two else clauses in a row"
+                                  else
+                                      "A pipeline stage |> is missing its left or right operand" } ]
+                else
+                    Result.Error [ diagnostic ]
+            | other -> other

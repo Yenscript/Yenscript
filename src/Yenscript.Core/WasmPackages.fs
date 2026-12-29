@@ -264,8 +264,8 @@ module WasmPackages =
                         | Variant v ->
                             not (
                                 unique (v.Cases |> List.map (fun c -> c.Name))
-                                && v.Cases
-                                   |> List.forall (fun c -> unique (c.Fields |> List.map fst)))
+                                && v.Cases |> List.forall (fun c -> unique (c.Fields |> List.map fst))
+                            )
                         | Unit u -> System.String.IsNullOrWhiteSpace u.Name
                         | Func f -> not (unique (f.Parameters |> List.map fst))
                         | Code f -> not (unique (f.Parameters |> List.map (fun p -> p.Name)))))
@@ -441,17 +441,17 @@ module WasmPackages =
                   Enums = enums |> List.map (fun e -> e.Name, e.Cases) |> Map.ofList
                   Records = records |> List.map (fun r -> r.Name, r) |> Map.ofList
                   Variants =
-                      syntax.Members
-                      |> List.choose (function
-                          | TopLevel.Variant v -> Some(v.Name, v)
-                          | _ -> None)
-                      |> Map.ofList
+                    syntax.Members
+                    |> List.choose (function
+                        | TopLevel.Variant v -> Some(v.Name, v)
+                        | _ -> None)
+                    |> Map.ofList
                   Units =
-                      syntax.Members
-                      |> List.choose (function
-                          | TopLevel.Unit u -> Some(u.Name, u)
-                          | _ -> None)
-                      |> Map.ofList
+                    syntax.Members
+                    |> List.choose (function
+                        | TopLevel.Unit u -> Some(u.Name, u)
+                        | _ -> None)
+                    |> Map.ofList
                   Module =
                     Some
                         { Syntax = syntax

@@ -68,6 +68,7 @@ module WasmCompiler =
           BreakDepth: int
           ContinueDepth: int option
           CleanupDepth: int
+          DeferDepth: int
           BlockResult: (WasmLocal * WasmLocal * Ty) option }
 
     /// Cyrillic identifiers are rejected in variable and parameter names.
@@ -265,8 +266,7 @@ module WasmCompiler =
                 localUnits
                 @ (packages
                    |> Map.toList
-                   |> List.collect (fun (_, package) ->
-                       package.Units |> Map.toList |> List.map snd))
+                   |> List.collect (fun (_, package) -> package.Units |> Map.toList |> List.map snd))
 
         let rec resolveUnit (visiting: Set<string>) (unitExpr: UnitExpr) =
             let combine multiply left right =
@@ -302,8 +302,7 @@ module WasmCompiler =
                                 false
                             else
                                 match resolveUnit (Set.add unit.Name visiting) unit.Definition with
-                                | Ty.Unit(_, baseType, dimensions) ->
-                                    baseType = leftBase && dimensions = normalized
+                                | Ty.Unit(_, baseType, dimensions) -> baseType = leftBase && dimensions = normalized
                                 | _ -> false)
                         |> Option.map (fun unit -> unit.Name)
                         |> Option.defaultValue ""
@@ -420,9 +419,7 @@ module WasmCompiler =
                     | _ -> false))
             ->
             Ty.UserEnum name
-        | NamedType [ name ] when
-            unitDeclarations |> List.exists (fun unit -> unit.Name = name)
-            ->
+        | NamedType [ name ] when unitDeclarations |> List.exists (fun unit -> unit.Name = name) ->
             let unit = unitDeclarations |> List.find (fun unit -> unit.Name = name)
 
             match resolveUnit (Set.singleton name) unit.Definition with
@@ -827,10 +824,15 @@ module WasmCompiler =
                   for fieldName, group in r.Fields |> List.groupBy fst do
                       if group.Length > 1 then
                           yield diagnostic "E026" ("Duplicate record field: " + fieldName) r.Span.Start
-              for variant in syntax.Members |> List.choose (function | Variant v -> Some v | _ -> None) do
+              for variant in
+                  syntax.Members
+                  |> List.choose (function
+                      | Variant v -> Some v
+                      | _ -> None) do
                   for caseName, group in variant.Cases |> List.groupBy (fun c -> c.Name) do
                       if group.Length > 1 then
                           yield diagnostic "E025" ("Duplicate variant case: " + caseName) group.[1].Span.Start
+
                   for case in variant.Cases do
                       for fieldName, group in case.Fields |> List.groupBy fst do
                           if group.Length > 1 then
@@ -1431,32 +1433,36 @@ module WasmCompiler =
                     localVariants
                     @ (packages
                        |> Map.toList
-                       |> List.collect (fun (_, package) ->
-                           package.Variants |> Map.toList |> List.map snd))
+                       |> List.collect (fun (_, package) -> package.Variants |> Map.toList |> List.map snd))
                 |> List.groupBy (fun variant -> variant.Name)
                 |> List.map (fun (_, group) -> group.Head)
 
             let variantFields (variant: VariantDeclaration) =
                 variant.Cases
                 |> List.collect (fun case -> case.Fields)
-                |> List.fold (fun (seen: (string * Ty) list) (fieldName, fieldType) ->
-                    let t = primitive variant.Span.Start fieldType
+                |> List.fold
+                    (fun (seen: (string * Ty) list) (fieldName, fieldType) ->
+                        let t = primitive variant.Span.Start fieldType
 
-                    match t with
-                    | Ty.Int
-                    | Ty.Bool
-                    | Ty.Float -> ()
-                    | _ ->
-                        abort
-                            "E105"
-                            "Variant fields currently support only int, bool, and float"
-                            variant.Span.Start
+                        match t with
+                        | Ty.Int
+                        | Ty.Bool
+                        | Ty.Float -> ()
+                        | _ ->
+                            abort
+                                "E105"
+                                "Variant fields currently support only int, bool, and float"
+                                variant.Span.Start
 
-                    match seen |> List.tryFind (fun (name, _) -> name = fieldName) with
-                    | Some(_, oldType) when oldType <> t ->
-                        abort "E105" ("Variant field '" + fieldName + "' has inconsistent types") variant.Span.Start
-                    | Some _ -> seen
-                    | None -> seen @ [ fieldName, t ]) []
+                        match seen |> List.tryFind (fun (name, _) -> name = fieldName) with
+                        | Some(_, oldType) when oldType <> t ->
+                            abort
+                                "E105"
+                                ("Variant field '" + fieldName + "' has inconsistent types")
+                                variant.Span.Start
+                        | Some _ -> seen
+                        | None -> seen @ [ fieldName, t ])
+                    []
 
             let tryVariantCase (caseName: string) =
                 let candidates =
@@ -1535,6 +1541,10 @@ module WasmCompiler =
                 |> Option.defaultWith (fun () -> abort "E106" ("Unknown record field: " + fieldName) pos)
 
             let managedScopes = ResizeArray<ResizeArray<WasmLocal * Ty>>()
+
+            let deferScopes =
+                ResizeArray<ResizeArray<Statement list * Map<string, WasmLocal * Ty>>>()
+
             let recoveredDiagnostics = ResizeArray<Diagnostic>()
 
             let pushManagedScope () =
@@ -2428,6 +2438,7 @@ module WasmCompiler =
                         || (defaultBody |> Option.exists loopBreaksOut)
                     | Labeled(_, inner) -> loopBreaksOut [ inner ]
                     | DaoWrapped(_, _, inner) -> loopBreaksOut [ inner ]
+                    | Defer body -> loopBreaksOut body
                     | While _
                     | For _
                     | ForIn _ -> false
@@ -2504,6 +2515,7 @@ module WasmCompiler =
                         |> Option.orElseWith (fun () -> defaultBody |> Option.bind statements')
                     | Labeled(_, inner) -> statement inner
                     | BreakLabel(_, value) -> value |> Option.bind expr
+                    | Defer body -> statements' body
                     | _ -> None
 
                 and statements' (items: Statement list) = items |> List.tryPick statement
@@ -2543,6 +2555,7 @@ module WasmCompiler =
                             defaultBody |> Option.iter collect
                         | Labeled(_, inner)
                         | DaoWrapped(_, _, inner) -> collect [ inner ]
+                        | Defer body -> collect body
                         | _ -> ()
 
                 let rec usesName (target: string) (expr: Expr) =
@@ -2649,6 +2662,7 @@ module WasmCompiler =
                         && (defaultBody |> Option.forall (statementsOnlyFieldReads target))
                     | Labeled(_, inner) -> statementOnlyFieldReads target inner
                     | BreakLabel(_, value) -> value |> Option.forall (exprOnlyFieldReads target)
+                    | Defer body -> statementsOnlyFieldReads target body
                     | Break
                     | Continue
                     | ContinueLabel _ -> true
@@ -2684,6 +2698,7 @@ module WasmCompiler =
                             || def |> Option.exists (statementsUseName target)
                         | Labeled(_, inner)
                         | DaoWrapped(_, _, inner) -> statementsUseName target [ inner ]
+                        | Defer body -> statementsUseName target body
                         | BreakLabel(_, Some v) -> usesName target v
                         | _ -> false)
 
@@ -2878,6 +2893,7 @@ module WasmCompiler =
                                    List.exists expressionHasReturn case.Values || statementsHaveReturn case.Arm)
                             || defaultBody |> Option.exists statementsHaveReturn
                         | Labeled(_, inner) -> statementsHaveReturn [ inner ]
+                        | Defer body -> statementsHaveReturn body
                         | BreakLabel(_, value) -> value |> Option.exists expressionHasReturn
                         | Break
                         | Continue
@@ -3004,6 +3020,7 @@ module WasmCompiler =
 
                         defaultBody |> Option.iter walkStatements
                     | Labeled(_, inner) -> walkStatement inner
+                    | Defer body -> walkStatements body
                     | BreakLabel(_, value) -> value |> Option.iter walkExpression
                     | Break
                     | Continue
@@ -3095,6 +3112,7 @@ module WasmCompiler =
 
                         defaultBody |> Option.iter statements'
                     | Labeled(_, inner) -> statement inner
+                    | Defer body -> statements' body
                     | BreakLabel(_, value) -> value |> Option.iter expr
                     | _ -> ()
 
@@ -3262,6 +3280,7 @@ module WasmCompiler =
                                 || daoGuaranteedProceedStatements case.Arm)))
                 | DaoWrapped(_, _, inner) -> daoGuaranteedProceedStatement inner
                 | Labeled(_, inner) -> daoGuaranteedProceedStatement inner
+                | Defer body -> daoGuaranteedProceedStatements body
                 | BreakLabel(_, value) -> value |> Option.exists daoGuaranteedProceedExpression
                 | Return _
                 | Break
@@ -3687,7 +3706,10 @@ module WasmCompiler =
                             field.Name, value)
 
                     let _, code =
-                        expression locals { expr with Kind = RecordLiteral(caseRecordName, fakeFields) }
+                        expression
+                            locals
+                            { expr with
+                                Kind = RecordLiteral(caseRecordName, fakeFields) }
 
                     Ty.Record(VariantEncoding.layoutName variant.Name), code
                 | RecordLiteral(name, fields) ->
@@ -4621,18 +4643,25 @@ module WasmCompiler =
                             Store(ValType.I32, 0)
                             LocalGet resultTable ]
                         @ collectionCleanup
-                | Call({ Kind = Name name }, [ argument ])
-                    when (syntax.Members
-                          |> List.exists (function
-                              | Unit unit -> unit.Name = name
-                              | _ -> false))
-                         || (packages |> Map.toList |> List.exists (fun (_, package) -> package.Units.ContainsKey name)) ->
+                | Call({ Kind = Name name }, [ argument ]) when
+                    (syntax.Members
+                     |> List.exists (function
+                         | Unit unit -> unit.Name = name
+                         | _ -> false))
+                    || (packages
+                        |> Map.toList
+                        |> List.exists (fun (_, package) -> package.Units.ContainsKey name))
+                    ->
                     let unitType = primitive expr.Span.Start (NamedType [ name ])
                     let actualType, code = expression locals argument
 
                     match unitType with
                     | Ty.Unit(_, baseType, _) when actualType = baseType -> unitType, code
-                    | _ -> abort "E105" ("Unit constructor " + name + " expects its primitive base type") argument.Span.Start
+                    | _ ->
+                        abort
+                            "E105"
+                            ("Unit constructor " + name + " expects its primitive base type")
+                            argument.Span.Start
                 | Call({ Kind = Name name }, [ argument ]) when
                     ignoreCaseEquals name "int" || ignoreCaseEquals name "float"
                     ->
@@ -6769,7 +6798,11 @@ module WasmCompiler =
                     | Some(index, t) -> t, [ LocalGet index ]
                     | None ->
                         match tryVariantCase n with
-                        | Some _ -> expression locals { expr with Kind = RecordLiteral(n, []) }
+                        | Some _ ->
+                            expression
+                                locals
+                                { expr with
+                                    Kind = RecordLiteral(n, []) }
                         | None -> abort "E100" ("Unknown variable '" + n + "'") expr.Span.Start
                 | Unary("-", operand) ->
                     let t, code = expression locals operand
@@ -6853,8 +6886,7 @@ module WasmCompiler =
                             expr.Span.Start
 
                     let isUserModule =
-                        owner
-                        |> Option.exists (fun reference -> not (WasmPackages.isBuiltin reference))
+                        owner |> Option.exists (fun reference -> not (WasmPackages.isBuiltin reference))
 
                     if (owner.IsNone || isUserModule) && (op = "/" || op = "%") && lt = Ty.Int then
                         let constantNonZero =
@@ -7053,39 +7085,42 @@ module WasmCompiler =
                                 | "+"
                                 | "-" ->
                                     match Ty.unitBinaryOperation op lt rt with
-                                    | Some result
-                                        when match lt with
-                                             | Ty.Unit(_, Ty.Float, _) -> true
-                                             | _ -> false
+                                    | Some result when
+                                        match lt with
+                                        | Ty.Unit(_, Ty.Float, _) -> true
+                                        | _ -> false
                                         ->
-                                        result,
-                                        (if op = "+" then
-                                             NumericOp.Add
-                                         else
-                                             NumericOp.Subtract)
+                                        result, (if op = "+" then NumericOp.Add else NumericOp.Subtract)
                                     | Some result ->
                                         result,
                                         (if op = "+" then
-                                             if uncheckedArithmetic then NumericOp.Add else NumericOp.CheckedAdd
+                                             if uncheckedArithmetic then
+                                                 NumericOp.Add
+                                             else
+                                                 NumericOp.CheckedAdd
                                          elif uncheckedArithmetic then
                                              NumericOp.Subtract
                                          else
                                              NumericOp.CheckedSubtract)
                                     | None ->
-                                        abort "E105" "Unit addition/subtraction requires identical units" expr.Span.Start
+                                        abort
+                                            "E105"
+                                            "Unit addition/subtraction requires identical units"
+                                            expr.Span.Start
                                 | "*"
                                 | "/" ->
                                     match Ty.unitBinaryOperation op lt rt with
-                                    | Some result -> result, (if op = "*" then NumericOp.Multiply else NumericOp.Divide)
-                                    | None -> abort "E105" "Unit multiplication/division requires compatible units" expr.Span.Start
+                                    | Some result ->
+                                        result, (if op = "*" then NumericOp.Multiply else NumericOp.Divide)
+                                    | None ->
+                                        abort
+                                            "E105"
+                                            "Unit multiplication/division requires compatible units"
+                                            expr.Span.Start
                                 | "=="
                                 | "!=" ->
                                     if compatible lt rt then
-                                        Ty.Bool,
-                                        (if op = "==" then
-                                             NumericOp.Equal
-                                         else
-                                             NumericOp.NotEqual)
+                                        Ty.Bool, (if op = "==" then NumericOp.Equal else NumericOp.NotEqual)
                                     else
                                         abort "E105" "Unit comparison requires identical units" expr.Span.Start
                                 | "<"
@@ -7101,7 +7136,10 @@ module WasmCompiler =
                                 | _ -> abort "E105" "Unsupported unit operator" expr.Span.Start
                             | Ty.Unit _, _
                             | _, Ty.Unit _ ->
-                                abort "E105" "Units cannot be mixed with primitive values without an explicit conversion" expr.Span.Start
+                                abort
+                                    "E105"
+                                    "Units cannot be mixed with primitive values without an explicit conversion"
+                                    expr.Span.Start
                             | _ ->
                                 match op with
                                 | "+" when lt = Ty.Int ->
@@ -7138,7 +7176,10 @@ module WasmCompiler =
                                 | "<=" -> requireNumeric Ty.Bool NumericOp.LessOrEqual
                                 | ">=" -> requireNumeric Ty.Bool NumericOp.GreaterOrEqual
                                 | _ ->
-                                    abort "E204" "This operator is not implemented by the WASM backend yet" expr.Span.Start
+                                    abort
+                                        "E204"
+                                        "This operator is not implemented by the WASM backend yet"
+                                        expr.Span.Start
 
                         match lt, op, right.Kind with
                         | Ty.Int, ("+" | "-"), Integer k ->
@@ -7360,9 +7401,7 @@ module WasmCompiler =
                                     match discType, k with
                                     | Ty.Enum _, (:? int as index) -> covered <- index :: covered
                                     | Ty.UserEnum _, (:? int as index) -> covered <- index :: covered
-                                    | Ty.Record name, (:? int as index) when
-                                        VariantEncoding.isLayoutName name
-                                        ->
+                                    | Ty.Record name, (:? int as index) when VariantEncoding.isLayoutName name ->
                                         covered <- index :: covered
                                     | _ -> ()
                                 | None -> ()
@@ -7527,6 +7566,7 @@ module WasmCompiler =
                      |> List.exists (fun case -> case.Arm |> List.exists (statementWritesName name)))
                     || (defaultBody |> Option.exists (List.exists (statementWritesName name)))
                 | Labeled(_, inner) -> statementWritesName name inner
+                | Defer body -> body |> List.exists (statementWritesName name)
                 | _ -> false
 
             let shiftLoopsBy amount (loops: LoopTarget list) =
@@ -7543,19 +7583,140 @@ module WasmCompiler =
                 | None -> List.tryHead loops
                 | Some name -> loops |> List.tryFind (fun target -> target.Label = Some name)
 
+            let rec blockTerminates (statements: Statement list) =
+                statements |> List.exists statementTerminates
+
+            and statementTerminates (statement: Statement) =
+                match statement.Kind with
+                | Return _
+                | Break
+                | Continue
+                | BreakLabel _
+                | ContinueLabel _ -> true
+                | If(_, yes, no) -> blockTerminates yes && blockTerminates no
+                | Switch(_, cases, Some defaultBody) ->
+                    not cases.IsEmpty
+                    && (cases |> List.forall (fun case -> blockTerminates case.Arm))
+                    && blockTerminates defaultBody
+                | DaoWrapped(_, _, inner)
+                | Labeled(_, inner) -> statementTerminates inner
+                | _ -> false
+
+            let rec forbiddenDeferExpression (expr: Expr) =
+                match expr.Kind with
+                | Integer _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null
+                | Name _
+                | Intrinsic _
+                | PipeVariant _ -> None
+                | Member(receiver, _) -> forbiddenDeferExpression receiver
+                | Call(callee, arguments) ->
+                    forbiddenDeferExpression callee
+                    |> Option.orElseWith (fun () -> arguments |> List.tryPick forbiddenDeferExpression)
+                | ColonCall(receiver, _, arguments) ->
+                    forbiddenDeferExpression receiver
+                    |> Option.orElseWith (fun () -> arguments |> List.tryPick forbiddenDeferExpression)
+                | Table elements -> elements |> List.tryPick forbiddenDeferExpression
+                | Binary(_, left, right) ->
+                    forbiddenDeferExpression left
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression right)
+                | Unary(_, operand) -> forbiddenDeferExpression operand
+                | Interpolated parts ->
+                    parts
+                    |> List.tryPick (function
+                        | HolePart hole -> forbiddenDeferExpression hole
+                        | LiteralPart _ -> None)
+                | IfExpression(condition, yes, no) ->
+                    forbiddenDeferExpression condition
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression yes)
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression no)
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    forbiddenDeferExpression discriminant
+                    |> Option.orElseWith (fun () ->
+                        cases
+                        |> List.tryPick (fun case ->
+                            case.Values
+                            |> List.tryPick forbiddenDeferExpression
+                            |> Option.orElseWith (fun () -> forbiddenDeferExpression case.Arm)))
+                    |> Option.orElseWith (fun () -> defaultArm |> Option.bind forbiddenDeferExpression)
+                | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, value) -> forbiddenDeferExpression value)
+                | Lambda(_, body) -> forbiddenDeferExpression body
+                | LabeledBlock(_, body) -> forbiddenDeferStatementList body
+                | DaoReset(receiver, _) -> forbiddenDeferExpression receiver
+
+            and forbiddenDeferStatement (statement: Statement) =
+                match statement.Kind with
+                | Return _ -> Some("return", statement.Span.Start)
+                | Break
+                | BreakLabel _ -> Some("break", statement.Span.Start)
+                | Continue
+                | ContinueLabel _ -> Some("continue", statement.Span.Start)
+                | Variable(_, _, initial) -> initial |> Option.bind forbiddenDeferExpression
+                | StatementKind.Constant(_, _, initial) -> forbiddenDeferExpression initial
+                | Assignment(target, value)
+                | CompoundAssignment(target, _, value) ->
+                    forbiddenDeferExpression target
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression value)
+                | ExpressionStatement expr -> forbiddenDeferExpression expr
+                | Defer body -> forbiddenDeferStatementList body
+                | If(condition, yes, no) ->
+                    forbiddenDeferExpression condition
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList yes)
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList no)
+                | While(condition, body) ->
+                    forbiddenDeferExpression condition
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
+                | For(initial, condition, increment, body) ->
+                    forbiddenDeferStatement initial
+                    |> Option.orElseWith (fun () -> forbiddenDeferExpression condition)
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatement increment)
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
+                | ForIn(_, _, collection, body) ->
+                    forbiddenDeferExpression collection
+                    |> Option.orElseWith (fun () -> forbiddenDeferStatementList body)
+                | DaoWrapped(_, _, inner) -> forbiddenDeferStatement inner
+                | Switch(discriminant, cases, defaultBody) ->
+                    forbiddenDeferExpression discriminant
+                    |> Option.orElseWith (fun () ->
+                        cases
+                        |> List.tryPick (fun case ->
+                            case.Values
+                            |> List.tryPick forbiddenDeferExpression
+                            |> Option.orElseWith (fun () -> forbiddenDeferStatementList case.Arm)))
+                    |> Option.orElseWith (fun () -> defaultBody |> Option.bind forbiddenDeferStatementList)
+                | Labeled(_, inner) -> forbiddenDeferStatement inner
+
+            and forbiddenDeferStatementList (statements: Statement list) =
+                statements |> List.tryPick forbiddenDeferStatement
+
             let rec statementCompile (locals, offset, data) loops (statement: Statement) =
-                enter statement.Span.Start
+                match statement.Kind with
+                | Defer body ->
+                    match forbiddenDeferStatementList body with
+                    | Some(kind, position) -> abort "E253" (kind + " is not allowed inside a defer block") position
+                    | None -> ()
 
-                let marker =
-                    if emitSourcePoints then
-                        [ SourcePoint statement.Span.Start ]
-                    else
-                        []
+                    if deferScopes.Count = 0 then
+                        abort "E253" "defer is only valid inside a lexical block" statement.Span.Start
 
-                let result = statementCore (locals, offset, marker, data) loops statement
+                    deferScopes.[deferScopes.Count - 1].Add(body, locals)
+                    locals, offset, [], data
+                | _ ->
+                    enter statement.Span.Start
 
-                leave ()
-                result
+                    let marker =
+                        if emitSourcePoints then
+                            [ SourcePoint statement.Span.Start ]
+                        else
+                            []
+
+                    let result = statementCore (locals, offset, marker, data) loops statement
+
+                    leave ()
+                    result
 
             and statementCore (locals, offset, code, data) loops (statement: Statement) =
                 match statement.Kind with
@@ -7569,7 +7730,10 @@ module WasmCompiler =
                         else
                             []
 
-                    locals, offset, code @ cleanup @ [ FunctionReturn None ], data
+                    let _, deferredOffset, deferredCode, deferredData =
+                        emitDeferredScopes locals offset data loops 0
+
+                    locals, deferredOffset, code @ deferredCode @ cleanup @ [ FunctionReturn None ], deferredData
                 | Return(Some expr) ->
                     if returnType = Ty.Void then
                         abort "E113" "A void function cannot return a value" statement.Span.Start
@@ -7597,7 +7761,23 @@ module WasmCompiler =
                         else
                             []
 
-                    locals, offset, code @ value @ cleanup @ [ FunctionReturn(Some(storageType returnType)) ], data
+                    if deferScopes |> Seq.exists (fun scope -> scope.Count > 0) then
+                        let resultLocal = allocateLocal (storageType returnType)
+
+                        let _, deferredOffset, deferredCode, deferredData =
+                            emitDeferredScopes locals offset data loops 0
+
+                        locals,
+                        deferredOffset,
+                        code
+                        @ value
+                        @ [ LocalSet resultLocal ]
+                        @ deferredCode
+                        @ cleanup
+                        @ [ LocalGet resultLocal; FunctionReturn(Some(storageType returnType)) ],
+                        deferredData
+                    else
+                        locals, offset, code @ value @ cleanup @ [ FunctionReturn(Some(storageType returnType)) ], data
                 | ExpressionStatement({ Kind = Call _ } as expr) ->
                     if owner.IsNone && isIgnoredPureBuiltin expr then
                         abort
@@ -7798,6 +7978,7 @@ module WasmCompiler =
                           BreakDepth = 2
                           ContinueDepth = Some 0
                           CleanupDepth = cleanupDepth
+                          DeferDepth = deferScopes.Count
                           BlockResult = None }
 
                     let savedSafeSliceBounds = safeSliceBounds |> Seq.toArray
@@ -7981,6 +8162,7 @@ module WasmCompiler =
                           BreakDepth = 1
                           ContinueDepth = Some 0
                           CleanupDepth = cleanupDepth
+                          DeferDepth = deferScopes.Count
                           BlockResult = None }
 
                     let _, nextOffset, bodyCode, nextData =
@@ -7995,26 +8177,38 @@ module WasmCompiler =
                     | Some target when target.BlockResult.IsSome ->
                         abort "E105" "A value block must be exited with 'break #label value'" statement.Span.Start
                     | Some target ->
+                        let _, deferredOffset, deferredCode, deferredData =
+                            emitDeferredScopes locals offset data loops target.DeferDepth
+
                         let cleanup =
                             if automatic then
                                 releaseScopesFrom target.CleanupDepth statement.Span.Start
                             else
                                 []
 
-                        locals, offset, code @ cleanup @ [ LoopBreak target.BreakDepth ], data
+                        locals,
+                        deferredOffset,
+                        code @ deferredCode @ cleanup @ [ LoopBreak target.BreakDepth ],
+                        deferredData
                 | Continue ->
                     match findLoopTarget None loops with
                     | None -> abort "E208" "continue is only valid inside a loop" statement.Span.Start
                     | Some target when target.ContinueDepth.IsNone ->
                         abort "E208" "continue is not valid in a value block" statement.Span.Start
                     | Some target ->
+                        let _, deferredOffset, deferredCode, deferredData =
+                            emitDeferredScopes locals offset data loops target.DeferDepth
+
                         let cleanup =
                             if automatic then
                                 releaseScopesFrom target.CleanupDepth statement.Span.Start
                             else
                                 []
 
-                        locals, offset, code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ], data
+                        locals,
+                        deferredOffset,
+                        code @ deferredCode @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
+                        deferredData
                 | BreakLabel(label, value) ->
                     match findLoopTarget (Some label) loops with
                     | None -> abort "E208" ("Unknown break label #" + label) statement.Span.Start
@@ -8035,14 +8229,18 @@ module WasmCompiler =
                                     ("Value block break must return int, got " + format actual)
                                     valueExpr.Span.Start
 
+                            let _, deferredOffset, deferredCode, deferredData =
+                                emitDeferredScopes locals offset data loops target.DeferDepth
+
                             locals,
-                            offset,
+                            deferredOffset,
                             code
                             @ valueCode
                             @ [ LocalSet resultLocal; i32 0; LocalSet flagLocal ]
+                            @ deferredCode
                             @ cleanup
                             @ [ LoopBreak target.BreakDepth ],
-                            data
+                            deferredData
                         | Some _, None ->
                             abort
                                 "E105"
@@ -8053,20 +8251,33 @@ module WasmCompiler =
                                 "E105"
                                 "A value may only be supplied when breaking out of a value block"
                                 statement.Span.Start
-                        | None, None -> locals, offset, code @ cleanup @ [ LoopBreak target.BreakDepth ], data
+                        | None, None ->
+                            let _, deferredOffset, deferredCode, deferredData =
+                                emitDeferredScopes locals offset data loops target.DeferDepth
+
+                            locals,
+                            deferredOffset,
+                            code @ deferredCode @ cleanup @ [ LoopBreak target.BreakDepth ],
+                            deferredData
                 | ContinueLabel label ->
                     match findLoopTarget (Some label) loops with
                     | None -> abort "E208" ("Unknown continue label #" + label) statement.Span.Start
                     | Some target when target.ContinueDepth.IsNone ->
                         abort "E208" "continue is not valid in a value block" statement.Span.Start
                     | Some target ->
+                        let _, deferredOffset, deferredCode, deferredData =
+                            emitDeferredScopes locals offset data loops target.DeferDepth
+
                         let cleanup =
                             if automatic then
                                 releaseScopesFrom target.CleanupDepth statement.Span.Start
                             else
                                 []
 
-                        locals, offset, code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ], data
+                        locals,
+                        deferredOffset,
+                        code @ deferredCode @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
+                        deferredData
                 | Labeled(label, inner) ->
                     let savedLabel = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- Some label
@@ -8922,6 +9133,35 @@ module WasmCompiler =
                         data
                 | _ -> abort "E204" "Unsupported statement in the current WASM backend" statement.Span.Start
 
+            and emitDeferredBodies
+                (locals: Map<string, WasmLocal * Ty>)
+                (offset: int)
+                (data: WasmData list)
+                (loops: LoopTarget list)
+                (bodies: (Statement list * Map<string, WasmLocal * Ty>) list)
+                =
+                let mutable currentOffset = offset
+                let mutable currentData = data
+                let mutable chunks: WasmInstruction list list = []
+
+                for body, bodyLocals in bodies do
+                    let _, nextOffset, nextCode, nextData =
+                        block bodyLocals currentOffset currentData loops body
+
+                    currentOffset <- nextOffset
+                    currentData <- nextData
+                    chunks <- nextCode :: chunks
+
+                locals, currentOffset, List.concat (List.rev chunks), currentData
+
+            and emitDeferredScopes locals offset data loops depth =
+                let bodies =
+                    [ for scopeIndex in deferScopes.Count - 1 .. -1 .. depth do
+                          for entry in Seq.rev deferScopes.[scopeIndex] do
+                              yield entry ]
+
+                emitDeferredBodies locals offset data loops bodies
+
             and block locals offset data loops statements =
                 checkDuplicates statements
 
@@ -8929,6 +9169,8 @@ module WasmCompiler =
 
                 if automatic then
                     pushManagedScope ()
+
+                deferScopes.Add(ResizeArray())
 
                 // Chunks are accumulated in reverse and concatenated once, so a
                 // function with N statements costs O(N), not O(N^2) list copies.
@@ -8946,6 +9188,20 @@ module WasmCompiler =
                                 locals, offset, chunks, data)
                         (locals, offset, [], data)
 
+                let deferredBodies =
+                    let deferredScope = deferScopes.[deferScopes.Count - 1]
+                    deferScopes.RemoveAt(deferScopes.Count - 1)
+                    [ for entry in Seq.rev deferredScope -> entry ]
+
+                let offset, deferredCode, data =
+                    if blockTerminates statements then
+                        offset, [], data
+                    else
+                        let _, nextOffset, code, nextData =
+                            emitDeferredBodies locals offset data loops deferredBodies
+
+                        nextOffset, code, nextData
+
                 let cleanup =
                     if automatic then
                         let scope = popManagedScope ()
@@ -8960,7 +9216,7 @@ module WasmCompiler =
                         []
 
                 knownConsts.Value <- savedConsts
-                locals, offset, List.concat (List.rev chunks) @ cleanup, data
+                locals, offset, List.concat (List.rev chunks) @ deferredCode @ cleanup, data
 
             and weaveDao
                 (locals: Map<string, WasmLocal * Ty>)
@@ -9189,6 +9445,7 @@ module WasmCompiler =
                               BreakDepth = 1
                               ContinueDepth = None
                               CleanupDepth = managedScopes.Count
+                              DeferDepth = deferScopes.Count
                               BlockResult = Some(resultLocal, flagLocal, Ty.Int) }
 
                         let _, _, bodyCode, _ = block locals stringOffset.Value [] [ target ] body
@@ -9361,6 +9618,7 @@ module WasmCompiler =
                             (cases |> List.collect (fun c -> assignedList c.Arm))
                             @ (defaultBody |> Option.map assignedList |> Option.defaultValue [])
                         | Labeled(_, inner) -> assignedList [ inner ]
+                        | Defer body -> assignedList body
                         | _ -> [])
 
                 let rec unmodifiedVars statements assigned =
@@ -9389,6 +9647,7 @@ module WasmCompiler =
                                |> Option.map (fun body -> unmodifiedVars body assigned)
                                |> Option.defaultValue [])
                         | Labeled(_, inner) -> unmodifiedVars [ inner ] assigned
+                        | Defer body -> unmodifiedVars body assigned
                         | _ -> [])
 
                 let violations =
@@ -9562,6 +9821,7 @@ module WasmCompiler =
             | StatementKind.Assignment(target, value)
             | StatementKind.CompoundAssignment(target, _, value) -> expression target || expression value
             | StatementKind.ExpressionStatement expr -> expression expr
+            | StatementKind.Defer body -> List.exists checkStatement body
             | StatementKind.Return(Some expr) -> expression expr
             | StatementKind.Return None
             | StatementKind.Break

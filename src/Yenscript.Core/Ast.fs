@@ -88,6 +88,8 @@ and StatementKind =
     /// `target op= value`; arithmetic is int-only.
     | CompoundAssignment of target: Expr * operator: string * value: Expr
     | ExpressionStatement of Expr
+    /// `defer { ... }` — lowered at every lexical exit of the enclosing block.
+    | Defer of Statement list
     | Return of Expr option
     | If of condition: Expr * thenBody: Statement list * elseBody: Statement list
     | While of condition: Expr * body: Statement list

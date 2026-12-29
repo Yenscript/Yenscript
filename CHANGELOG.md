@@ -136,6 +136,10 @@ compiler; see [roadmap.md](roadmap.md).
 - `variant` and `unit` declarations are now exported and importable from `.ys`
   modules and `.ysp` packages, including constructors, variant cases, switch
   narrowing, and exhaustiveness checks.
+- Added zero-cost `defer` statements: they are lowered statically into LIFO cleanup
+  code at normal block exit and before `return`/`break`/`continue`, including
+  nested lexical scopes and automatic-ownership cleanup ordering. Control transfers
+  inside a deferred block are rejected with `E253`.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
