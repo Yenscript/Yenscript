@@ -24,7 +24,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      1,
+      0,
       1
     ],
     "checksum": "639904"
@@ -40,7 +40,7 @@
     "runs_ms": [
       1,
       1,
-      0
+      1
     ],
     "checksum": "639904"
   },
@@ -53,8 +53,8 @@
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      0,
       1,
+      2,
       1
     ],
     "checksum": "639904"
@@ -85,7 +85,7 @@
     "runs_ms": [
       1,
       1,
-      0
+      1
     ],
     "checksum": "639904"
   },
@@ -98,8 +98,8 @@
     "memory_pages": 1,
     "median_ms": 0,
     "runs_ms": [
-      2,
       0,
+      1,
       0
     ],
     "checksum": "20000"
@@ -111,10 +111,10 @@
     "calls": 26,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 0,
+    "median_ms": 1,
     "runs_ms": [
       0,
-      0,
+      1,
       1
     ],
     "checksum": "20000"
@@ -126,10 +126,10 @@
     "calls": 34,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 0,
     "runs_ms": [
       1,
-      1,
+      0,
       0
     ],
     "checksum": "1254"
@@ -141,11 +141,11 @@
     "calls": 34,
     "allocations": 1,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 0,
     "runs_ms": [
       0,
-      1,
-      1
+      0,
+      0
     ],
     "checksum": "1254"
   },
@@ -159,7 +159,7 @@
     "median_ms": 1,
     "runs_ms": [
       1,
-      0,
+      1,
       1
     ],
     "checksum": "639904"
@@ -173,9 +173,9 @@
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      0,
       1,
-      1
+      1,
+      0
     ],
     "checksum": "639904"
   },
@@ -188,8 +188,8 @@
     "memory_pages": 1,
     "median_ms": 1,
     "runs_ms": [
-      0,
       1,
+      0,
       1
     ],
     "checksum": "170000"
@@ -201,9 +201,9 @@
     "calls": 55,
     "allocations": 3,
     "memory_pages": 1,
-    "median_ms": 1,
+    "median_ms": 0,
     "runs_ms": [
-      1,
+      0,
       0,
       1
     ],

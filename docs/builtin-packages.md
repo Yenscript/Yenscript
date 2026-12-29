@@ -14,6 +14,11 @@ without `.ysp` files:
 | `config` | `.env`, INI, TOML, and YAML configuration values over filesystem helpers |
 | `operating_system` | host-backed args/env/cwd/filesystem/date-time/sleep/exit; import it `as os` |
 
+The built-in packages do not duplicate low-level host bindings: `text` and
+`encoding` import the shared byte methods from `system.strings`, while common
+internal trap/UTF-8 validation helpers are defined once in `system` and imported
+by `encoding`, `text`, `collections`, and `operating_system`.
+
 `table<T>` is a built-in language type, documented at the end of this page. It is not a
 package. See [Language](language.md) for the syntax used below and
 [Packages](packages.md) for how `.ysp` packages and embedded packages work.

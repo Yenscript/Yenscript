@@ -104,6 +104,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Refreshed the README, YenForge reference, roadmap, v0.2 checklist, language
   and package notes, and benchmark documentation for the current optimizer,
   helper emission, and slice metrics.
+- Deduplicated shared built-in package helpers: `text`/`encoding` use
+  `system.strings` byte bindings, and common trap/UTF-8 validation helpers are
+  defined once in `system` and imported by `text`, `encoding`, `collections`,
+  and `operating_system`.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

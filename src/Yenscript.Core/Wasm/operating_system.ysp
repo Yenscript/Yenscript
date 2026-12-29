@@ -2,7 +2,7 @@ package operating_system;
 version "0.1.0";
 
 using package system;
-from system import convert, strings;
+from system import convert, strings, _fail;
 
 // Host bridge. Byte-indexed accessors avoid host-side string allocation.
 native function _argsCount(): int @host "env" "os_args_count";
@@ -110,11 +110,6 @@ fn sleepMillis(milliseconds: int): void {
     } else {
         _sleepMillis(milliseconds);
     }
-}
-
-fn _fail(): void {
-    const zero: int = 0;
-    const invalid: int = 1 / zero;
 }
 
 fn isLeapYear(year: int): bool {

@@ -1,15 +1,13 @@
 package collections;
 version "0.1.0";
 
+using package system;
+from system import _fail;
+
 record IntDeque { front: table<int>; back: table<int>; }
 record FloatDeque { front: table<float>; back: table<float>; }
 record StringDeque { front: table<string>; back: table<string>; }
 record IntPriorityQueue { priorities: table<int>; values: table<int>; }
-
-fn _fail(): void {
-    const zero: int = 0;
-    const invalid: int = 1 / zero;
-}
 
 // Stack operations. The stack is a table whose last element is the top.
 
