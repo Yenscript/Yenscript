@@ -27,13 +27,15 @@ module ForgeUseDef =
 
     let private unionMaps first second =
         second
-        |> Map.fold (fun state localIndex definitions ->
-            let existing =
-                match Map.tryFind localIndex state with
-                | Some value -> value
-                | None -> Set.empty
+        |> Map.fold
+            (fun state localIndex definitions ->
+                let existing =
+                    match Map.tryFind localIndex state with
+                    | Some value -> value
+                    | None -> Set.empty
 
-            Map.add localIndex (Set.union existing definitions) state) first
+                Map.add localIndex (Set.union existing definitions) state)
+            first
 
     let analyze (function': WasmFunction) =
         let cfg = ForgeCfg.build function'
@@ -72,26 +74,32 @@ module ForgeUseDef =
 
         let predecessors =
             cfg.Blocks
-            |> List.fold (fun current block ->
-                block.Successors
-                |> List.fold (fun preds successor ->
-                    let existing =
-                        match Map.tryFind successor preds with
-                        | Some values -> values
-                        | None -> Set.empty
+            |> List.fold
+                (fun current block ->
+                    block.Successors
+                    |> List.fold
+                        (fun preds successor ->
+                            let existing =
+                                match Map.tryFind successor preds with
+                                | Some values -> values
+                                | None -> Set.empty
 
-                    Map.add successor (Set.add block.Id existing) preds) current) Map.empty
+                            Map.add successor (Set.add block.Id existing) preds)
+                        current)
+                Map.empty
 
         let transfer (block: ForgeCfg.Block) entry =
             block.Instructions
             |> List.indexed
-            |> List.fold (fun state (instructionIndex, instruction) ->
-                match instruction with
-                | LocalSet local
-                | LocalTee local ->
-                    let definitionId = definitionAt.[struct (block.Id, instructionIndex)]
-                    Map.add local.Index (Set.singleton definitionId) state
-                | _ -> state) entry
+            |> List.fold
+                (fun state (instructionIndex, instruction) ->
+                    match instruction with
+                    | LocalSet local
+                    | LocalTee local ->
+                        let definitionId = definitionAt.[struct (block.Id, instructionIndex)]
+                        Map.add local.Index (Set.singleton definitionId) state
+                    | _ -> state)
+                entry
 
         let parameterDefinitions =
             Map.ofList [ for localIndex in 0 .. parameterCount - 1 -> localIndex, Set.singleton localIndex ]
@@ -124,10 +132,12 @@ module ForgeUseDef =
                     | Some preds ->
                         preds
                         |> Set.toList
-                        |> List.fold (fun state predecessor ->
-                            match Map.tryFind predecessor exits with
-                            | Some exitState -> unionMaps state exitState
-                            | None -> state) Map.empty
+                        |> List.fold
+                            (fun state predecessor ->
+                                match Map.tryFind predecessor exits with
+                                | Some exitState -> unionMaps state exitState
+                                | None -> state)
+                            Map.empty
                     | None -> Map.empty
 
                 let incoming =
@@ -173,8 +183,7 @@ module ForgeUseDef =
           ExitDefinitions = exits }
 
     let usesForLocal (analysis: Analysis) localIndex =
-        analysis.Uses
-        |> List.filter (fun localUse -> localUse.LocalIndex = localIndex)
+        analysis.Uses |> List.filter (fun localUse -> localUse.LocalIndex = localIndex)
 
     let definitionsForLocal (analysis: Analysis) localIndex =
         analysis.Definitions

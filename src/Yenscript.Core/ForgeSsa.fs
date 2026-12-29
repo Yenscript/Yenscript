@@ -32,7 +32,8 @@ module ForgeSsa =
           UnresolvedUses: int }
 
     let private setKey localIndex definitions =
-        string localIndex + ":"
+        string localIndex
+        + ":"
         + (definitions |> List.sort |> List.map string |> String.concat ",")
 
     let build (analysis: ForgeUseDef.Analysis) =
@@ -42,11 +43,7 @@ module ForgeSsa =
             definitions.Add(
                 { ValueId = definition.Id
                   LocalIndex = definition.LocalIndex
-                  Kind =
-                    if definition.IsParameter then
-                        Parameter
-                    else
-                        LocalWrite
+                  Kind = if definition.IsParameter then Parameter else LocalWrite
                   BlockId = definition.BlockId
                   InstructionIndex = definition.InstructionIndex
                   Incoming = None }
@@ -54,15 +51,19 @@ module ForgeSsa =
 
         let predecessors =
             analysis.Cfg.Blocks
-            |> List.fold (fun current block ->
-                block.Successors
-                |> List.fold (fun preds successor ->
-                    let existing =
-                        match Map.tryFind successor preds with
-                        | Some values -> values
-                        | None -> Set.empty
+            |> List.fold
+                (fun current block ->
+                    block.Successors
+                    |> List.fold
+                        (fun preds successor ->
+                            let existing =
+                                match Map.tryFind successor preds with
+                                | Some values -> values
+                                | None -> Set.empty
 
-                    Map.add successor (Set.add block.Id existing) preds) current) Map.empty
+                            Map.add successor (Set.add block.Id existing) preds)
+                        current)
+                Map.empty
 
         let mutable nextValueId = definitions.Count
         let phis = ResizeArray<Definition>()
@@ -92,10 +93,7 @@ module ForgeSsa =
                                 else
                                     None)
 
-                        if
-                            not predecessorIds.IsEmpty
-                            && incoming |> List.forall Option.isSome
-                        then
+                        if not predecessorIds.IsEmpty && incoming |> List.forall Option.isSome then
                             let resolvedIncoming = incoming |> List.choose id
                             let valueId = nextValueId
                             nextValueId <- nextValueId + 1
@@ -111,8 +109,7 @@ module ForgeSsa =
                             definitions.Add phi
                             phis.Add phi
 
-                            phiByDefinitionSet.[setKey localIndex (Set.toList reachingDefinitions)] <-
-                                valueId
+                            phiByDefinitionSet.[setKey localIndex (Set.toList reachingDefinitions)] <- valueId
             | None -> ()
 
         let uses =
@@ -124,9 +121,7 @@ module ForgeSsa =
                     match reaching with
                     | [ single ] -> Some single
                     | _ ->
-                        match
-                            phiByDefinitionSet.TryGetValue(setKey localUse.LocalIndex reaching)
-                        with
+                        match phiByDefinitionSet.TryGetValue(setKey localUse.LocalIndex reaching) with
                         | true, phiValue -> Some phiValue
                         | _ -> None
 

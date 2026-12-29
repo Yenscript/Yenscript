@@ -22,7 +22,9 @@ module ValidationRulesTests =
     [<Fact>]
     let ``E115 rejects direct float equality and permits NaN self comparison`` () =
         expectCode "E115" "fn main() { const x: float = 1.0; const y: float = 1.0; const z: bool = x == y; }"
-        compileOk "fn main() { const x: float = 1.0; const z: bool = x != x; }" |> ignore
+
+        compileOk "fn main() { const x: float = 1.0; const z: bool = x != x; }"
+        |> ignore
 
     [<Fact>]
     let ``E117 rejects option and result wrapper equality`` () =
@@ -36,28 +38,20 @@ module ValidationRulesTests =
 
     [<Fact>]
     let ``E118 rejects float for-loop counters`` () =
-        expectCode
-            "E118"
-            "fn main() { for (var i: float = 0.0; i < 10.0; i += 1.0) { } }"
+        expectCode "E118" "fn main() { for (var i: float = 0.0; i < 10.0; i += 1.0) { } }"
 
     [<Fact>]
     let ``E226 requires a dominating option or result check before unwrap`` () =
-        expectCode
-            "E226"
-            "fn f(x: option<int>): int { return x:Unwrap(); } fn main() { }"
+        expectCode "E226" "fn f(x: option<int>): int { return x:Unwrap(); } fn main() { }"
 
-        compileOk
-            "fn f(x: option<int>): int { if (x:IsSome()) { return x:Unwrap(); } return 0; } fn main() { }"
+        compileOk "fn f(x: option<int>): int { if (x:IsSome()) { return x:Unwrap(); } return 0; } fn main() { }"
         |> ignore
 
     [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
-        expectCode
-            "E227"
-            "fn f(a: int, b: int): int { return a / b; } fn main() { }"
+        expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 
-        compileOk
-            "fn f(a: int, b: int): int { if (b != 0) { return a / b; } return 0; } fn main() { }"
+        compileOk "fn f(a: int, b: int): int { if (b != 0) { return a / b; } return 0; } fn main() { }"
         |> ignore
 
     [<Fact>]
@@ -67,6 +61,7 @@ module ValidationRulesTests =
 enum Mode { A; B; }
 fn main() { const m: Mode = Mode.A; switch (m) { Mode.A => { } Mode.B => { } %s } }
 """
+
         expectCode "E228" (sourceWithoutElse.Replace("%s", "else => { }"))
         compileOk (sourceWithoutElse.Replace("%s", "")) |> ignore
 
@@ -80,6 +75,7 @@ fn main() {
     }
 }
 """
+
         expectCode "E229" ("@ManualOwnershipManagment;\n" + source)
         compileOk ("@AutomaticOwnershipManagment;\n" + source) |> ignore
 
@@ -91,6 +87,7 @@ aspect A { before table.Read { const marker: int = 0; } }
 fn f(t: table<int> !: A !? (1 > 2)) { }
 fn main() { }
 """
+
         expectCode "E242" source
 
     [<Fact>]
@@ -105,15 +102,11 @@ fn main() { }
 
     [<Fact>]
     let ``E251 rejects ignored pure builtin results`` () =
-        expectCode
-            "E251"
-            "using package math; from math import *; fn main() { math:sqrt(4.0); }"
+        expectCode "E251" "using package math; from math import *; fn main() { math:sqrt(4.0); }"
 
     [<Fact>]
     let ``E252 rejects a non-main while true without exit`` () =
-        expectCode
-            "E252"
-            "fn helper() { while (true) { } } fn main() { }"
+        expectCode "E252" "fn helper() { while (true) { } } fn main() { }"
 
         compileOk "fn helper() { while (true) { break; } } fn main() { }" |> ignore
 
@@ -130,6 +123,7 @@ fn main() {
     }
 }
 """
+
         expectCode "E250" source
 
         let valid =
@@ -143,6 +137,7 @@ fn main() {
     }
 }
 """
+
         compileOk valid |> ignore
 
     [<Fact>]
@@ -165,6 +160,7 @@ fn helper() { const s: string = "a" + "b"; }
 fn f(t: table<int> !: R) { const x: int = t:Get(0); }
 fn main() { }
 """
+
         expectCode "E248" adviceAlloc
 
         let loopAlloc =
@@ -175,13 +171,13 @@ fn main() {
     for (var i: int = 0; i < 3; i += 1) { helper(); }
 }
 """
+
         expectCode "E229" loopAlloc
 
     [<Fact>]
     let ``E022 handles nested duplicate else and option-like closers`` () =
         match
-            Parser.parse
-                "fn main() { if (true) { if (true) { } else { } } else { if (true) { } else { } } else { } }"
+            Parser.parse "fn main() { if (true) { if (true) { } else { } } else { if (true) { } else { } } else { } }"
         with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E022")
         | Ok _ -> failwith "expected E022"
@@ -220,10 +216,7 @@ fn main() {
 
     [<Fact>]
     let ``JSON runtime helpers are emitted only when JSON is used`` () =
-        match
-            WasmCompiler.compile
-                "using package system; from system import *; fn main() { const x: int = 1; }"
-        with
+        match WasmCompiler.compile "using package system; from system import *; fn main() { const x: int = 1; }" with
         | Ok wat ->
             Assert.DoesNotContain("$json_parse_value", wat)
             Assert.DoesNotContain("$builtin_json_parse", wat)

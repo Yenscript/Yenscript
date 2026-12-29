@@ -113,6 +113,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Improved `E020` diagnostics: comment expectations (`//`, `/*`) are filtered
   and missing delimiters/separators (`;`, `)`, `]`, `}`, `:`, `,`, `=`) are
   reported as the primary missing token.
+- Added Error Dependency Tree diagnostics: unique `DiagnosticId`s,
+  `RootCause`/`RootCause2`/`Cascading`/`Independent` classification, poisoned
+  symbol propagation through declarations and `|>` expressions, indented CLI
+  tree output, and `--hide-cascades` for root-only reporting.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

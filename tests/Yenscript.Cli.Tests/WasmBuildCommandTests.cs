@@ -224,4 +224,24 @@ public sealed class WasmBuildCommandTests
     {
         Assert.NotEqual(0, await Program.Main(["build", "main.ys"]));
     }
+
+    [Fact]
+    public void DiagnosticTreeIndentsCascadesAndCanHideThem()
+    {
+        using var dir = new TestDirectory();
+        var source = dir.Write("main.ys",
+            "fn main() { const x: Missing = 1; const y: int = x |> addOne; }");
+        var errors = new StringWriter();
+
+        Assert.Equal(1, WasmBuildCommand.Check(source, errors));
+
+        var lines = errors.ToString().Split('\n');
+        Assert.Contains(lines, line => line.StartsWith("error[E102]", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("  error[E100]", StringComparison.Ordinal));
+
+        var hidden = new StringWriter();
+        Assert.Equal(1, WasmBuildCommand.Check(source, hidden, TextWriter.Null, showCascades: false));
+        Assert.Contains("E102", hidden.ToString());
+        Assert.DoesNotContain("Unknown function 'addOne'", hidden.ToString());
+    }
 }

@@ -173,8 +173,7 @@ module WasmIrTests =
         let expected =
             syntax.Members
             |> List.sumBy (function
-                | Function fn when emittedFunctionNames.Contains fn.Name ->
-                    List.sumBy sourceMarkerCount fn.Body
+                | Function fn when emittedFunctionNames.Contains fn.Name -> List.sumBy sourceMarkerCount fn.Body
                 | _ -> 0)
 
         let instructions = ir.Functions |> List.collect (fun f -> flatten f.Body)
@@ -410,9 +409,7 @@ module WasmIrTests =
 
         let result = WasmOptimizer.optimizeFunctionWithMetrics ir.Functions.Head
 
-        Assert.True(
-            result.Metrics |> List.map (fun metric -> metric.Name) = WasmOptimizer.pipelinePhases
-        )
+        Assert.True(result.Metrics |> List.map (fun metric -> metric.Name) = WasmOptimizer.pipelinePhases)
 
         for metric in result.Metrics do
             Assert.True(metric.InstructionsAfter <= metric.InstructionsBefore)
@@ -427,7 +424,8 @@ module WasmIrTests =
 
         let o0 =
             YenForge.optimizeFunctionWithMetrics
-                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O0 }
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
                 function'
 
         Assert.Empty(o0.Metrics)
@@ -439,26 +437,28 @@ module WasmIrTests =
 
         let ir3 =
             WasmCompiler.lowerWithOptions
-                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let calc =
-            ir3.Functions
-            |> List.find (fun function' -> function'.Name = "calc")
+        let calc = ir3.Functions |> List.find (fun function' -> function'.Name = "calc")
 
         let o3 =
             YenForge.optimizeFunctionWithMetrics
-                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O3 }
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O3 }
                 calc
 
         let gvnMetric =
-            o3.Metrics
-            |> List.find (fun metric -> metric.Name = "ssa-value-numbering")
+            o3.Metrics |> List.find (fun metric -> metric.Name = "ssa-value-numbering")
 
         Assert.True(
             gvnMetric.InstructionsAfter <= gvnMetric.InstructionsBefore,
-            "gvn=" + string gvnMetric.InstructionsBefore + "->" + string gvnMetric.InstructionsAfter
+            "gvn="
+            + string gvnMetric.InstructionsBefore
+            + "->"
+            + string gvnMetric.InstructionsAfter
         )
 
     [<Fact>]
@@ -486,9 +486,7 @@ module WasmIrTests =
                 "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let choose =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "choose")
+        let choose = ir.Functions |> List.find (fun function' -> function'.Name = "choose")
 
         let analysis = ForgeUseDef.analyze choose
         let xDefinitions = ForgeUseDef.definitionsForLocal analysis 1
@@ -507,22 +505,19 @@ module WasmIrTests =
             ssa.Phis
             |> List.exists (fun phi ->
                 ssa.Uses
-                |> List.exists (fun localUse ->
-                    localUse.LocalIndex = 1 && localUse.Value = Some phi.ValueId))
+                |> List.exists (fun localUse -> localUse.LocalIndex = 1 && localUse.Value = Some phi.ValueId))
         )
 
     [<Fact>]
     let ``ForgeValues assigns explicit value ids and operand edges`` () =
         let ir =
-            WasmCompiler.lower
-                "export fn calc(a: int, b: int): int { return a + b * 2; } fn main() { }"
+            WasmCompiler.lower "export fn calc(a: int, b: int): int { return a + b * 2; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let calc =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "calc")
+        let calc = ir.Functions |> List.find (fun function' -> function'.Name = "calc")
 
         let result = ForgeValues.analyze calc
+
         let numericValues =
             result.Values
             |> List.filter (fun value ->
@@ -545,9 +540,7 @@ module WasmIrTests =
                 "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let choose =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "choose")
+        let choose = ir.Functions |> List.find (fun function' -> function'.Name = "choose")
 
         let ssa = choose |> ForgeUseDef.analyze |> ForgeSsa.build
         let values = ForgeValues.analyzeWithSsa choose ssa
@@ -563,8 +556,7 @@ module WasmIrTests =
             localReadsOfX
             |> List.exists (fun value ->
                 match value.SsaValue with
-                | Some valueId ->
-                    ssa.Phis |> List.exists (fun phi -> phi.ValueId = valueId)
+                | Some valueId -> ssa.Phis |> List.exists (fun phi -> phi.ValueId = valueId)
                 | None -> false)
         )
 
@@ -575,9 +567,7 @@ module WasmIrTests =
                 "export fn calc(a: int, b: int, flag: bool): int { if (flag) { return a + b; } return a + b; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let calc =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "calc")
+        let calc = ir.Functions |> List.find (fun function' -> function'.Name = "calc")
 
         let ssa = calc |> ForgeUseDef.analyze |> ForgeSsa.build
         let values = ForgeValues.analyzeWithSsa calc ssa
@@ -603,13 +593,12 @@ module WasmIrTests =
     let ``ForgeValueNumbering finds safe dominator elimination candidates`` () =
         let ir =
             WasmCompiler.lowerWithOptions
-                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let calc =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "calc")
+        let calc = ir.Functions |> List.find (fun function' -> function'.Name = "calc")
 
         let ssa = calc |> ForgeUseDef.analyze |> ForgeSsa.build
         let values = ForgeValues.analyzeWithSsa calc ssa
@@ -618,8 +607,12 @@ module WasmIrTests =
 
         Assert.True(
             candidates.Length >= 1,
-            "candidates=" + string candidates.Length + ", redundant=" + string numbered.Redundant
+            "candidates="
+            + string candidates.Length
+            + ", redundant="
+            + string numbered.Redundant
         )
+
         Assert.True(candidates.Head.FirstValueId <> candidates.Head.DuplicateValueId)
         Assert.True(candidates.Head.OperandCount = 2)
 
@@ -627,13 +620,12 @@ module WasmIrTests =
     let ``ForgeGvn materializes a dominated duplicate with a scratch local`` () =
         let ir =
             WasmCompiler.lowerWithOptions
-                { YenForge.defaultOptions with Level = YenForge.OptimizationLevel.O1 }
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O1 }
                 "@UncheckedArithmetic; export fn calc(a: int, b: int, flag: bool): int { const base: int = a + b; if (flag) { return a + b; } return base; } fn main() { }"
             |> TestHelpers.unwrap
 
-        let calc =
-            ir.Functions
-            |> List.find (fun function' -> function'.Name = "calc")
+        let calc = ir.Functions |> List.find (fun function' -> function'.Name = "calc")
 
         let transformed, changes = ForgeGvn.eliminate calc
 

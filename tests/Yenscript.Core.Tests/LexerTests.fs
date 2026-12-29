@@ -20,6 +20,29 @@ module LexerTests =
         | Result.Error [ d ] -> Assert.Equal("custom parser error", d.Message)
         | _ -> failwith "Expected an explicit parser diagnostic"
 
+    [<Fact>]
+    let ``parse diagnostic omits comment alternatives and names the missing delimiter`` () =
+        match Parser.parse "fn main() { const x: int = 1 }" with
+        | Result.Error [ diagnostic ] ->
+            Assert.Equal("Expected ';'", diagnostic.Message)
+            Assert.DoesNotContain("'//'", diagnostic.Message)
+            Assert.DoesNotContain("'/*'", diagnostic.Message)
+        | _ -> failwith "Expected a syntax diagnostic"
+
+        match Parser.parse "fn main() { if (true { } }" with
+        | Result.Error [ diagnostic ] -> Assert.Equal("Expected ')'", diagnostic.Message)
+        | _ -> failwith "Expected a syntax diagnostic"
+
+        match Parser.parse "fn main( { }" with
+        | Result.Error [ diagnostic ] -> Assert.Equal("Expected ')'", diagnostic.Message)
+        | _ -> failwith "Expected a syntax diagnostic"
+
+        match Parser.parse "fn main() { const x: int = ; }" with
+        | Result.Error [ diagnostic ] ->
+            Assert.DoesNotContain("'//'", diagnostic.Message)
+            Assert.DoesNotContain("'/*'", diagnostic.Message)
+        | _ -> failwith "Expected a syntax diagnostic"
+
     [<Theory>]
     [<InlineData("variable")>]
     [<InlineData("returnValue")>]

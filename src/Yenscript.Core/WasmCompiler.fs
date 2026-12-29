@@ -55,8 +55,7 @@ module WasmCompiler =
           OperationFilter: Set<DaoOperation> option
           Conditions: Expr list }
 
-    type private DaoParameterBinding =
-        { Entries: DaoResolvedEntry list }
+    type private DaoParameterBinding = { Entries: DaoResolvedEntry list }
 
     type private DaoProceedContext =
         { ResultType: Ty
@@ -160,9 +159,27 @@ module WasmCompiler =
 
     let private compoundNumericOp (uncheckedArithmetic: bool) (operator: string) =
         match operator with
-        | "+" -> Some(if uncheckedArithmetic then NumericOp.Add else NumericOp.CheckedAdd)
-        | "-" -> Some(if uncheckedArithmetic then NumericOp.Subtract else NumericOp.CheckedSubtract)
-        | "*" -> Some(if uncheckedArithmetic then NumericOp.Multiply else NumericOp.CheckedMultiply)
+        | "+" ->
+            Some(
+                if uncheckedArithmetic then
+                    NumericOp.Add
+                else
+                    NumericOp.CheckedAdd
+            )
+        | "-" ->
+            Some(
+                if uncheckedArithmetic then
+                    NumericOp.Subtract
+                else
+                    NumericOp.CheckedSubtract
+            )
+        | "*" ->
+            Some(
+                if uncheckedArithmetic then
+                    NumericOp.Multiply
+                else
+                    NumericOp.CheckedMultiply
+            )
         | "/" -> Some NumericOp.Divide
         | "%" -> Some NumericOp.Remainder
         | _ -> None
@@ -231,7 +248,13 @@ module WasmCompiler =
             | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imports
             | None -> aliases, imports
 
-    let rec private resolveType (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) (owner: string option) pos typeRef : Ty =
+    let rec private resolveType
+        (packages: Map<string, WasmPackage>)
+        (syntax: CompilationUnit)
+        (owner: string option)
+        pos
+        typeRef
+        : Ty =
         let aliases, imports = typeBindings packages syntax
 
         let tryNative reference name : Ty option =
@@ -739,11 +762,7 @@ module WasmCompiler =
 
                   for caseName, group in e.Cases |> List.groupBy id do
                       if group.Length > 1 then
-                          yield
-                              diagnostic
-                                  "E112"
-                                  ("Duplicate enum case: " + caseName + " in " + e.Name)
-                                  e.Span.Start
+                          yield diagnostic "E112" ("Duplicate enum case: " + caseName + " in " + e.Name) e.Span.Start
 
                   for caseName in e.Cases do
                       if containsCyrillic caseName then
@@ -866,7 +885,10 @@ module WasmCompiler =
                     "map.destroy", "map_destroy", [ "value", "int" ], "void"
                     "map.clear", "map_clear", [ "value", "int" ], "void"
                     "map.set.int", "map_set_int", [ "map", "int"; "key", "int"; "value", "int"; "retain", "int" ], "int"
-                    "map.set.string", "map_set_string", [ "map", "int"; "key", "string"; "value", "int"; "retain", "int" ], "int"
+                    "map.set.string",
+                    "map_set_string",
+                    [ "map", "int"; "key", "string"; "value", "int"; "retain", "int" ],
+                    "int"
                     "map.get.int", "map_get_int", [ "map", "int"; "key", "int" ], "int"
                     "map.get.string", "map_get_string", [ "map", "int"; "key", "string" ], "int"
                     "map.try_get.int", "map_try_get_int", [ "map", "int"; "key", "int" ], "int"
@@ -1398,9 +1420,7 @@ module WasmCompiler =
                         | Ty.Record rname -> 4 * (recordFields rname position).Length
                         | _ -> 4
 
-                    [ LocalSet ptr
-                      LocalGet ptr
-                      SliceRelease elementSize ]
+                    [ LocalSet ptr; LocalGet ptr; SliceRelease elementSize ]
                 | Ty.Slice element ->
                     let ptr = allocateLocal ValType.I32
                     let count = allocateLocal ValType.I32
@@ -1412,10 +1432,7 @@ module WasmCompiler =
                       LocalSet count
                       LocalGet count
                       IfBlock(
-                          [ LocalGet ptr
-                            Load(ValType.I32, 0)
-                            LocalSet source
-                            LocalGet source ]
+                          [ LocalGet ptr; Load(ValType.I32, 0); LocalSet source; LocalGet source ]
                           @ managedReleaseCode (Ty.Table element) position
                           @ [ LocalGet ptr; ManagedFree ],
                           []
@@ -1543,9 +1560,7 @@ module WasmCompiler =
                                 else
                                     []
 
-                            [ LocalGet ptr
-                              Load(ValType.I32, 0)
-                              IfBlock(okRelease, errorRelease) ]
+                            [ LocalGet ptr; Load(ValType.I32, 0); IfBlock(okRelease, errorRelease) ]
                         else
                             []
 
@@ -2005,13 +2020,18 @@ module WasmCompiler =
                                     |> List.tryFind (fun field -> field.Name = fieldName)
                                 with
                                 | Some field -> Some(CVString(format field.Ty))
-                                | None ->
-                                    abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start
+                                | None -> abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start
                             | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
                         elif ignoreCaseEquals name "isManaged" then
                             Some(CVBool(isManaged ty))
                         elif ignoreCaseEquals name "isRecord" then
-                            Some(CVBool(match ty with Ty.Record _ -> true | _ -> false))
+                            Some(
+                                CVBool(
+                                    match ty with
+                                    | Ty.Record _ -> true
+                                    | _ -> false
+                                )
+                            )
                         elif ignoreCaseEquals name "isPrimitive" then
                             Some(
                                 CVBool(
@@ -2133,8 +2153,12 @@ module WasmCompiler =
 
             let pendingLoopLabel: string option ref = ref None
 
-            let optionSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
-            let divisorSafeNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+            let optionSafeNames =
+                System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+            let divisorSafeNames =
+                System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
             let safeSliceBounds = System.Collections.Generic.HashSet<int * string>()
             let safeTableBounds = System.Collections.Generic.HashSet<int * string>()
             let mutable inlineDepth = 0
@@ -2147,10 +2171,7 @@ module WasmCompiler =
 
             for (_, group) in daoAspectList |> List.groupBy fst do
                 if group.Length > 1 then
-                    abort
-                        "E235"
-                        ("Duplicate DAOP aspect or contract: " + fst group.[1])
-                        (snd group.[1]).Span.Start
+                    abort "E235" ("Duplicate DAOP aspect or contract: " + fst group.[1]) (snd group.[1]).Span.Start
 
             let daoAspects = daoAspectList |> Map.ofList
 
@@ -2213,27 +2234,21 @@ module WasmCompiler =
                     match expr.Kind with
                     | Text _ -> true
                     | Interpolated _ -> true
-                    | Binary("+", left, right) ->
-                        isStringish left || isStringish right
+                    | Binary("+", left, right) -> isStringish left || isStringish right
                     | _ -> false
 
                 let rec expr (value: Expr) =
                     match value.Kind with
                     | Interpolated _ -> Some value.Span.Start
-                    | Binary("+", left, right) when isStringish left || isStringish right ->
-                        Some value.Span.Start
+                    | Binary("+", left, right) when isStringish left || isStringish right -> Some value.Span.Start
                     | ColonCall(receiver, methodName, args) when
-                        ignoreCaseEquals methodName "Append"
-                        || ignoreCaseEquals methodName "Resize"
+                        ignoreCaseEquals methodName "Append" || ignoreCaseEquals methodName "Resize"
                         ->
                         Some value.Span.Start
                     | Member(receiver, _) -> expr receiver
-                    | Call(callee, args) ->
-                        expr callee
-                        |> Option.orElseWith (fun () -> args |> List.tryPick expr)
+                    | Call(callee, args) -> expr callee |> Option.orElseWith (fun () -> args |> List.tryPick expr)
                     | ColonCall(receiver, _, args) ->
-                        expr receiver
-                        |> Option.orElseWith (fun () -> args |> List.tryPick expr)
+                        expr receiver |> Option.orElseWith (fun () -> args |> List.tryPick expr)
                     | Table elements -> elements |> List.tryPick expr
                     | Binary(_, left, right) -> expr left |> Option.orElseWith (fun () -> expr right)
                     | Unary(_, operand) -> expr operand
@@ -2246,12 +2261,9 @@ module WasmCompiler =
                         |> Option.orElseWith (fun () ->
                             cases
                             |> List.tryPick (fun case ->
-                                case.Values
-                                |> List.tryPick expr
-                                |> Option.orElseWith (fun () -> expr case.Arm)))
+                                case.Values |> List.tryPick expr |> Option.orElseWith (fun () -> expr case.Arm)))
                         |> Option.orElseWith (fun () -> defaultArm |> Option.bind expr)
-                    | RecordLiteral(_, fields) ->
-                        fields |> List.tryPick (fun (_, fieldValue) -> expr fieldValue)
+                    | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, fieldValue) -> expr fieldValue)
                     | Lambda(_, body) -> expr body
                     | LabeledBlock(_, body) -> statements' body
                     | _ -> None
@@ -2261,16 +2273,14 @@ module WasmCompiler =
                     | Variable(_, _, initial) -> initial |> Option.bind expr
                     | StatementKind.Constant(_, _, initial) -> expr initial
                     | Assignment(target, value)
-                    | CompoundAssignment(target, _, value) ->
-                        expr target |> Option.orElseWith (fun () -> expr value)
+                    | CompoundAssignment(target, _, value) -> expr target |> Option.orElseWith (fun () -> expr value)
                     | ExpressionStatement value -> expr value
                     | Return value -> value |> Option.bind expr
                     | If(condition, yes, no) ->
                         expr condition
                         |> Option.orElseWith (fun () -> statements' yes)
                         |> Option.orElseWith (fun () -> statements' no)
-                    | While(condition, body) ->
-                        expr condition |> Option.orElseWith (fun () -> statements' body)
+                    | While(condition, body) -> expr condition |> Option.orElseWith (fun () -> statements' body)
                     | For(initial, condition, increment, body) ->
                         statement initial
                         |> Option.orElseWith (fun () -> expr condition)
@@ -2292,8 +2302,7 @@ module WasmCompiler =
                     | BreakLabel(_, value) -> value |> Option.bind expr
                     | _ -> None
 
-                and statements' (items: Statement list) =
-                    items |> List.tryPick statement
+                and statements' (items: Statement list) = items |> List.tryPick statement
 
                 statements' statements
 
@@ -2336,10 +2345,8 @@ module WasmCompiler =
                     match expr.Kind with
                     | Name name -> name = target
                     | Member(receiver, _) -> usesName target receiver
-                    | Call(callee, args) ->
-                        usesName target callee || args |> List.exists (usesName target)
-                    | ColonCall(receiver, _, args) ->
-                        usesName target receiver || args |> List.exists (usesName target)
+                    | Call(callee, args) -> usesName target callee || args |> List.exists (usesName target)
+                    | ColonCall(receiver, _, args) -> usesName target receiver || args |> List.exists (usesName target)
                     | Table elements -> elements |> List.exists (usesName target)
                     | Binary(_, left, right) -> usesName target left || usesName target right
                     | Unary(_, operand) -> usesName target operand
@@ -2349,15 +2356,12 @@ module WasmCompiler =
                             | HolePart hole -> usesName target hole
                             | LiteralPart _ -> false)
                     | IfExpression(condition, yes, no) ->
-                        usesName target condition
-                        || usesName target yes
-                        || usesName target no
+                        usesName target condition || usesName target yes || usesName target no
                     | SwitchExpression(discriminant, cases, defaultArm) ->
                         usesName target discriminant
                         || cases
                            |> List.exists (fun case ->
-                               List.exists (usesName target) case.Values
-                               || usesName target case.Arm)
+                               List.exists (usesName target) case.Values || usesName target case.Arm)
                         || defaultArm |> Option.exists (usesName target)
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> usesName target)
                     | Lambda(_, body) -> usesName target body
@@ -2370,13 +2374,13 @@ module WasmCompiler =
                     | Name name -> name <> target
                     | Member(receiver, _) -> exprOnlyFieldReads target receiver
                     | Call(callee, args) ->
-                        exprOnlyFieldReads target callee && args |> List.forall (exprOnlyFieldReads target)
+                        exprOnlyFieldReads target callee
+                        && args |> List.forall (exprOnlyFieldReads target)
                     | ColonCall(receiver, _, args) ->
                         exprOnlyFieldReads target receiver
                         && args |> List.forall (exprOnlyFieldReads target)
                     | Table elements -> elements |> List.forall (exprOnlyFieldReads target)
-                    | Binary(_, left, right) ->
-                        exprOnlyFieldReads target left && exprOnlyFieldReads target right
+                    | Binary(_, left, right) -> exprOnlyFieldReads target left && exprOnlyFieldReads target right
                     | Unary(_, operand) -> exprOnlyFieldReads target operand
                     | Interpolated parts ->
                         parts
@@ -2394,8 +2398,7 @@ module WasmCompiler =
                                 List.forall (exprOnlyFieldReads target) case.Values
                                 && exprOnlyFieldReads target case.Arm))
                         && (defaultArm |> Option.forall (exprOnlyFieldReads target))
-                    | RecordLiteral(_, fields) ->
-                        fields |> List.forall (snd >> exprOnlyFieldReads target)
+                    | RecordLiteral(_, fields) -> fields |> List.forall (snd >> exprOnlyFieldReads target)
                     | Lambda(_, body) -> exprOnlyFieldReads target body
                     | LabeledBlock(_, body) -> statementsOnlyFieldReads target body
                     | _ -> true
@@ -2424,16 +2427,14 @@ module WasmCompiler =
                         && statementsOnlyFieldReads target yes
                         && statementsOnlyFieldReads target no
                     | While(condition, body) ->
-                        exprOnlyFieldReads target condition
-                        && statementsOnlyFieldReads target body
+                        exprOnlyFieldReads target condition && statementsOnlyFieldReads target body
                     | For(initial, condition, increment, body) ->
                         statementOnlyFieldReads target initial
                         && exprOnlyFieldReads target condition
                         && statementOnlyFieldReads target increment
                         && statementsOnlyFieldReads target body
                     | ForIn(_, _, collection, body) ->
-                        exprOnlyFieldReads target collection
-                        && statementsOnlyFieldReads target body
+                        exprOnlyFieldReads target collection && statementsOnlyFieldReads target body
                     | DaoWrapped(_, _, inner) -> statementOnlyFieldReads target inner
                     | Switch(discriminant, cases, defaultBody) ->
                         exprOnlyFieldReads target discriminant
@@ -2455,34 +2456,27 @@ module WasmCompiler =
                     items
                     |> List.exists (fun item ->
                         match item.Kind with
-                        | Variable(name, _, initial) ->
-                            name = target || (initial |> Option.exists (usesName target))
-                        | StatementKind.Constant(name, _, initial) ->
-                            name = target || usesName target initial
+                        | Variable(name, _, initial) -> name = target || (initial |> Option.exists (usesName target))
+                        | StatementKind.Constant(name, _, initial) -> name = target || usesName target initial
                         | Assignment(t, v)
                         | CompoundAssignment(t, _, v) -> usesName target t || usesName target v
                         | ExpressionStatement e -> usesName target e
                         | Return(Some e) -> usesName target e
                         | Return None -> false
                         | If(cond, y, n) ->
-                            usesName target cond
-                            || statementsUseName target y
-                            || statementsUseName target n
-                        | While(cond, b) ->
-                            usesName target cond || statementsUseName target b
+                            usesName target cond || statementsUseName target y || statementsUseName target n
+                        | While(cond, b) -> usesName target cond || statementsUseName target b
                         | For(i, c, inc, b) ->
                             statementsUseName target [ i ]
                             || usesName target c
                             || statementsUseName target [ inc ]
                             || statementsUseName target b
-                        | ForIn(_, _, c, b) ->
-                            usesName target c || statementsUseName target b
+                        | ForIn(_, _, c, b) -> usesName target c || statementsUseName target b
                         | Switch(d, cases, def) ->
                             usesName target d
                             || cases
                                |> List.exists (fun case ->
-                                   List.exists (usesName target) case.Values
-                                   || statementsUseName target case.Arm)
+                                   List.exists (usesName target) case.Values || statementsUseName target case.Arm)
                             || def |> Option.exists (statementsUseName target)
                         | Labeled(_, inner)
                         | DaoWrapped(_, _, inner) -> statementsUseName target [ inner ]
@@ -2493,7 +2487,10 @@ module WasmCompiler =
 
                 candidates
                 |> Seq.tryPick (fun (name, position) ->
-                    if statementsOnlyFieldReads name statements then Some position else None)
+                    if statementsOnlyFieldReads name statements then
+                        Some position
+                    else
+                        None)
 
             let validateLoopRecordCopy (body: Statement list) =
                 if owner.IsNone then
@@ -2505,14 +2502,14 @@ module WasmCompiler =
                             position
                     | None -> ()
 
-            let usedDaoAspectNames = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+            let usedDaoAspectNames =
+                System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
 
             let rec collectDaoBindingNames (binding: DaoBinding) =
                 match binding with
                 | DaoAspectName name
                 | DaoAspectList [ name ] -> usedDaoAspectNames.Add name |> ignore
-                | DaoAspectList names ->
-                    names |> List.iter (fun name -> usedDaoAspectNames.Add name |> ignore)
+                | DaoAspectList names -> names |> List.iter (fun name -> usedDaoAspectNames.Add name |> ignore)
                 | DaoGroup(aspectName, _, _) -> usedDaoAspectNames.Add aspectName |> ignore
                 | DaoAdd(left, aspectName) ->
                     collectDaoBindingNames left
@@ -2533,36 +2530,29 @@ module WasmCompiler =
                     abort "E021" "A DAOP aspect must contain at least one advice block" aspect.Span.Start
 
                 match aspect.Advices |> List.tryFind (fun advice -> advice.Body.IsEmpty) with
-                | Some emptyAdvice ->
-                    abort "E021" "A DAOP advice block must not be empty" emptyAdvice.Span.Start
+                | Some emptyAdvice -> abort "E021" "A DAOP advice block must not be empty" emptyAdvice.Span.Start
                 | None -> ()
 
                 if Map.containsKey name signatures then
-                    abort
-                        "E235"
-                        ("DAOP aspect name conflicts with function: " + name)
-                        aspect.Span.Start
+                    abort "E235" ("DAOP aspect name conflicts with function: " + name) aspect.Span.Start
 
                 if owner.IsNone && not (usedDaoAspectNames.Contains name) then
-                    abort
-                        "E230"
-                        ("DAOP aspect '" + name + "' is never applied by a !: contract")
-                        aspect.Span.Start
+                    abort "E230" ("DAOP aspect '" + name + "' is never applied by a !: contract") aspect.Span.Start
 
             let daoBindings =
                 System.Collections.Generic.Dictionary<string, DaoParameterBinding>(System.StringComparer.Ordinal)
 
             let mutable daoProceed: DaoProceedContext option = None
 
-            let mutable weaveDaoForward:
-                (Map<string, WasmLocal * Ty>
-                 * Position
-                 * string
-                 * DaoOperation
-                 * Ty
-                 * WasmInstruction list
-                 * WasmInstruction list option)
-                    -> Ty * WasmInstruction list =
+            let mutable weaveDaoForward
+                : (Map<string, WasmLocal * Ty> *
+                  Position *
+                  string *
+                  DaoOperation *
+                  Ty *
+                  WasmInstruction list *
+                  WasmInstruction list option)
+                      -> Ty * WasmInstruction list =
                 fun _ -> abort "E234" "DAOP weaving was not initialized" { Line = 1; Column = 1 }
 
             let daoMarkerInfo (name: string) =
@@ -2627,8 +2617,7 @@ module WasmCompiler =
             let rec daoContainsReturn (statements: Statement list) =
                 let rec expressionHasReturn (expr: Expr) =
                     match expr.Kind with
-                    | Call(callee, args) ->
-                        expressionHasReturn callee || List.exists expressionHasReturn args
+                    | Call(callee, args) -> expressionHasReturn callee || List.exists expressionHasReturn args
                     | ColonCall(receiver, _, args) ->
                         expressionHasReturn receiver || List.exists expressionHasReturn args
                     | Member(receiver, _) -> expressionHasReturn receiver
@@ -2648,8 +2637,7 @@ module WasmCompiler =
                         expressionHasReturn discriminant
                         || cases
                            |> List.exists (fun case ->
-                               List.exists expressionHasReturn case.Values
-                               || expressionHasReturn case.Arm)
+                               List.exists expressionHasReturn case.Values || expressionHasReturn case.Arm)
                         || defaultArm |> Option.exists expressionHasReturn
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionHasReturn)
                     | Lambda(_, body) -> expressionHasReturn body
@@ -2671,22 +2659,19 @@ module WasmCompiler =
                             expressionHasReturn condition
                             || statementsHaveReturn yes
                             || statementsHaveReturn no
-                        | While(condition, body) ->
-                            expressionHasReturn condition || statementsHaveReturn body
+                        | While(condition, body) -> expressionHasReturn condition || statementsHaveReturn body
                         | For(initial, condition, increment, body) ->
                             statementsHaveReturn [ initial ]
                             || expressionHasReturn condition
                             || statementsHaveReturn [ increment ]
                             || statementsHaveReturn body
-                        | ForIn(_, _, collection, body) ->
-                            expressionHasReturn collection || statementsHaveReturn body
+                        | ForIn(_, _, collection, body) -> expressionHasReturn collection || statementsHaveReturn body
                         | DaoWrapped(_, _, inner) -> statementsHaveReturn [ inner ]
                         | Switch(discriminant, cases, defaultBody) ->
                             expressionHasReturn discriminant
                             || cases
                                |> List.exists (fun case ->
-                                   List.exists expressionHasReturn case.Values
-                                   || statementsHaveReturn case.Arm)
+                                   List.exists expressionHasReturn case.Values || statementsHaveReturn case.Arm)
                             || defaultBody |> Option.exists statementsHaveReturn
                         | Labeled(_, inner) -> statementsHaveReturn [ inner ]
                         | BreakLabel(_, value) -> value |> Option.exists expressionHasReturn
@@ -2828,7 +2813,8 @@ module WasmCompiler =
                 variablePosition, allocationPosition, writePosition, resizePosition
 
             let collectFunctionCalls (statements: Statement list) =
-                let calls = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+                let calls =
+                    System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
 
                 let rec expr (value: Expr) =
                     match value.Kind with
@@ -2927,12 +2913,9 @@ module WasmCompiler =
                     | Intrinsic _
                     | PipeVariant _ -> true
                     | Member(receiver, _) -> check receiver
-                    | Call({ Kind = Name _ }, args) ->
-                        args |> List.forall check
-                    | Call(callee, args) ->
-                        check callee && (args |> List.forall check)
-                    | ColonCall(receiver, _, args) ->
-                        check receiver && (args |> List.forall check)
+                    | Call({ Kind = Name _ }, args) -> args |> List.forall check
+                    | Call(callee, args) -> check callee && (args |> List.forall check)
+                    | ColonCall(receiver, _, args) -> check receiver && (args |> List.forall check)
                     | Table elements -> elements |> List.forall check
                     | Binary(_, left, right) -> check left && check right
                     | Unary(_, operand) -> check operand
@@ -2941,13 +2924,11 @@ module WasmCompiler =
                         |> List.forall (function
                             | HolePart hole -> check hole
                             | LiteralPart _ -> true)
-                    | IfExpression(condition, yes, no) ->
-                        check condition && check yes && check no
+                    | IfExpression(condition, yes, no) -> check condition && check yes && check no
                     | SwitchExpression(discriminant, cases, defaultArm) ->
                         check discriminant
                         && (cases
-                            |> List.forall (fun case ->
-                                List.forall check case.Values && check case.Arm))
+                            |> List.forall (fun case -> List.forall check case.Values && check case.Arm))
                         && (defaultArm |> Option.forall check)
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check)
                     | Lambda(_, body) -> check body
@@ -2992,9 +2973,7 @@ module WasmCompiler =
                         allocation.IsSome))
 
             let loopAllocationMap =
-                lazy
-                    (transitiveAllocationMap (fun declaration ->
-                        (loopAllocationPosition declaration.Body).IsSome))
+                lazy (transitiveAllocationMap (fun declaration -> (loopAllocationPosition declaration.Body).IsSome))
 
             let validateLoopAllocation (body: Statement list) =
                 if not automatic && owner.IsNone then
@@ -3019,10 +2998,7 @@ module WasmCompiler =
                                 |> Option.map (fun item -> item.Span.Start)
                                 |> Option.defaultValue { Line = 1; Column = 1 }
 
-                            abort
-                                "E229"
-                                "A loop calls a helper that may allocate in manual ownership mode"
-                                position
+                            abort "E229" "A loop calls a helper that may allocate in manual ownership mode" position
 
             let rec daoGuaranteedProceedExpression (expr: Expr) =
                 match expr.Kind with
@@ -3035,9 +3011,7 @@ module WasmCompiler =
                     || args |> List.exists daoGuaranteedProceedExpression
                 | Member(receiver, _) -> daoGuaranteedProceedExpression receiver
                 | Table elements -> elements |> List.exists daoGuaranteedProceedExpression
-                | Binary(_, left, right) ->
-                    daoGuaranteedProceedExpression left
-                    || daoGuaranteedProceedExpression right
+                | Binary(_, left, right) -> daoGuaranteedProceedExpression left || daoGuaranteedProceedExpression right
                 | Unary(_, operand) -> daoGuaranteedProceedExpression operand
                 | Interpolated parts ->
                     parts
@@ -3046,18 +3020,16 @@ module WasmCompiler =
                         | LiteralPart _ -> false)
                 | IfExpression(condition, yes, no) ->
                     daoGuaranteedProceedExpression condition
-                    || (daoGuaranteedProceedExpression yes
-                        && daoGuaranteedProceedExpression no)
+                    || (daoGuaranteedProceedExpression yes && daoGuaranteedProceedExpression no)
                 | SwitchExpression(discriminant, cases, defaultArm) ->
                     daoGuaranteedProceedExpression discriminant
                     || (defaultArm.IsSome
                         && (cases
                             |> List.forall (fun case ->
-                               List.exists daoGuaranteedProceedExpression case.Values
-                               || daoGuaranteedProceedExpression case.Arm)))
+                                List.exists daoGuaranteedProceedExpression case.Values
+                                || daoGuaranteedProceedExpression case.Arm)))
                 | RecordLiteral(_, fields) ->
-                    fields
-                    |> List.exists (fun (_, value) -> daoGuaranteedProceedExpression value)
+                    fields |> List.exists (fun (_, value) -> daoGuaranteedProceedExpression value)
                 | LabeledBlock(_, body) -> daoGuaranteedProceedStatements body
                 | _ -> false
 
@@ -3067,8 +3039,7 @@ module WasmCompiler =
                 | StatementKind.Constant(_, _, initial) -> daoGuaranteedProceedExpression initial
                 | Assignment(target, value)
                 | CompoundAssignment(target, _, value) ->
-                    daoGuaranteedProceedExpression target
-                    || daoGuaranteedProceedExpression value
+                    daoGuaranteedProceedExpression target || daoGuaranteedProceedExpression value
                 | ExpressionStatement expr -> daoGuaranteedProceedExpression expr
                 | If(condition, yes, no) ->
                     daoGuaranteedProceedExpression condition
@@ -3083,8 +3054,8 @@ module WasmCompiler =
                     || (defaultBody.IsSome
                         && (cases
                             |> List.forall (fun case ->
-                               case.Values |> List.exists daoGuaranteedProceedExpression
-                               || daoGuaranteedProceedStatements case.Arm)))
+                                case.Values |> List.exists daoGuaranteedProceedExpression
+                                || daoGuaranteedProceedStatements case.Arm)))
                 | DaoWrapped(_, _, inner) -> daoGuaranteedProceedStatement inner
                 | Labeled(_, inner) -> daoGuaranteedProceedStatement inner
                 | BreakLabel(_, value) -> value |> Option.exists daoGuaranteedProceedExpression
@@ -3101,11 +3072,7 @@ module WasmCompiler =
                 | Some targetType ->
                     match primitive aspect.Span.Start targetType with
                     | Ty.Table _ -> ()
-                    | _ ->
-                        abort
-                            "E116"
-                            "A DAOP aspect target must be table<T>"
-                            aspect.Span.Start
+                    | _ -> abort "E116" "A DAOP aspect target must be table<T>" aspect.Span.Start
                 | None -> ()
 
                 for advice in aspect.Advices do
@@ -3121,29 +3088,20 @@ module WasmCompiler =
                         daoFindStateOrAllocation advice.Body
 
                     if mutableVariable.IsSome then
-                        abort
-                            "E247"
-                            "DAOP aspect advice must be stateless: use const, not var"
-                            mutableVariable.Value
+                        abort "E247" "DAOP aspect advice must be stateless: use const, not var" mutableVariable.Value
 
                     if
                         writePosition.IsSome
                         && (aspect.Advices
-                            |> List.exists (fun item ->
-                                item.Operation = Write || item.Operation = Append))
+                            |> List.exists (fun item -> item.Operation = Write || item.Operation = Append))
                     then
-                        abort
-                            "E240"
-                            "DAOP Write advice must not write to a table recursively"
-                            writePosition.Value
+                        abort "E240" "DAOP Write advice must not write to a table recursively" writePosition.Value
 
                     if
                         resizePosition.IsSome
                         && (aspect.Advices
                             |> List.exists (fun item ->
-                                item.Operation = Iterate
-                                || item.Operation = ForEach
-                                || item.Operation = Slice))
+                                item.Operation = Iterate || item.Operation = ForEach || item.Operation = Slice))
                     then
                         abort
                             "E241"
@@ -3182,6 +3140,7 @@ module WasmCompiler =
                 match binding with
                 | DaoAspectName name ->
                     let aspect = getAspect name span.Start
+
                     [ { Aspect = aspect
                         OperationFilter = None
                         Conditions = [] } ]
@@ -3211,7 +3170,10 @@ module WasmCompiler =
                                 operationSpan.Start
 
                         if not (seen.Add operation) then
-                            abort "E235" ("Duplicate DAOP group operation: table." + daoOperationName operation) operationSpan.Start
+                            abort
+                                "E235"
+                                ("Duplicate DAOP group operation: table." + daoOperationName operation)
+                                operationSpan.Start
 
                     [ { Aspect = aspect
                         OperationFilter = Some(seen |> Seq.toList |> Set.ofList)
@@ -3227,6 +3189,7 @@ module WasmCompiler =
                 | DaoAdd(left, aspectName) ->
                     let aspect = getAspect aspectName span.Start
                     let entries = resolveDaoBinding parameterName parameterType span left
+
                     entries
                     @ [ { Aspect = aspect
                           OperationFilter = None
@@ -3234,9 +3197,9 @@ module WasmCompiler =
                 | DaoRemove(left, aspectName) ->
                     let aspect = getAspect aspectName span.Start
                     let entries = resolveDaoBinding parameterName parameterType span left
+
                     let remaining =
-                        entries
-                        |> List.filter (fun entry -> entry.Aspect.Name <> aspect.Name)
+                        entries |> List.filter (fun entry -> entry.Aspect.Name <> aspect.Name)
 
                     if remaining.Length = entries.Length then
                         abort "E237" ("Cannot exclude absent DAOP aspect '" + aspect.Name + "'") span.Start
@@ -3260,15 +3223,11 @@ module WasmCompiler =
                     | None ->
                         entries
                         |> List.map (fun entry ->
-                            { entry with Conditions = entry.Conditions @ [ condition ] })
+                            { entry with
+                                Conditions = entry.Conditions @ [ condition ] })
 
-            let mutable compileLabeledBlock:
-                Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
-                fun _ expr ->
-                    abort
-                        "E204"
-                        "Labeled block lowering was not initialized"
-                        expr.Span.Start
+            let mutable compileLabeledBlock: Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
+                fun _ expr -> abort "E204" "Labeled block lowering was not initialized" expr.Span.Start
 
             let rec expression locals (expr: Expr) =
                 enter expr.Span.Start
@@ -3421,8 +3380,7 @@ module WasmCompiler =
 
                     let precheck =
                         match operation, inner.Kind with
-                        | Read, _ ->
-                            readRoot inner |> Option.bind indexFailure
+                        | Read, _ -> readRoot inner |> Option.bind indexFailure
                         | Write, ColonCall({ Kind = Name receiverName }, methodName, [ indexExpr; _ ]) when
                             receiverName = tableName && ignoreCaseEquals methodName "Set"
                             ->
@@ -3436,10 +3394,7 @@ module WasmCompiler =
                             ->
                             match simpleInt lengthExpr with
                             | Some value ->
-                                Some(
-                                    integerCode value
-                                    @ [ i32 0; Numeric(ValType.I32, NumericOp.LessThan) ]
-                                )
+                                Some(integerCode value @ [ i32 0; Numeric(ValType.I32, NumericOp.LessThan) ])
                             | None -> None
                         | Slice, ColonCall({ Kind = Name receiverName }, methodName, [ startExpr; endExpr ]) when
                             receiverName = tableName && ignoreCaseEquals methodName "__Slice"
@@ -3467,9 +3422,7 @@ module WasmCompiler =
 
                     let actual, rawCode = expression locals inner
                     weaveDaoForward (locals, expr.Span.Start, tableName, operation, actual, rawCode, precheck)
-                | Call({ Kind = Name name }, []) when
-                    ignoreCaseEquals name "proceed" && daoProceed.IsSome
-                    ->
+                | Call({ Kind = Name name }, []) when ignoreCaseEquals name "proceed" && daoProceed.IsSome ->
                     let context = daoProceed.Value
 
                     match context.ResultLocal, context.FlagLocal with
@@ -3480,33 +3433,22 @@ module WasmCompiler =
                             let releasePrevious =
                                 [ LocalGet flagLocal
                                   IfBlock(
-                                      [ LocalGet resultLocal ]
-                                      @ managedReleaseCode context.ResultType expr.Span.Start,
+                                      [ LocalGet resultLocal ] @ managedReleaseCode context.ResultType expr.Span.Start,
                                       []
                                   ) ]
 
                             let retainedResult =
                                 [ LocalGet temp ]
                                 @ managedRetainCode context.ResultType expr.Span.Start
-                                @ [ LocalSet resultLocal
-                                    i32 1
-                                    LocalSet flagLocal
-                                    LocalGet temp ]
+                                @ [ LocalSet resultLocal; i32 1; LocalSet flagLocal; LocalGet temp ]
 
-                            context.ResultType,
-                            context.Code @ [ LocalSet temp ] @ releasePrevious @ retainedResult
+                            context.ResultType, context.Code @ [ LocalSet temp ] @ releasePrevious @ retainedResult
                         else
                             context.ResultType,
                             context.Code
-                            @ [ LocalSet resultLocal
-                                i32 1
-                                LocalSet flagLocal
-                                LocalGet resultLocal ]
+                            @ [ LocalSet resultLocal; i32 1; LocalSet flagLocal; LocalGet resultLocal ]
                     | Some resultLocal, None when context.ResultType <> Ty.Void ->
-                        context.ResultType,
-                        context.Code
-                        @ [ LocalSet resultLocal
-                            LocalGet resultLocal ]
+                        context.ResultType, context.Code @ [ LocalSet resultLocal; LocalGet resultLocal ]
                     | _ -> context.ResultType, context.Code
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
@@ -3979,24 +3921,33 @@ module WasmCompiler =
                                 | _ -> None)
                         | Ty.Enum(packageName, typeName) ->
                             match packageReferenceFor packageName with
-                            | Some reference ->
-                                packages.[reference].Enums.TryFind typeName
+                            | Some reference -> packages.[reference].Enums.TryFind typeName
                             | None -> None
                         | _ -> None
 
                     let requireType () =
                         typeArgument
                         |> Option.defaultWith (fun () ->
-                            abort "E110" ("Compile-time intrinsic #" + name + " requires a type argument") expr.Span.Start)
+                            abort
+                                "E110"
+                                ("Compile-time intrinsic #" + name + " requires a type argument")
+                                expr.Span.Start)
                         |> primitive expr.Span.Start
 
                     let requireName () =
                         nameArgument
                         |> Option.defaultWith (fun () ->
-                            abort "E110" ("Compile-time intrinsic #" + name + " requires a name argument") expr.Span.Start)
+                            abort
+                                "E110"
+                                ("Compile-time intrinsic #" + name + " requires a name argument")
+                                expr.Span.Start)
 
-                    let boolResult value = Ty.Bool, [ i32 (if value then 1 else 0) ]
-                    let stringResult value = Ty.String, [ i32 (stringLiteral value) ]
+                    let boolResult value =
+                        Ty.Bool, [ i32 (if value then 1 else 0) ]
+
+                    let stringResult value =
+                        Ty.String, [ i32 (stringLiteral value) ]
+
                     let known =
                         [ "sizeof"
                           "alignof"
@@ -4065,7 +4016,11 @@ module WasmCompiler =
                     elif ignoreCaseEquals name "isManaged" then
                         boolResult (isManaged ty)
                     elif ignoreCaseEquals name "isRecord" then
-                        boolResult (match ty with Ty.Record _ -> true | _ -> false)
+                        boolResult (
+                            match ty with
+                            | Ty.Record _ -> true
+                            | _ -> false
+                        )
                     elif ignoreCaseEquals name "isPrimitive" then
                         (match ty with
                          | Ty.Int
@@ -4095,8 +4050,7 @@ module WasmCompiler =
                         | None -> boolResult false
                     else
                         abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
-                | LabeledBlock _ ->
-                    compileLabeledBlock locals expr
+                | LabeledBlock _ -> compileLabeledBlock locals expr
                 | DaoReset(receiver, aspectName) ->
                     (match receiver.Kind with
                      | Name tableName when daoBindings.ContainsKey tableName ->
@@ -4119,13 +4073,8 @@ module WasmCompiler =
                              "E234"
                              "Explicit DAOP contract reset requires a bound table parameter on the left of !-"
                              expr.Span.Start)
-                | PipeVariant _ ->
-                    abort "E022" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
-                | Lambda _ ->
-                    abort
-                        "E105"
-                        "A lambda must be called directly or passed to map/filter"
-                        expr.Span.Start
+                | PipeVariant _ -> abort "E022" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
+                | Lambda _ -> abort "E105" "A lambda must be called directly or passed to map/filter" expr.Span.Start
                 | Integer n -> Ty.Int, [ i32 n ]
                 | Float value -> Ty.Float, [ Constant(WasmConstant.F32 value) ]
                 | Boolean b -> Ty.Bool, [ i32 (if b then 1 else 0) ]
@@ -4161,6 +4110,7 @@ module WasmCompiler =
                             managedValueCode lambdaLocals body bodyType rawBodyCode
                         else
                             rawBodyCode
+
                     let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
                     let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
 
@@ -4199,10 +4149,10 @@ module WasmCompiler =
                                     expr.Span.Start
 
                             if element = Ty.Unknown then parameterType else element
-                        | _ ->
-                            abort "E105" ("Expected table<T>, got " + format collectionType) collection.Span.Start
+                        | _ -> abort "E105" ("Expected table<T>, got " + format collectionType) collection.Span.Start
 
                     let collectionLocal = allocateLocal ValType.I32
+
                     let isSimpleCollection =
                         match collection.Kind with
                         | Name n when Map.containsKey n locals -> true
@@ -4236,7 +4186,7 @@ module WasmCompiler =
                         | _ ->
                             [ LocalGet collectionLocal
                               LocalGet indexLocal
-                              TableGet (storageType element)
+                              TableGet(storageType element)
                               LocalSet itemLocal ]
 
                     let lambdaLocals = Map.add parameterName (itemLocal, parameterType) locals
@@ -4252,6 +4202,7 @@ module WasmCompiler =
                         let sourceLength = allocateLocal ValType.I32
                         let resultLength = allocateLocal ValType.I32
                         let conditionLocal = allocateLocal ValType.I32
+
                         let resultElementSize =
                             match element with
                             | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
@@ -4281,12 +4232,12 @@ module WasmCompiler =
                                             LocalGet tmp
                                             Store(field.Storage, field.Offset) ])
 
-                                [ LocalGet resultTable;
-                                  LoadNonNull(ValType.I32, 8);
-                                  LocalGet resultLength;
-                                  i32 resultElementSize;
-                                  Numeric(ValType.I32, NumericOp.Multiply);
-                                  Numeric(ValType.I32, NumericOp.Add);
+                                [ LocalGet resultTable
+                                  LoadNonNull(ValType.I32, 8)
+                                  LocalGet resultLength
+                                  i32 resultElementSize
+                                  Numeric(ValType.I32, NumericOp.Multiply)
+                                  Numeric(ValType.I32, NumericOp.Add)
                                   LocalSet addressLocal ]
                                 @ fieldOps
                                 @ [ LocalGet resultLength
@@ -4301,18 +4252,18 @@ module WasmCompiler =
                                        managedRetainCode element expr.Span.Start
                                    else
                                        [])
-                                @ [ LocalSet valueLocal;
-                                    LocalGet resultTable;
-                                    LoadNonNull(ValType.I32, 8);
-                                    LocalGet resultLength;
-                                    i32 4;
-                                    Numeric(ValType.I32, NumericOp.Multiply);
-                                    Numeric(ValType.I32, NumericOp.Add);
-                                    LocalGet valueLocal;
-                                    Store(storageType element, 0);
-                                    LocalGet resultLength;
-                                    i32 1;
-                                    Numeric(ValType.I32, NumericOp.Add);
+                                @ [ LocalSet valueLocal
+                                    LocalGet resultTable
+                                    LoadNonNull(ValType.I32, 8)
+                                    LocalGet resultLength
+                                    i32 4
+                                    Numeric(ValType.I32, NumericOp.Multiply)
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalGet valueLocal
+                                    Store(storageType element, 0)
+                                    LocalGet resultLength
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
                                     LocalSet resultLength ]
 
                         let appendSelectedFull = appendSelected
@@ -4360,11 +4311,12 @@ module WasmCompiler =
                     else
                         let resultType, bodyCode = expression lambdaLocals body
 
-                        if (match resultType with Ty.Record _ -> true | _ -> false) then
-                            abort
-                                "E105"
-                                "map currently does not support returning record values"
-                                body.Span.Start
+                        if
+                            (match resultType with
+                             | Ty.Record _ -> true
+                             | _ -> false)
+                        then
+                            abort "E105" "map currently does not support returning record values" body.Span.Start
 
                         if resultType = Ty.Void then
                             abort "E104" "map lambda cannot return void" body.Span.Start
@@ -4384,14 +4336,14 @@ module WasmCompiler =
                         let loopBody =
                             readItem
                             @ ownedBodyCode
-                            @ [ LocalSet valueLocal;
-                                LocalGet resultTable;
-                                LoadNonNull(ValType.I32, 8);
-                                LocalGet indexLocal;
-                                i32 4;
-                                Numeric(ValType.I32, NumericOp.Multiply);
-                                Numeric(ValType.I32, NumericOp.Add);
-                                LocalGet valueLocal;
+                            @ [ LocalSet valueLocal
+                                LocalGet resultTable
+                                LoadNonNull(ValType.I32, 8)
+                                LocalGet indexLocal
+                                i32 4
+                                Numeric(ValType.I32, NumericOp.Multiply)
+                                Numeric(ValType.I32, NumericOp.Add)
+                                LocalGet valueLocal
                                 Store(storageType resultType, 0) ]
                             @ bodyCleanup
 
@@ -4438,9 +4390,7 @@ module WasmCompiler =
 
                     let makeTagged (tag: int) (payloadType: Ty) (payloadCode: WasmInstruction list) =
                         let temp = allocateLocal ValType.I32
-                        let fields =
-                            [ ValType.I32, [ i32 tag ]
-                              storageType payloadType, payloadCode ]
+                        let fields = [ ValType.I32, [ i32 tag ]; storageType payloadType, payloadCode ]
 
                         if automatic then
                             NewManagedRecord(temp, fields)
@@ -4486,212 +4436,217 @@ module WasmCompiler =
                     match constructorResult with
                     | Some(resultType, code) -> resultType, code
                     | None ->
-                    let target =
-                        match Map.tryFind name signatures with
-                        | Some(call, parameters, result) -> Some(FunctionCall call, parameters, result)
-                        | None -> importedCallable name expr.Span.Start
+                        let target =
+                            match Map.tryFind name signatures with
+                            | Some(call, parameters, result) -> Some(FunctionCall call, parameters, result)
+                            | None -> importedCallable name expr.Span.Start
 
-                    match target with
-                    | None -> abort "E100" ("Unknown function '" + name + "'") expr.Span.Start
-                    | Some(instruction, parameters, ret) ->
-                        if List.length args <> List.length parameters then
-                            abort "E110" "Function argument count mismatch" expr.Span.Start
+                        match target with
+                        | None -> abort "E100" ("Unknown function '" + name + "'") expr.Span.Start
+                        | Some(instruction, parameters, ret) ->
+                            if List.length args <> List.length parameters then
+                                abort "E110" "Function argument count mismatch" expr.Span.Start
 
-                        let helperDecl = Map.tryFind name functionDeclarations
+                            let helperDecl = Map.tryFind name functionDeclarations
 
-                        args
-                        |> List.iteri (fun index arg ->
-                            match arg.Kind with
-                            | Name argumentName when daoBindings.ContainsKey argumentName ->
-                                let destinationHasContract =
-                                    match helperDecl with
-                                    | Some declaration when index < declaration.Parameters.Length ->
-                                        declaration.Parameters.[index].Dao.IsSome
-                                    | _ -> false
+                            args
+                            |> List.iteri (fun index arg ->
+                                match arg.Kind with
+                                | Name argumentName when daoBindings.ContainsKey argumentName ->
+                                    let destinationHasContract =
+                                        match helperDecl with
+                                        | Some declaration when index < declaration.Parameters.Length ->
+                                            declaration.Parameters.[index].Dao.IsSome
+                                        | _ -> false
 
-                                if not destinationHasContract then
-                                    abort
-                                        "E239"
-                                        ("DAOP contract on '" + argumentName
-                                         + "' would be stripped when calling '" + name + "'")
-                                        arg.Span.Start
-                            | DaoReset({ Kind = Name argumentName }, _) when daoBindings.ContainsKey argumentName -> ()
-                            | _ -> ())
-
-                        let inlineCandidate =
-                            match Map.tryFind name functionDeclarations with
-                            | Some declaration -> Some declaration
-                            | None -> Map.tryFind name moduleFunctionDeclarations
-
-                        let inlineSelection =
-                            match inlineCandidate with
-                            | Some declaration ->
-                                let parameterNames =
-                                    declaration.Parameters
-                                    |> List.map (fun parameter -> parameter.Name)
-                                    |> Set.ofList
-
-                                let rec selectStatements allowed statements =
-                                    match statements with
-                                    | [ { Kind = Return(Some body) } ] when
-                                        expressionUsesOnlyParameters allowed body
-                                        ->
-                                        Some(statements, body)
-                                    | { Kind = Variable(name, typeRef, Some initial) } as statement :: rest when
-                                        expressionUsesOnlyParameters allowed initial
-                                        && not (isManaged (primitive expr.Span.Start typeRef))
-                                        ->
-                                        selectStatements (Set.add name allowed) rest
-                                        |> Option.map (fun (remaining, body) -> statement :: remaining, body)
-                                    | { Kind = StatementKind.Constant(name, typeRef, initial) } as statement :: rest when
-                                        expressionUsesOnlyParameters allowed initial
-                                        && not (isManaged (primitive expr.Span.Start typeRef))
-                                        ->
-                                        selectStatements (Set.add name allowed) rest
-                                        |> Option.map (fun (remaining, body) -> statement :: remaining, body)
-                                    | _ -> None
-
-                                let rec selectControlExpression statements =
-                                    match statements with
-                                    | [ { Kind = Return(Some body) } ] -> Some body
-                                    | { Kind = If(condition, yes, no) } :: rest ->
-                                        let elseExpression =
-                                            if no.IsEmpty then
-                                                selectControlExpression rest
-                                            else
-                                                selectControlExpression no
-
-                                        match selectControlExpression yes, elseExpression with
-                                        | Some yesBody, Some noBody ->
-                                            Some
-                                                { expr with
-                                                    Kind = IfExpression(condition, yesBody, noBody) }
-                                        | _ -> None
-                                    | _ -> None
-
-                                if
-                                    inlineDepth < 4
-                                    && not (
-                                        declaration.Parameters
-                                        |> List.exists (fun parameter -> parameter.Dao.IsSome)
-                                    )
-                                then
-                                    match
-                                        (if Map.containsKey name functionDeclarations then
-                                             None
-                                         else
-                                             selectControlExpression declaration.Body)
-                                    with
-                                    | Some body when expressionUsesOnlyParameters parameterNames body ->
-                                        Some(
-                                            declaration,
-                                            [ { declaration.Body.Head with Kind = Return(Some body) } ],
-                                            body
-                                        )
-                                    | _ ->
-                                        selectStatements parameterNames declaration.Body
-                                        |> Option.map (fun (statements, body) -> declaration, statements, body)
-                                else
-                                    None
-                            | None -> None
-
-                        match inlineSelection with
-                        | Some(declaration, statements, body) ->
-                            let parts =
-                                List.zip (List.zip declaration.Parameters args) parameters
-                                |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
-                                    let actual, argumentCode, cleanup =
-                                        managedArgument locals argument expected
-
-                                    if not (compatible expected actual) then
+                                    if not destinationHasContract then
                                         abort
-                                            "E105"
-                                            ("Expected " + format expected + ", got " + format actual)
-                                            argument.Span.Start
+                                            "E239"
+                                            ("DAOP contract on '"
+                                             + argumentName
+                                             + "' would be stripped when calling '"
+                                             + name
+                                             + "'")
+                                            arg.Span.Start
+                                | DaoReset({ Kind = Name argumentName }, _) when daoBindings.ContainsKey argumentName ->
+                                    ()
+                                | _ -> ())
 
-                                    let local = allocateLocal (storageType expected)
-                                    parameter.Name, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
+                            let inlineCandidate =
+                                match Map.tryFind name functionDeclarations with
+                                | Some declaration -> Some declaration
+                                | None -> Map.tryFind name moduleFunctionDeclarations
 
-                            let mutable inlineLocals =
-                                parts
-                                |> List.fold
-                                    (fun current (parameterName, binding, _, _) -> Map.add parameterName binding current)
-                                    locals
+                            let inlineSelection =
+                                match inlineCandidate with
+                                | Some declaration ->
+                                    let parameterNames =
+                                        declaration.Parameters
+                                        |> List.map (fun parameter -> parameter.Name)
+                                        |> Set.ofList
 
-                            let declarationCode = ResizeArray<WasmInstruction>()
-                            let mutable bodyType = Ty.Void
-                            let mutable rawBodyCode : WasmInstruction list = []
-                            inlineDepth <- inlineDepth + 1
+                                    let rec selectStatements allowed statements =
+                                        match statements with
+                                        | [ { Kind = Return(Some body) } ] when
+                                            expressionUsesOnlyParameters allowed body
+                                            ->
+                                            Some(statements, body)
+                                        | { Kind = Variable(name, typeRef, Some initial) } as statement :: rest when
+                                            expressionUsesOnlyParameters allowed initial
+                                            && not (isManaged (primitive expr.Span.Start typeRef))
+                                            ->
+                                            selectStatements (Set.add name allowed) rest
+                                            |> Option.map (fun (remaining, body) -> statement :: remaining, body)
+                                        | { Kind = StatementKind.Constant(name, typeRef, initial) } as statement :: rest when
+                                            expressionUsesOnlyParameters allowed initial
+                                            && not (isManaged (primitive expr.Span.Start typeRef))
+                                            ->
+                                            selectStatements (Set.add name allowed) rest
+                                            |> Option.map (fun (remaining, body) -> statement :: remaining, body)
+                                        | _ -> None
 
-                            try
-                                for statement in statements |> List.take (statements.Length - 1) do
-                                    match statement.Kind with
-                                    | Variable(name, typeRef, Some initial) ->
-                                        let declared = primitive expr.Span.Start typeRef
-                                        let actual, initialCode = expression inlineLocals initial
+                                    let rec selectControlExpression statements =
+                                        match statements with
+                                        | [ { Kind = Return(Some body) } ] -> Some body
+                                        | { Kind = If(condition, yes, no) } :: rest ->
+                                            let elseExpression =
+                                                if no.IsEmpty then
+                                                    selectControlExpression rest
+                                                else
+                                                    selectControlExpression no
 
-                                        if not (compatible declared actual) then
+                                            match selectControlExpression yes, elseExpression with
+                                            | Some yesBody, Some noBody ->
+                                                Some
+                                                    { expr with
+                                                        Kind = IfExpression(condition, yesBody, noBody) }
+                                            | _ -> None
+                                        | _ -> None
+
+                                    if
+                                        inlineDepth < 4
+                                        && not (
+                                            declaration.Parameters
+                                            |> List.exists (fun parameter -> parameter.Dao.IsSome)
+                                        )
+                                    then
+                                        match
+                                            (if Map.containsKey name functionDeclarations then
+                                                 None
+                                             else
+                                                 selectControlExpression declaration.Body)
+                                        with
+                                        | Some body when expressionUsesOnlyParameters parameterNames body ->
+                                            Some(
+                                                declaration,
+                                                [ { declaration.Body.Head with
+                                                      Kind = Return(Some body) } ],
+                                                body
+                                            )
+                                        | _ ->
+                                            selectStatements parameterNames declaration.Body
+                                            |> Option.map (fun (statements, body) -> declaration, statements, body)
+                                    else
+                                        None
+                                | None -> None
+
+                            match inlineSelection with
+                            | Some(declaration, statements, body) ->
+                                let parts =
+                                    List.zip (List.zip declaration.Parameters args) parameters
+                                    |> List.map (fun (((parameter: FunctionParameter), argument), expected) ->
+                                        let actual, argumentCode, cleanup = managedArgument locals argument expected
+
+                                        if not (compatible expected actual) then
                                             abort
                                                 "E105"
-                                                ("Expected " + format declared + ", got " + format actual)
-                                                statement.Span.Start
+                                                ("Expected " + format expected + ", got " + format actual)
+                                                argument.Span.Start
 
-                                        let local = allocateLocal (storageType declared)
-                                        declarationCode.AddRange(initialCode @ [ LocalSet local ])
-                                        inlineLocals <- Map.add name (local, declared) inlineLocals
-                                    | StatementKind.Constant(name, typeRef, initial) ->
-                                        let declared = primitive expr.Span.Start typeRef
-                                        let actual, initialCode = expression inlineLocals initial
+                                        let local = allocateLocal (storageType expected)
+                                        parameter.Name, (local, expected), argumentCode @ [ LocalSet local ], cleanup)
 
-                                        if not (compatible declared actual) then
-                                            abort
-                                                "E105"
-                                                ("Expected " + format declared + ", got " + format actual)
-                                                statement.Span.Start
+                                let mutable inlineLocals =
+                                    parts
+                                    |> List.fold
+                                        (fun current (parameterName, binding, _, _) ->
+                                            Map.add parameterName binding current)
+                                        locals
 
-                                        let local = allocateLocal (storageType declared)
-                                        declarationCode.AddRange(initialCode @ [ LocalSet local ])
-                                        inlineLocals <- Map.add name (local, declared) inlineLocals
-                                    | _ -> ()
+                                let declarationCode = ResizeArray<WasmInstruction>()
+                                let mutable bodyType = Ty.Void
+                                let mutable rawBodyCode: WasmInstruction list = []
+                                inlineDepth <- inlineDepth + 1
 
-                                let compiledType, compiledCode = expression inlineLocals body
-                                bodyType <- compiledType
-                                rawBodyCode <- compiledCode
-                            finally
-                                inlineDepth <- inlineDepth - 1
+                                try
+                                    for statement in statements |> List.take (statements.Length - 1) do
+                                        match statement.Kind with
+                                        | Variable(name, typeRef, Some initial) ->
+                                            let declared = primitive expr.Span.Start typeRef
+                                            let actual, initialCode = expression inlineLocals initial
 
-                            if not (compatible ret bodyType) then
-                                abort
-                                    "E105"
-                                    ("Inlined function returned " + format bodyType + ", expected " + format ret)
-                                    expr.Span.Start
+                                            if not (compatible declared actual) then
+                                                abort
+                                                    "E105"
+                                                    ("Expected " + format declared + ", got " + format actual)
+                                                    statement.Span.Start
 
-                            let bodyCode =
-                                if automatic && isManaged bodyType then
-                                    List.ofSeq declarationCode
-                                    @ managedValueCode inlineLocals body bodyType rawBodyCode
+                                            let local = allocateLocal (storageType declared)
+                                            declarationCode.AddRange(initialCode @ [ LocalSet local ])
+                                            inlineLocals <- Map.add name (local, declared) inlineLocals
+                                        | StatementKind.Constant(name, typeRef, initial) ->
+                                            let declared = primitive expr.Span.Start typeRef
+                                            let actual, initialCode = expression inlineLocals initial
+
+                                            if not (compatible declared actual) then
+                                                abort
+                                                    "E105"
+                                                    ("Expected " + format declared + ", got " + format actual)
+                                                    statement.Span.Start
+
+                                            let local = allocateLocal (storageType declared)
+                                            declarationCode.AddRange(initialCode @ [ LocalSet local ])
+                                            inlineLocals <- Map.add name (local, declared) inlineLocals
+                                        | _ -> ()
+
+                                    let compiledType, compiledCode = expression inlineLocals body
+                                    bodyType <- compiledType
+                                    rawBodyCode <- compiledCode
+                                finally
+                                    inlineDepth <- inlineDepth - 1
+
+                                if not (compatible ret bodyType) then
+                                    abort
+                                        "E105"
+                                        ("Inlined function returned " + format bodyType + ", expected " + format ret)
+                                        expr.Span.Start
+
+                                let bodyCode =
+                                    if automatic && isManaged bodyType then
+                                        List.ofSeq declarationCode
+                                        @ managedValueCode inlineLocals body bodyType rawBodyCode
+                                    else
+                                        List.ofSeq declarationCode @ rawBodyCode
+
+                                let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
+                                let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
+
+                                if bodyType = Ty.Void then
+                                    Ty.Void, argumentCode @ bodyCode @ cleanup
+                                elif cleanup.IsEmpty then
+                                    bodyType, argumentCode @ bodyCode
                                 else
-                                    List.ofSeq declarationCode @ rawBodyCode
+                                    let resultLocal = allocateLocal (storageType bodyType)
 
-                            let cleanup = parts |> List.collect (fun (_, _, _, c) -> c) |> List.rev
-                            let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
-
-                            if bodyType = Ty.Void then
-                                Ty.Void, argumentCode @ bodyCode @ cleanup
-                            elif cleanup.IsEmpty then
-                                bodyType, argumentCode @ bodyCode
-                            else
-                                let resultLocal = allocateLocal (storageType bodyType)
-
-                                bodyType,
-                                argumentCode
-                                @ bodyCode
-                                @ [ LocalSet resultLocal ]
-                                @ cleanup
-                                @ [ LocalGet resultLocal ]
-                        | None ->
-                            let arguments, cleanup = argumentsCode locals args parameters
-                            ret, arguments @ [ instruction ] @ cleanup
+                                    bodyType,
+                                    argumentCode
+                                    @ bodyCode
+                                    @ [ LocalSet resultLocal ]
+                                    @ cleanup
+                                    @ [ LocalGet resultLocal ]
+                            | None ->
+                                let arguments, cleanup = argumentsCode locals args parameters
+                                ret, arguments @ [ instruction ] @ cleanup
                 | ColonCall({ Kind = Name alias }, name, args) when
                     Map.containsKey alias aliases && not (Map.containsKey alias locals)
                     ->
@@ -4731,9 +4686,7 @@ module WasmCompiler =
                     && not (Map.containsKey "set" aliases)
                     ->
                     Ty.Set Ty.Unknown, [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
-                | ColonCall(receiver, methodName, [ condition ]) when
-                    ignoreCaseEquals methodName "__FilterBy"
-                    ->
+                | ColonCall(receiver, methodName, [ condition ]) when ignoreCaseEquals methodName "__FilterBy" ->
                     let collectionType, collectionRawCode = expression locals receiver
 
                     let element =
@@ -4785,18 +4738,15 @@ module WasmCompiler =
                                           Span = value.Span },
                                         name
                                     )
-                                   Span = value.Span } : Expr)
+                                   Span = value.Span }
+                                : Expr)
                             | _ -> value
                         | Member(inner, field) -> rewritten (Member(rewriteFieldNames inner, field))
                         | Call(callee, arguments) ->
                             rewritten (Call(rewriteFieldNames callee, arguments |> List.map rewriteFieldNames))
                         | ColonCall(inner, methodName, arguments) ->
                             rewritten (
-                                ColonCall(
-                                    rewriteFieldNames inner,
-                                    methodName,
-                                    arguments |> List.map rewriteFieldNames
-                                )
+                                ColonCall(rewriteFieldNames inner, methodName, arguments |> List.map rewriteFieldNames)
                             )
                         | Table elements -> rewritten (Table(elements |> List.map rewriteFieldNames))
                         | Binary(operator, left, right) ->
@@ -4811,11 +4761,7 @@ module WasmCompiler =
                             rewritten (Interpolated(parts |> List.map mapPart))
                         | IfExpression(condition, yes, no) ->
                             rewritten (
-                                IfExpression(
-                                    rewriteFieldNames condition,
-                                    rewriteFieldNames yes,
-                                    rewriteFieldNames no
-                                )
+                                IfExpression(rewriteFieldNames condition, rewriteFieldNames yes, rewriteFieldNames no)
                             )
                         | SwitchExpression(discriminant, cases, defaultArm) ->
                             let mapCase (case: SwitchCase<Expr>) =
@@ -4874,21 +4820,21 @@ module WasmCompiler =
                         | _ ->
                             [ LocalGet tableLocal
                               LocalGet indexLocal
-                              TableGet (storageType element)
+                              TableGet(storageType element)
                               LocalSet itemLocal ]
 
                     let appendIndex =
-                        [ LocalGet resultTable;
-                          LoadNonNull(ValType.I32, 8);
-                          LocalGet resultLength;
-                          i32 4;
-                          Numeric(ValType.I32, NumericOp.Multiply);
-                          Numeric(ValType.I32, NumericOp.Add);
-                          LocalGet indexLocal;
-                          Store(ValType.I32, 0);
-                          LocalGet resultLength;
-                          i32 1;
-                          Numeric(ValType.I32, NumericOp.Add);
+                        [ LocalGet resultTable
+                          LoadNonNull(ValType.I32, 8)
+                          LocalGet resultLength
+                          i32 4
+                          Numeric(ValType.I32, NumericOp.Multiply)
+                          Numeric(ValType.I32, NumericOp.Add)
+                          LocalGet indexLocal
+                          Store(ValType.I32, 0)
+                          LocalGet resultLength
+                          i32 1
+                          Numeric(ValType.I32, NumericOp.Add)
                           LocalSet resultLength ]
 
                     Ty.Table Ty.Int,
@@ -4928,19 +4874,14 @@ module WasmCompiler =
                         Store(ValType.I32, 0)
                         LocalGet resultTable ]
                     @ collectionCleanup
-                | ColonCall(receiver, methodName, [ startArg; endArg ]) when
-                    ignoreCaseEquals methodName "__Slice"
-                    ->
+                | ColonCall(receiver, methodName, [ startArg; endArg ]) when ignoreCaseEquals methodName "__Slice" ->
                     let collectionType, rawCollectionCode = expression locals receiver
 
                     let element =
                         match collectionType with
                         | Ty.Table element -> element
                         | _ ->
-                            abort
-                                "E105"
-                                ("A slice requires a table, got " + format collectionType)
-                                receiver.Span.Start
+                            abort "E105" ("A slice requires a table, got " + format collectionType) receiver.Span.Start
 
                     let sourceLocal = allocateLocal ValType.I32
                     let startLocal = allocateLocal ValType.I32
@@ -4971,7 +4912,10 @@ module WasmCompiler =
                     ownedSourceCode
                     @ startCode
                     @ endCode
-                    @ [ (if automatic then SliceCreateAuto elementSize else SliceCreateManual elementSize) ]
+                    @ [ (if automatic then
+                             SliceCreateAuto elementSize
+                         else
+                             SliceCreateManual elementSize) ]
                 | ColonCall({ Kind = Name n }, methodName, args) when
                     (match Map.tryFind n locals with
                      | Some((local: WasmLocal), _) -> scalarizedSlices.ContainsKey local.Index
@@ -5002,8 +4946,8 @@ module WasmCompiler =
                             if boundsProven then
                                 []
                             else
-                                [ LocalGet indexLocal;
-                                  LocalGet info.LengthLocal;
+                                [ LocalGet indexLocal
+                                  LocalGet info.LengthLocal
                                   Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
                                 @ (if info.CheckGeneration then
                                        [ LocalGet info.SourceLocal
@@ -5018,10 +4962,10 @@ module WasmCompiler =
                         indexCode
                         @ [ LocalSet indexLocal ]
                         @ validation
-                        @ [ LocalGet info.DataLocal;
-                            LocalGet indexLocal;
-                            i32 elementSize;
-                            Numeric(ValType.I32, NumericOp.Multiply);
+                        @ [ LocalGet info.DataLocal
+                            LocalGet indexLocal
+                            i32 elementSize
+                            Numeric(ValType.I32, NumericOp.Multiply)
                             Numeric(ValType.I32, NumericOp.Add) ]
 
                     match info.ElementType, args with
@@ -5034,9 +4978,7 @@ module WasmCompiler =
                            else
                                copyRecord rname [ LocalGet addressLocal ] expr.Span.Start)
                     | _, [ indexArg ] when ignoreCaseEquals methodName "Get" ->
-                        let valueCode =
-                            prepare indexArg
-                            @ [ LoadNonNull(storageType info.ElementType, 0) ]
+                        let valueCode = prepare indexArg @ [ LoadNonNull(storageType info.ElementType, 0) ]
 
                         info.ElementType,
                         valueCode
@@ -5089,8 +5031,7 @@ module WasmCompiler =
                     let tag = [ LocalGet info.TagLocal ]
 
                     match info.ErrorType, methodName with
-                    | None, name when ignoreCaseEquals name "IsSome" ->
-                        Ty.Bool, tag
+                    | None, name when ignoreCaseEquals name "IsSome" -> Ty.Bool, tag
                     | None, name when ignoreCaseEquals name "IsNone" ->
                         Ty.Bool, tag @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
                     | None, name when ignoreCaseEquals name "Unwrap" ->
@@ -5098,8 +5039,7 @@ module WasmCompiler =
                         tag
                         @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
                         @ [ LocalGet info.ValueLocal ]
-                    | Some _, name when ignoreCaseEquals name "IsOk" ->
-                        Ty.Bool, tag
+                    | Some _, name when ignoreCaseEquals name "IsOk" -> Ty.Bool, tag
                     | Some _, name when ignoreCaseEquals name "IsErr" ->
                         Ty.Bool, tag @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
                     | Some _, name when ignoreCaseEquals name "Unwrap" ->
@@ -5108,10 +5048,7 @@ module WasmCompiler =
                         @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
                         @ [ LocalGet info.ValueLocal ]
                     | Some errorType, name when ignoreCaseEquals name "UnwrapErr" ->
-                        errorType,
-                        tag
-                        @ [ IfBlock([ Unreachable ], []) ]
-                        @ [ LocalGet info.ErrorLocal.Value ]
+                        errorType, tag @ [ IfBlock([ Unreachable ], []) ] @ [ LocalGet info.ErrorLocal.Value ]
                     | _ -> abort "E105" "Use result:IsOk/IsErr/Unwrap/UnwrapErr" expr.Span.Start
                 | ColonCall(receiver, name, args) ->
                     let objectName reference objectLiteral =
@@ -5171,6 +5108,7 @@ module WasmCompiler =
                         let indexLocal = allocateLocal ValType.I32
                         let sourceLocal = allocateLocal ValType.I32
                         let addressLocal = allocateLocal ValType.I32
+
                         let elementSize =
                             match element with
                             | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
@@ -5184,8 +5122,7 @@ module WasmCompiler =
 
                         let releaseReceiver () =
                             if receiverNeedsOwnership then
-                                [ LocalGet sliceLocal ]
-                                @ managedReleaseCode (Ty.Slice element) expr.Span.Start
+                                [ LocalGet sliceLocal ] @ managedReleaseCode (Ty.Slice element) expr.Span.Start
                             else
                                 []
 
@@ -5286,6 +5223,7 @@ module WasmCompiler =
                         || ignoreCaseEquals name "Find"
                         ->
                         let tableLocal = allocateLocal ValType.I32
+
                         let fields =
                             match element with
                             | Ty.Record rname -> recordFields rname expr.Span.Start
@@ -5296,11 +5234,7 @@ module WasmCompiler =
                             | Ty.Record _ -> true
                             | _ -> false
 
-                        let elementSize =
-                            if isRecord then
-                                4 * fields.Length
-                            else
-                                4
+                        let elementSize = if isRecord then 4 * fields.Length else 4
 
                         let receiverNeedsOwnership =
                             automatic
@@ -5310,8 +5244,7 @@ module WasmCompiler =
 
                         let releaseReceiver () =
                             if receiverNeedsOwnership then
-                                [ LocalGet tableLocal ]
-                                @ managedReleaseCode (Ty.Table element) expr.Span.Start
+                                [ LocalGet tableLocal ] @ managedReleaseCode (Ty.Table element) expr.Span.Start
                             else
                                 []
 
@@ -5397,8 +5330,7 @@ module WasmCompiler =
                                                 else
                                                     [])
                                         elif isManaged element then
-                                            [ LocalGet addressLocal
-                                              LoadNonNull(storageType element, 0) ]
+                                            [ LocalGet addressLocal; LoadNonNull(storageType element, 0) ]
                                             @ managedRetainCode element expr.Span.Start
                                             @ [ Drop(storageType element) ]
                                         else
@@ -5407,7 +5339,8 @@ module WasmCompiler =
                                     if retainFields.IsEmpty then
                                         []
                                     else
-                                        [ i32 0; LocalSet indexLocal
+                                        [ i32 0
+                                          LocalSet indexLocal
                                           WhileBlock(
                                               [ LocalGet indexLocal
                                                 LocalGet lengthLocal
@@ -5471,13 +5404,13 @@ module WasmCompiler =
                             let comparison =
                                 match element with
                                 | Ty.Record rname ->
-                                    [ LocalGet addressLocal; LocalSet leftLocal; LocalGet leftLocal; LocalGet itemLocal ]
+                                    [ LocalGet addressLocal
+                                      LocalSet leftLocal
+                                      LocalGet leftLocal
+                                      LocalGet itemLocal ]
                                     @ recordEqualCode rname leftLocal itemLocal expr.Span.Start
                                 | Ty.String ->
-                                    [ LocalGet addressLocal
-                                      Load(ValType.I32, 0)
-                                      LocalGet itemLocal
-                                      StringEqual ]
+                                    [ LocalGet addressLocal; Load(ValType.I32, 0); LocalGet itemLocal; StringEqual ]
                                 | _ ->
                                     [ LocalGet addressLocal
                                       Load(storageType element, 0)
@@ -5515,8 +5448,10 @@ module WasmCompiler =
                                       LocalSet addressLocal ]
                                     @ comparison
                                     @ [ IfBlock(
-                                            [ LocalGet indexLocal; LocalSet resultLocal
-                                              LocalGet lenLocal; LocalSet indexLocal ],
+                                            [ LocalGet indexLocal
+                                              LocalSet resultLocal
+                                              LocalGet lenLocal
+                                              LocalSet indexLocal ],
                                             []
                                         )
                                         LocalGet indexLocal
@@ -5528,10 +5463,7 @@ module WasmCompiler =
                             @ releaseReceiver ()
                             @ [ LocalGet resultLocal ]
                         | _ ->
-                            abort
-                                "E105"
-                                "Use table:Remove(index), table:Find(value), or table:Copy()"
-                                expr.Span.Start
+                            abort "E105" "Use table:Remove(index), table:Find(value), or table:Copy()" expr.Span.Start
                     | Some(Ty.Table(Ty.Record rname), value) ->
                         let fields = recordFields rname expr.Span.Start
                         let elementSize = 4 * fields.Length
@@ -5898,10 +5830,7 @@ module WasmCompiler =
                                 []
 
                         match args with
-                        | [ indexArg ] when
-                            ignoreCaseEquals name "Get"
-                            || ignoreCaseEquals name "GetUnchecked"
-                            ->
+                        | [ indexArg ] when ignoreCaseEquals name "Get" || ignoreCaseEquals name "GetUnchecked" ->
                             let unchecked = ignoreCaseEquals name "GetUnchecked"
                             let actualIndex, index = expression locals indexArg
 
@@ -5925,19 +5854,18 @@ module WasmCompiler =
 
                                 let provenBounds =
                                     match indexArg.Kind with
-                                    | Name indexName ->
-                                        safeTableBounds.Contains((tableAccess.Index, indexName))
+                                    | Name indexName -> safeTableBounds.Contains((tableAccess.Index, indexName))
                                     | _ -> false
 
                                 let getCode =
                                     tableSetup
                                     @ indexSetup
                                     @ [ (if unchecked || provenBounds then
-                                              TableGetInlineUnchecked(tableAccess, indexAccess, storageType element)
-                                          elif nonNullLocals.Contains tableAccess.Index then
-                                              TableGetInlineNonNull(tableAccess, indexAccess, storageType element)
-                                          else
-                                              TableGetInline(tableAccess, indexAccess, storageType element)) ]
+                                             TableGetInlineUnchecked(tableAccess, indexAccess, storageType element)
+                                         elif nonNullLocals.Contains tableAccess.Index then
+                                             TableGetInlineNonNull(tableAccess, indexAccess, storageType element)
+                                         else
+                                             TableGetInline(tableAccess, indexAccess, storageType element)) ]
 
                                 element, retainResult getCode
                             elif unchecked then
@@ -5955,8 +5883,7 @@ module WasmCompiler =
                                 @ releaseReceiver ()
                                 @ [ LocalGet resultLocal ]
                         | [ indexArg; itemArg ] when
-                            ignoreCaseEquals name "Set"
-                            || ignoreCaseEquals name "SetUnchecked"
+                            ignoreCaseEquals name "Set" || ignoreCaseEquals name "SetUnchecked"
                             ->
                             let unchecked = ignoreCaseEquals name "SetUnchecked"
                             let actualIndex, index = expression locals indexArg
@@ -6009,11 +5936,21 @@ module WasmCompiler =
                                     @ indexSetup
                                     @ itemSetup
                                     @ [ (if unchecked then
-                                              TableSetInlineUnchecked(tableAccess, indexAccess, itemAccess, storageType element)
-                                          elif nonNullLocals.Contains tableAccess.Index then
-                                              TableSetInlineNonNull(tableAccess, indexAccess, itemAccess, storageType element)
-                                          else
-                                              TableSetInline(tableAccess, indexAccess, itemAccess, storageType element)) ]
+                                             TableSetInlineUnchecked(
+                                                 tableAccess,
+                                                 indexAccess,
+                                                 itemAccess,
+                                                 storageType element
+                                             )
+                                         elif nonNullLocals.Contains tableAccess.Index then
+                                             TableSetInlineNonNull(
+                                                 tableAccess,
+                                                 indexAccess,
+                                                 itemAccess,
+                                                 storageType element
+                                             )
+                                         else
+                                             TableSetInline(tableAccess, indexAccess, itemAccess, storageType element)) ]
                                 elif unchecked then
                                     abort "E204" "table:SetUnchecked requires a simple table local" expr.Span.Start
                                 else
@@ -6128,8 +6065,8 @@ module WasmCompiler =
                                             LocalGet resizeIndex
                                             i32 1
                                             Numeric(ValType.I32, NumericOp.Add)
-                                            LocalSet resizeIndex ] )
-                                    ]
+                                            LocalSet resizeIndex ]
+                                      ) ]
                                 | _ -> []
 
                             Ty.Void,
@@ -6149,7 +6086,9 @@ module WasmCompiler =
                         let mapType = Ty.Map(keyType, valueType)
                         let keySuffix = if keyType = Ty.String then "string" else "int"
                         let mapLocal = allocateLocal ValType.I32
-                        let resultLocal = allocateLocal (if valueType = Ty.Float then ValType.F32 else ValType.I32)
+
+                        let resultLocal =
+                            allocateLocal (if valueType = Ty.Float then ValType.F32 else ValType.I32)
 
                         let receiverNeedsOwnership =
                             automatic
@@ -6176,11 +6115,10 @@ module WasmCompiler =
                             let resultCode =
                                 if valueType = Ty.Float then
                                     [ Reinterpret(ValType.I32, ValType.F32) ]
+                                else if automatic && isManaged valueType then
+                                    managedRetainCode valueType expr.Span.Start
                                 else
-                                    if automatic && isManaged valueType then
-                                        managedRetainCode valueType expr.Span.Start
-                                    else
-                                        []
+                                    []
 
                             valueType,
                             value
@@ -6427,10 +6365,7 @@ module WasmCompiler =
                              | Name optionName when optionSafeNames.Contains optionName -> ()
                              | _ when owner.IsSome -> ()
                              | _ ->
-                                 abort
-                                     "E226"
-                                     "option:Unwrap() requires a dominating x:IsSome() check"
-                                     expr.Span.Start)
+                                 abort "E226" "option:Unwrap() requires a dominating x:IsSome() check" expr.Span.Start)
 
                             payload,
                             value
@@ -6494,11 +6429,7 @@ module WasmCompiler =
                             (match receiver.Kind with
                              | Name resultName when optionSafeNames.Contains resultName -> ()
                              | _ when owner.IsSome -> ()
-                             | _ ->
-                                 abort
-                                     "E226"
-                                     "result:Unwrap() requires a dominating x:IsOk() check"
-                                     expr.Span.Start)
+                             | _ -> abort "E226" "result:Unwrap() requires a dominating x:IsOk() check" expr.Span.Start)
 
                             okType,
                             value
@@ -7309,7 +7240,11 @@ module WasmCompiler =
                         else
                             expression locals expr
 
-                    if (match actual with Ty.Result _ -> true | _ -> false) then
+                    if
+                        (match actual with
+                         | Ty.Result _ -> true
+                         | _ -> false)
+                    then
                         abort "E225" "Unused result value; inspect it or explicitly assign it to '_'" expr.Span.Start
 
                     if automatic && isManaged actual then
@@ -7382,8 +7317,7 @@ module WasmCompiler =
                             restoreGuardNames ()
 
                     let _, nextOffset, yesCode, yesData = yesResult
-                    let _, finalOffset, noCode, finalData =
-                        block locals nextOffset yesData noLoops no
+                    let _, finalOffset, noCode, finalData = block locals nextOffset yesData noLoops no
 
                     let branchCode =
                         match constantCondition with
@@ -7431,10 +7365,7 @@ module WasmCompiler =
                      | Variable(_, counterType, _)
                      | StatementKind.Constant(_, counterType, _) ->
                          if owner.IsNone && primitive initial.Span.Start counterType = Ty.Float then
-                             abort
-                                 "E118"
-                                 "A for-loop counter must be int, not float"
-                                 initial.Span.Start
+                             abort "E118" "A for-loop counter must be int, not float" initial.Span.Start
                      | _ -> ())
 
                     validateLoopAllocation body
@@ -7485,7 +7416,9 @@ module WasmCompiler =
                     let provenBoundsTarget =
                         match initial.Kind, condition.Kind, increment.Kind with
                         | Variable(counter, _, Some { Kind = Integer 0 }),
-                          Binary("<", { Kind = Name conditionCounter }, { Kind = Member({ Kind = Name sliceName }, "Length") }),
+                          Binary("<",
+                                 { Kind = Name conditionCounter },
+                                 { Kind = Member({ Kind = Name sliceName }, "Length") }),
                           CompoundAssignment({ Kind = Name incrementCounter }, "+", { Kind = Integer 1 }) when
                             counter = conditionCounter
                             && counter = incrementCounter
@@ -7573,19 +7506,14 @@ module WasmCompiler =
                     validateLoopRecordCopy body
 
                     let sp = statement.Span
-                    let expr (kind: ExprKind): Expr = { Kind = kind; Span = sp }
-                    let stmt (kind: StatementKind): Statement = { Kind = kind; Span = sp }
+                    let expr (kind: ExprKind) : Expr = { Kind = kind; Span = sp }
+                    let stmt (kind: StatementKind) : Statement = { Kind = kind; Span = sp }
+
                     let tableName =
-                        "__ys_forin_table_"
-                        + string sp.Start.Line
-                        + "_"
-                        + string sp.Start.Column
+                        "__ys_forin_table_" + string sp.Start.Line + "_" + string sp.Start.Column
 
                     let indexName =
-                        "__ys_forin_index_"
-                        + string sp.Start.Line
-                        + "_"
-                        + string sp.Start.Column
+                        "__ys_forin_index_" + string sp.Start.Line + "_" + string sp.Start.Column
 
                     let tableRef = expr (Name tableName)
 
@@ -7612,6 +7540,7 @@ module WasmCompiler =
                     let synthetic: Statement =
                         { Kind = StatementKind.If(expr (Boolean true), [ tableDeclaration; loop ], [])
                           Span = statement.Span }
+
                     let synLocals, synOffset, synCode, synData =
                         statementCompile (locals, offset, data) loops synthetic
 
@@ -7620,7 +7549,9 @@ module WasmCompiler =
                     let rawLocals, rawOffset, rawCode, rawData =
                         statementCore (locals, offset, [], data) loops inner
 
-                    let _, wrapped = weaveDao locals statement.Span.Start tableName operation Ty.Void rawCode None
+                    let _, wrapped =
+                        weaveDao locals statement.Span.Start tableName operation Ty.Void rawCode None
+
                     rawLocals, rawOffset, code @ wrapped, rawData
                 | While(condition, body) ->
                     let label = pendingLoopLabel.Value
@@ -7693,10 +7624,7 @@ module WasmCompiler =
                             else
                                 []
 
-                        locals,
-                        offset,
-                        code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
-                        data
+                        locals, offset, code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ], data
                 | BreakLabel(label, value) ->
                     match findLoopTarget (Some label) loops with
                     | None -> abort "E208" ("Unknown break label #" + label) statement.Span.Start
@@ -7735,11 +7663,7 @@ module WasmCompiler =
                                 "E105"
                                 "A value may only be supplied when breaking out of a value block"
                                 statement.Span.Start
-                        | None, None ->
-                            locals,
-                            offset,
-                            code @ cleanup @ [ LoopBreak target.BreakDepth ],
-                            data
+                        | None, None -> locals, offset, code @ cleanup @ [ LoopBreak target.BreakDepth ], data
                 | ContinueLabel label ->
                     match findLoopTarget (Some label) loops with
                     | None -> abort "E208" ("Unknown continue label #" + label) statement.Span.Start
@@ -7752,10 +7676,7 @@ module WasmCompiler =
                             else
                                 []
 
-                        locals,
-                        offset,
-                        code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ],
-                        data
+                        locals, offset, code @ cleanup @ [ LoopContinue target.ContinueDepth.Value ], data
                 | Labeled(label, inner) ->
                     let savedLabel = pendingLoopLabel.Value
                     pendingLoopLabel.Value <- Some label
@@ -7830,9 +7751,7 @@ module WasmCompiler =
                                 | _ -> false
 
                             match t, initial.Kind with
-                            | Ty.Option payload, Call({ Kind = Name ctor }, args) when
-                                scalarPayloadType payload
-                                ->
+                            | Ty.Option payload, Call({ Kind = Name ctor }, args) when scalarPayloadType payload ->
                                 let make () =
                                     let tagLocal = allocateLocal ValType.I32
                                     let valueLocal = allocateLocal (storageType payload)
@@ -7867,8 +7786,7 @@ module WasmCompiler =
                                 else
                                     None
                             | Ty.Result(okType, errorType), Call({ Kind = Name ctor }, args) when
-                                scalarPayloadType okType
-                                && scalarPayloadType errorType
+                                scalarPayloadType okType && scalarPayloadType errorType
                                 ->
                                 let make () =
                                     let tagLocal = allocateLocal ValType.I32
@@ -7933,7 +7851,10 @@ module WasmCompiler =
                                         then
                                             abort
                                                 "E105"
-                                                ("Expected table<" + format declaredElement + ">, got " + format sourceType)
+                                                ("Expected table<"
+                                                 + format declaredElement
+                                                 + ">, got "
+                                                 + format sourceType)
                                                 initial.Span.Start
 
                                         sourceElement
@@ -7943,8 +7864,7 @@ module WasmCompiler =
                                             ("A slice requires a table, got " + format sourceType)
                                             initial.Span.Start
 
-                                let element =
-                                    if element = Ty.Unknown then declaredElement else element
+                                let element = if element = Ty.Unknown then declaredElement else element
 
                                 let sourceLocal = allocateLocal ValType.I32
                                 let dataLocal = allocateLocal ValType.I32
@@ -8071,7 +7991,9 @@ module WasmCompiler =
                                                     LocalGet lenLocal
                                                     Numeric(ValType.I32, NumericOp.GreaterOrEqual) ]
                                                 @ [ IfBlock([ Unreachable ], []) ]
-                                                @ [ LocalGet indexLocal; i32 0; Numeric(ValType.I32, NumericOp.LessThan) ]
+                                                @ [ LocalGet indexLocal
+                                                    i32 0
+                                                    Numeric(ValType.I32, NumericOp.LessThan) ]
                                                 @ [ IfBlock([ Unreachable ], []) ]
                                                 @ [ LocalGet tableLocal
                                                     Load(ValType.I32, 8)
@@ -8581,7 +8503,11 @@ module WasmCompiler =
                         else
                             expression locals expr
 
-                    if (match actual with Ty.Result _ -> true | _ -> false) then
+                    if
+                        (match actual with
+                         | Ty.Result _ -> true
+                         | _ -> false)
+                    then
                         abort "E225" "Unused result value; inspect it or explicitly assign it to '_'" expr.Span.Start
 
                     if automatic && isManaged actual then
@@ -8713,8 +8639,7 @@ module WasmCompiler =
                             |> List.collect (fun entry ->
                                 entry.Aspect.Advices
                                 |> List.filter (fun advice ->
-                                    advice.AdviceKind = AfterThrowing
-                                    && equivalent advice.Operation operation)
+                                    advice.AdviceKind = AfterThrowing && equivalent advice.Operation operation)
                                 |> List.collect (fun advice -> compileRegular advice.Body))
 
                         let guardedRaw =
@@ -8722,10 +8647,7 @@ module WasmCompiler =
                                 rawCode
                             else
                                 match precheck with
-                                | Some check ->
-                                    check
-                                    @ [ IfBlock(failureAdvices @ [ Unreachable ], []) ]
-                                    @ rawCode
+                                | Some check -> check @ [ IfBlock(failureAdvices @ [ Unreachable ], []) ] @ rawCode
                                 | None ->
                                     abort
                                         "E238"
@@ -8779,13 +8701,9 @@ module WasmCompiler =
                                 |> List.filter (fun advice -> equivalent advice.Operation operation)
 
                             let ofKind kind =
-                                applicable
-                                |> List.filter (fun advice -> advice.AdviceKind = kind)
+                                applicable |> List.filter (fun advice -> advice.AdviceKind = kind)
 
-                            if
-                                not automatic
-                                && (operation = Read || operation = Write)
-                            then
+                            if not automatic && (operation = Read || operation = Write) then
                                 for advice in applicable do
                                     let _, allocation, _, _ = daoFindStateOrAllocation advice.Body
 
@@ -8800,7 +8718,10 @@ module WasmCompiler =
                                         abort
                                             "E248"
                                             "DAOP advice for a hot Read/Write operation in manual ownership mode must not allocate"
-                                            (if allocation.IsSome then allocation.Value else advice.Span.Start)
+                                            (if allocation.IsSome then
+                                                 allocation.Value
+                                             else
+                                                 advice.Span.Start)
 
                             if resultType <> Ty.Void then
                                 for advice in ofKind Around do
@@ -8811,18 +8732,14 @@ module WasmCompiler =
                                             advice.Span.Start
 
                             let before =
-                                ofKind Before
-                                |> List.collect (fun advice -> compileRegular advice.Body)
+                                ofKind Before |> List.collect (fun advice -> compileRegular advice.Body)
 
                             let arounds = ofKind Around
 
                             let afterReturning =
-                                ofKind AfterReturning
-                                |> List.collect (fun advice -> compileRegular advice.Body)
+                                ofKind AfterReturning |> List.collect (fun advice -> compileRegular advice.Body)
 
-                            let after =
-                                ofKind After
-                                |> List.collect (fun advice -> compileRegular advice.Body)
+                            let after = ofKind After |> List.collect (fun advice -> compileRegular advice.Body)
 
                             let withAround =
                                 List.foldBack (fun advice current -> compileAround advice current) arounds inner
@@ -8846,7 +8763,8 @@ module WasmCompiler =
                                     entry.Conditions
                                     |> List.reduce (fun left right ->
                                         ({ Kind = Binary("&&", left, right)
-                                           Span = left.Span } : Expr))
+                                           Span = left.Span }
+                                        : Expr))
 
                                 let conditionType, conditionCode = expression locals combined
 
@@ -8892,11 +8810,7 @@ module WasmCompiler =
                           LocalSet resultLocal
                           WhileBlock([ LocalGet flagLocal ], bodyCode @ [ Unreachable ])
                           LocalGet resultLocal ]
-                    | _ ->
-                        abort
-                            "E204"
-                            "Only labeled blocks can be lowered as value blocks"
-                            expr.Span.Start
+                    | _ -> abort "E204" "Only labeled blocks can be lowered as value blocks" expr.Span.Start
 
             try
                 let parameterNames = main.Parameters |> List.map (fun p -> p.Name)
@@ -8930,7 +8844,8 @@ module WasmCompiler =
                         abort "E220" ("Variable '" + n + "' shadows an outer declaration") s.Span.Start
                     | _ -> ()
 
-                let daoBoundParameters = System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+                let daoBoundParameters =
+                    System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
 
                 for parameter in main.Parameters do
                     match parameter.Dao with
@@ -8945,8 +8860,7 @@ module WasmCompiler =
                                 "A DAOP contract can only be bound to a table<T> parameter"
                                 parameter.Span.Start
 
-                        let entries =
-                            resolveDaoBinding parameter.Name parameterType parameter.Span binding
+                        let entries = resolveDaoBinding parameter.Name parameterType parameter.Span binding
 
                         if not entries.IsEmpty then
                             daoBindings.[parameter.Name] <- { Entries = entries }
@@ -9063,12 +8977,13 @@ module WasmCompiler =
                     statements
                     |> List.collect (fun s ->
                         match s.Kind with
-                        | Variable(n, typeRef, _)
-                            when not (Set.contains n assigned)
-                                 && (match typeRef with
-                                     | MapType _
-                                     | SetType _ -> false
-                                     | _ -> true) ->
+                        | Variable(n, typeRef, _) when
+                            not (Set.contains n assigned)
+                            && (match typeRef with
+                                | MapType _
+                                | SetType _ -> false
+                                | _ -> true)
+                            ->
                             [ diagnostic "E217" ("var '" + n + "' is never reassigned; use const") s.Span.Start ]
                         | If(_, yes, no) -> unmodifiedVars yes assigned @ unmodifiedVars no assigned
                         | While(_, body) -> unmodifiedVars body assigned
@@ -9086,7 +9001,8 @@ module WasmCompiler =
                         | Labeled(_, inner) -> unmodifiedVars [ inner ] assigned
                         | _ -> [])
 
-                let violations = unmodifiedVars rewrittenBody (Set.ofList (assignedList rewrittenBody))
+                let violations =
+                    unmodifiedVars rewrittenBody (Set.ofList (assignedList rewrittenBody))
 
                 if not violations.IsEmpty then
                     abortAll violations
@@ -9226,8 +9142,7 @@ module WasmCompiler =
                     |> List.exists (fun case -> List.exists check case.Values || check case.Arm))
                 || (defaultArm |> Option.exists check)
             | RecordLiteral(_, fields) -> fields |> List.exists (fun (_, value) -> check value)
-            | Lambda(parameters, body) ->
-                (parameters |> List.exists (snd >> typeRef)) || check body
+            | Lambda(parameters, body) -> (parameters |> List.exists (snd >> typeRef)) || check body
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
             | PipeVariant _ -> false
             | DaoReset(receiver, _) -> check receiver
@@ -9258,9 +9173,7 @@ module WasmCompiler =
                 || checkStatement increment
                 || List.exists checkStatement body
             | StatementKind.ForIn(_, itemType, collection, body) ->
-                typeRef itemType
-                || expression collection
-                || List.exists checkStatement body
+                typeRef itemType || expression collection || List.exists checkStatement body
             | StatementKind.DaoWrapped(_, _, inner) -> checkStatement inner
             | StatementKind.Switch(discriminant, cases, defaultBody) ->
                 expression discriminant
@@ -9502,7 +9415,8 @@ module WasmCompiler =
                                             (fun contexts ->
                                                 match resolveBindings packages { Members = package.Imports } with
                                                 | Error diagnostics -> Error diagnostics
-                                                | Ok importBindings -> Ok(Map.add reference importBindings contexts))
+                                                | Ok importBindings ->
+                                                    Ok(Map.add reference importBindings contexts))
                                             state)
                                     (Ok Map.empty)
 
@@ -9640,14 +9554,18 @@ module WasmCompiler =
 
                                             let strictErrors =
                                                 strictDiagnostics
-                                                |> List.filter (fun diagnostic -> diagnostic.Severity = Severity.Error)
+                                                |> List.filter (fun diagnostic ->
+                                                    diagnostic.Severity = Severity.Error)
 
                                             let strictWarnings =
                                                 strictDiagnostics
-                                                |> List.filter (fun diagnostic -> diagnostic.Severity = Severity.Warning)
+                                                |> List.filter (fun diagnostic ->
+                                                    diagnostic.Severity = Severity.Warning)
 
                                             if strictErrors.IsEmpty then
-                                                Ok { pruned with Warnings = strictWarnings }
+                                                Ok
+                                                    { pruned with
+                                                        Warnings = strictWarnings }
                                             else
                                                 Error strictErrors)))))))
 

@@ -75,23 +75,24 @@ module WasmPackages =
 
     do
         typImpl.Value <-
-            (nested
-                ((keyword "table" >>. between (symbol "<") (symbol ">") typ) |>> TableType
-                 <|> (keyword "map"
-                      >>. between
-                          (symbol "<")
-                          (symbol ">")
-                          (pipe2 typ (symbol "," >>. typ) (fun keyType valueType -> keyType, valueType))
-                      |>> MapType)
-                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typ |>> SetType)
-                 <|> (keyword "option" >>. between (symbol "<") (symbol ">") typ |>> OptionType)
-                 <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typ |>> SliceType)
-                 <|> (keyword "result"
-                      >>. between
-                          (symbol "<")
-                          (symbol ">")
-                          (pipe2 typ (symbol "," >>. typ) (fun okType errorType -> okType, errorType))
-                      |>> ResultType)))
+            (nested (
+                (keyword "table" >>. between (symbol "<") (symbol ">") typ) |>> TableType
+                <|> (keyword "map"
+                     >>. between
+                             (symbol "<")
+                             (symbol ">")
+                             (pipe2 typ (symbol "," >>. typ) (fun keyType valueType -> keyType, valueType))
+                     |>> MapType)
+                <|> (keyword "set" >>. between (symbol "<") (symbol ">") typ |>> SetType)
+                <|> (keyword "option" >>. between (symbol "<") (symbol ">") typ |>> OptionType)
+                <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typ |>> SliceType)
+                <|> (keyword "result"
+                     >>. between
+                             (symbol "<")
+                             (symbol ">")
+                             (pipe2 typ (symbol "," >>. typ) (fun okType errorType -> okType, errorType))
+                     |>> ResultType)
+            ))
             <|> (sepBy1 identifier (symbol ".") |>> NamedType)
 
     let private parameter = pipe2 (identifier .>> symbol ":") typ (fun n t -> n, t)

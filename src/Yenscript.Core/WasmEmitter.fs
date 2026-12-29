@@ -110,8 +110,7 @@ module WasmEmitter =
             |> List.exists (function
                 | instruction when predicate instruction -> true
                 | IfValue(_, yes, no)
-                | IfBlock(yes, no) ->
-                    containsInstruction predicate yes || containsInstruction predicate no
+                | IfBlock(yes, no) -> containsInstruction predicate yes || containsInstruction predicate no
                 | WhileBlock(condition, body) ->
                     containsInstruction predicate condition || containsInstruction predicate body
                 | ForBlock(condition, body, step) ->
@@ -381,9 +380,11 @@ module WasmEmitter =
                     + store
                 | TableGrow elementSize -> "    i32.const " + string elementSize + "\n    call $table_grow"
                 | TableRemove elementSize -> "    i32.const " + string elementSize + "\n    call $table_remove"
-                | TableCopyPayload elementSize -> "    i32.const " + string elementSize + "\n    call $table_copy_payload"
+                | TableCopyPayload elementSize ->
+                    "    i32.const " + string elementSize + "\n    call $table_copy_payload"
                 | SliceCreateAuto elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_auto"
-                | SliceCreateManual elementSize -> "    i32.const " + string elementSize + "\n    call $slice_create_manual"
+                | SliceCreateManual elementSize ->
+                    "    i32.const " + string elementSize + "\n    call $slice_create_manual"
                 | SliceRelease elementSize -> "    i32.const " + string elementSize + "\n    call $slice_release"
                 | TableResize elementSize -> "    i32.const " + string elementSize + "\n    call $table_resize"
                 | TableFreePayload elementSize ->
@@ -753,10 +754,22 @@ module WasmEmitter =
                     WasmBuiltins.functions
 
             baseFunctions
-            + (if needsTableRemove then WasmBuiltins.tableRemoveFunction else "")
-            + (if needsTableCopy then WasmBuiltins.tableCopyFunction else "")
-            + (if needsSliceCreate then WasmBuiltins.sliceCreateFunctions else "")
-            + (if needsSliceRelease then WasmBuiltins.sliceReleaseFunction else "")
+            + (if needsTableRemove then
+                   WasmBuiltins.tableRemoveFunction
+               else
+                   "")
+            + (if needsTableCopy then
+                   WasmBuiltins.tableCopyFunction
+               else
+                   "")
+            + (if needsSliceCreate then
+                   WasmBuiltins.sliceCreateFunctions
+               else
+                   "")
+            + (if needsSliceRelease then
+                   WasmBuiltins.sliceReleaseFunction
+               else
+                   "")
 
         let jsonFunctions =
             let usesJson =
@@ -771,7 +784,10 @@ module WasmEmitter =
                 WasmJson.functions
 
         let mapFunctions =
-            if ir.Hosts |> List.exists (fun h -> h.Module = "__yenscript" && h.Name.StartsWith("map_")) then
+            if
+                ir.Hosts
+                |> List.exists (fun h -> h.Module = "__yenscript" && h.Name.StartsWith("map_"))
+            then
                 (if ir.AutomaticOwnership then
                      WasmMaps.managedPrelude
                  else

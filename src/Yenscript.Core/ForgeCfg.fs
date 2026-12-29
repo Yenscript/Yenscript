@@ -23,7 +23,9 @@ module ForgeCfg =
           Exit: int }
 
     let build (function': WasmFunction) =
-        let instructionLists = System.Collections.Generic.Dictionary<int, ResizeArray<WasmInstruction>>()
+        let instructionLists =
+            System.Collections.Generic.Dictionary<int, ResizeArray<WasmInstruction>>()
+
         let successorLists = System.Collections.Generic.Dictionary<int, ResizeArray<int>>()
         let kinds = System.Collections.Generic.Dictionary<int, BlockKind>()
         let paths = System.Collections.Generic.Dictionary<int, int list>()
@@ -163,12 +165,7 @@ module ForgeCfg =
         let mutable dominators =
             reachable
             |> Set.toList
-            |> List.map (fun id ->
-                id,
-                (if id = cfg.Entry then
-                     Set.singleton id
-                 else
-                     reachable))
+            |> List.map (fun id -> id, (if id = cfg.Entry then Set.singleton id else reachable))
             |> Map.ofList
 
         let mutable changed = true
@@ -188,7 +185,9 @@ module ForgeCfg =
                         | [] -> Set.empty
                         | first :: rest ->
                             rest
-                            |> List.fold (fun state predecessor -> Set.intersect state dominators.[predecessor]) dominators.[first]
+                            |> List.fold
+                                (fun state predecessor -> Set.intersect state dominators.[predecessor])
+                                dominators.[first]
 
                     let next = Set.add id intersected
                     let previous = dominators.[id]

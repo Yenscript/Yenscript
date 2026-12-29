@@ -17,16 +17,24 @@ public static class Program
         {
             Description = "Optional external wat2wasm executable; defaults to the embedded WABT 1.0.42 binary."
         };
+        var hideCascades = new Option<bool>("--hide-cascades")
+        {
+            Description = "Show only root/independent diagnostics and hide cascading errors."
+        };
         build.Arguments.Add(source);
         build.Options.Add(output);
         build.Options.Add(assembler);
+        build.Options.Add(hideCascades);
         build.SetAction((parse, token) => WasmBuildCommand.RunAsync(parse.GetValue(source)!,
-            parse.GetValue(output)!, parse.GetValue(assembler), Console.Error, token, Console.Error));
+            parse.GetValue(output)!, parse.GetValue(assembler), Console.Error, token, Console.Error,
+            !parse.GetValue(hideCascades)));
         root.Subcommands.Add(build);
         var check = new Command("check", "Parse, type-check and lower without assembling or writing files.");
         var checkSource = new Argument<string>("file.ys");
         check.Arguments.Add(checkSource);
-        check.SetAction(parse => WasmBuildCommand.Check(parse.GetValue(checkSource)!, Console.Error, Console.Error));
+        check.Options.Add(hideCascades);
+        check.SetAction(parse => WasmBuildCommand.Check(
+            parse.GetValue(checkSource)!, Console.Error, Console.Error, !parse.GetValue(hideCascades)));
         root.Subcommands.Add(check);
         return await root.Parse(args).InvokeAsync();
     }

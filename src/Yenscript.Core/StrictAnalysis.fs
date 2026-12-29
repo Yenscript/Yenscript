@@ -97,8 +97,7 @@ module StrictAnalysis =
             for scope in scopes do
                 for (id, _) in scope do
                     match views.TryGetValue(id) with
-                    | true, boundTable when boundTable = tableName ->
-                        invalidated.[id].Value <- true
+                    | true, boundTable when boundTable = tableName -> invalidated.[id].Value <- true
                     | _ -> ()
 
         let readName name (span: SourceSpan) =
@@ -108,10 +107,7 @@ module StrictAnalysis =
 
                 match invalidated.TryGetValue(id) with
                 | true, flag when flag.Value && reportedInvalid.Add(id) ->
-                    add
-                        "E224"
-                        ("View '" + name + "' is used after its table was resized or appended")
-                        span
+                    add "E224" ("View '" + name + "' is used after its table was resized or appended") span
                 | _ -> ()
             | None -> ()
 
@@ -233,10 +229,7 @@ module StrictAnalysis =
                 arguments |> List.iter walkExpr
 
                 match receiver.Kind with
-                | Name tableName when
-                    ignoreCaseEquals methodName "Append"
-                    || ignoreCaseEquals methodName "Resize"
-                    ->
+                | Name tableName when ignoreCaseEquals methodName "Append" || ignoreCaseEquals methodName "Resize" ->
                     invalidateViews tableName
                 | _ -> ()
             | Table elements -> elements |> List.iter walkExpr
@@ -264,8 +257,10 @@ module StrictAnalysis =
             | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, value) -> walkExpr value)
             | Lambda(parameters, body) ->
                 pushScope ()
+
                 for (name, _) in parameters do
                     declare name expr.Span false None |> ignore
+
                 walkExpr body
                 popScope ()
             | Intrinsic _ -> ()
@@ -296,9 +291,7 @@ module StrictAnalysis =
                             declaration.Span
                     )
                 else
-                    diagnostics.Add(
-                        warning "E221" ("Unused variable '" + declaration.Name + "'") declaration.Span
-                    )
+                    diagnostics.Add(warning "E221" ("Unused variable '" + declaration.Name + "'") declaration.Span)
 
     let private collectIdentifiers (syntax: CompilationUnit) =
         let identifiers = HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -363,6 +356,7 @@ module StrictAnalysis =
                 for (name, typeRef) in parameters do
                     identifiers.Add(name) |> ignore
                     addTypeRef typeRef
+
                 addExpr body
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.iter addTypeRef
             | PipeVariant _ -> ()
@@ -423,7 +417,9 @@ module StrictAnalysis =
             | DaoAspectList names -> names |> List.iter (fun name -> identifiers.Add(name) |> ignore)
             | DaoGroup(aspectName, operations, _) ->
                 identifiers.Add(aspectName) |> ignore
-                operations |> List.iter (fun (tableName, _, _) -> identifiers.Add(tableName) |> ignore)
+
+                operations
+                |> List.iter (fun (tableName, _, _) -> identifiers.Add(tableName) |> ignore)
             | DaoAdd(left, aspectName)
             | DaoRemove(left, aspectName) ->
                 addDaoBinding left
@@ -456,7 +452,9 @@ module StrictAnalysis =
             | Statement statement -> addStatement statement
             | Aspect aspect ->
                 identifiers.Add(aspect.Name) |> ignore
-                aspect.Advices |> List.iter (fun advice -> advice.Body |> List.iter addStatement)
+
+                aspect.Advices
+                |> List.iter (fun advice -> advice.Body |> List.iter addStatement)
             | OwnershipDirective _
             | UncheckedArithmeticDirective _
             | UsingPackage _

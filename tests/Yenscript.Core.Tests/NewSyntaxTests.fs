@@ -70,17 +70,11 @@ module NewSyntaxTests =
 
     [<Fact>]
     let ``type query rejects unknown fields and missing enum variants`` () =
-        expectCode
-            "E106"
-            "record Enemy { hp: int; } fn main() { const x: string = #fieldType(Enemy, \"missing\"); }"
+        expectCode "E106" "record Enemy { hp: int; } fn main() { const x: string = #fieldType(Enemy, \"missing\"); }"
 
-        expectCode
-            "E105"
-            "fn main() { const x: string = #variants(int); }"
+        expectCode "E105" "fn main() { const x: string = #variants(int); }"
 
-        expectCode
-            "E106"
-            "fn main() { const x: int = #doesNotExist(int); }"
+        expectCode "E106" "fn main() { const x: int = #doesNotExist(int); }"
 
     [<Fact>]
     let ``system dependent intrinsics are not part of the language`` () =
@@ -97,12 +91,14 @@ module NewSyntaxTests =
         |> ignore
 
         expectCode "E208" "fn main() { for (var i: int = 0; i < 2; i += 1) { break #missing; } }"
-        expectCode "E112" "fn main() { #same: for (var i: int = 0; i < 2; i += 1) { #same: while (true) { break #same; } } }"
+
+        expectCode
+            "E112"
+            "fn main() { #same: for (var i: int = 0; i < 2; i += 1) { #same: while (true) { break #same; } } }"
 
     [<Fact>]
     let ``labeled value blocks require int break values`` () =
-        compileOk
-            "fn main() { const value: int = #answer: { if (true) { break #answer 10; } break #answer -1; }; }"
+        compileOk "fn main() { const value: int = #answer: { if (true) { break #answer 10; } break #answer -1; }; }"
         |> ignore
 
         expectCode "E105" "fn main() { const value: int = #answer: { break #answer \"no\"; }; }"
@@ -130,7 +126,9 @@ module NewSyntaxTests =
 
         Assert.Contains("$f0_main", wat)
 
-        expectCode "E105" "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 1 } }; const x: table<int> = enemies[|> hp]; }"
+        expectCode
+            "E105"
+            "record Enemy { hp: int; } fn main() { const enemies: table<Enemy> = { Enemy { hp: 1 } }; const x: table<int> = enemies[|> hp]; }"
 
     [<Fact>]
     let ``local slice is scalarized without descriptor allocation`` () =
@@ -156,9 +154,7 @@ module NewSyntaxTests =
             "E214"
             "enum Mode { Idle; Run; } fn f(mode: Mode): int { return switch (mode) { |> Idle => 1 }; } fn main() {}"
 
-        expectCode
-            "E105"
-            "fn f(value: int): int { return switch (value) { |> Run => 1 }; } fn main() {}"
+        expectCode "E105" "fn f(value: int): int { return switch (value) { |> Run => 1 }; } fn main() {}"
 
         expectCode
             "E106"

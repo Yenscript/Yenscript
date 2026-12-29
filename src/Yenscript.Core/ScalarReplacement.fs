@@ -95,9 +95,7 @@ module ScalarReplacement =
             | Boolean _
             | Null -> ()
             | Name name -> increment totalRefs name
-            | Member({ Kind = Name name }, fieldName) when
-                sliceMode && ignoreCaseEquals fieldName "Length"
-                ->
+            | Member({ Kind = Name name }, fieldName) when sliceMode && ignoreCaseEquals fieldName "Length" ->
                 increment allowedRefs name
             | Member(receiver, _) -> walkExpr receiver
             | Call(callee, arguments) ->
@@ -137,6 +135,7 @@ module ScalarReplacement =
             | Lambda(parameters, body) ->
                 for (name, _) in parameters do
                     increment declared name
+
                 walkExpr body
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
@@ -152,8 +151,15 @@ module ScalarReplacement =
 
         for KeyValue(name, declarationCount) in declared do
             if declarationCount = 1 then
-                let refs = match totalRefs.TryGetValue name with | true, value -> value | _ -> 0
-                let allowed = match allowedRefs.TryGetValue name with | true, value -> value | _ -> 0
+                let refs =
+                    match totalRefs.TryGetValue name with
+                    | true, value -> value
+                    | _ -> 0
+
+                let allowed =
+                    match allowedRefs.TryGetValue name with
+                    | true, value -> value
+                    | _ -> 0
 
                 if allowed > 0 && refs = 0 then
                     candidates.Add name |> ignore
@@ -161,12 +167,10 @@ module ScalarReplacement =
         candidates
 
     /// Names whose only uses are slice methods and `.Length`.
-    let sliceCandidateNames (functionDecl: FunctionDeclaration) =
-        candidateNamesFor true functionDecl
+    let sliceCandidateNames (functionDecl: FunctionDeclaration) = candidateNamesFor true functionDecl
 
     /// Names whose only uses are option/result tag and payload methods.
-    let candidateNames (functionDecl: FunctionDeclaration) =
-        candidateNamesFor false functionDecl
+    let candidateNames (functionDecl: FunctionDeclaration) = candidateNamesFor false functionDecl
 
     /// Local tables whose source descriptor cannot change while a slice over
     /// them lives in the same function: only read-style accesses or element
@@ -283,6 +287,7 @@ module ScalarReplacement =
             | Lambda(parameters, body) ->
                 for (name, _) in parameters do
                     increment declared name
+
                 walkExpr body
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
@@ -298,8 +303,15 @@ module ScalarReplacement =
 
         for KeyValue(name, declarationCount) in declared do
             if declarationCount = 1 then
-                let unsafeCount = match unsafeRefs.TryGetValue name with | true, value -> value | _ -> 0
-                let allowedCount = match allowedRefs.TryGetValue name with | true, value -> value | _ -> 0
+                let unsafeCount =
+                    match unsafeRefs.TryGetValue name with
+                    | true, value -> value
+                    | _ -> 0
+
+                let allowedCount =
+                    match allowedRefs.TryGetValue name with
+                    | true, value -> value
+                    | _ -> 0
 
                 if allowedCount > 0 && unsafeCount = 0 then
                     stable.Add name |> ignore

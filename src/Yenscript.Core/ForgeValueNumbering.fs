@@ -19,8 +19,7 @@ module ForgeValueNumbering =
           FirstValue: int option }
 
     type Result =
-        { Numbers: Number list
-          Redundant: int }
+        { Numbers: Number list; Redundant: int }
 
     type EliminationCandidate =
         { FirstValueId: int
@@ -107,20 +106,17 @@ module ForgeValueNumbering =
         { Numbers = List.ofSeq numbers
           Redundant = redundant }
 
-    let eliminationCandidates
-        (function': WasmFunction)
-        (values: ForgeValues.Result)
-        (numbered: Result)
-        =
+    let eliminationCandidates (function': WasmFunction) (values: ForgeValues.Result) (numbered: Result) =
         let cfg = ForgeCfg.build function'
         let blocks = cfg.Blocks |> List.map (fun block -> block.Id, block) |> Map.ofList
         let dominators = ForgeCfg.computeDominators cfg
-        let valueById = values.Values |> List.map (fun value -> value.Id, value) |> Map.ofList
+
+        let valueById =
+            values.Values |> List.map (fun value -> value.Id, value) |> Map.ofList
 
         let valueAtSite =
             values.Values
-            |> List.map (fun value ->
-                struct (value.BlockId, value.InstructionIndex), value.Id)
+            |> List.map (fun value -> struct (value.BlockId, value.InstructionIndex), value.Id)
             |> Map.ofList
 
         let candidates = ResizeArray<EliminationCandidate>()
@@ -146,8 +142,7 @@ module ForgeValueNumbering =
                             let mutable valid = true
 
                             for operandIndex in 0 .. operands.Length - 1 do
-                                let instructionIndex =
-                                    duplicateValue.InstructionIndex - 1 - operandIndex
+                                let instructionIndex = duplicateValue.InstructionIndex - 1 - operandIndex
 
                                 if instructionIndex < 0 || instructionIndex >= duplicateBlock.Instructions.Length then
                                     valid <- false
@@ -156,9 +151,7 @@ module ForgeValueNumbering =
                                     | LocalGet _
                                     | Constant _ ->
                                         match
-                                            Map.tryFind
-                                                (struct (duplicateValue.BlockId, instructionIndex))
-                                                valueAtSite
+                                            Map.tryFind (struct (duplicateValue.BlockId, instructionIndex)) valueAtSite
                                         with
                                         | Some valueId when valueId = operands.[operandIndex] -> ()
                                         | _ -> valid <- false

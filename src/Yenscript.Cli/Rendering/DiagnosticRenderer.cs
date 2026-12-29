@@ -7,7 +7,37 @@ public static class DiagnosticRenderer
     private const int MaxLineLength = 120;
 
     public static void Render(TextWriter writer, string path, string source, Diagnostic diagnostic)
+        => RenderAt(writer, path, source, diagnostic, 0);
+
+    public static void RenderTree(
+        TextWriter writer,
+        string path,
+        string source,
+        DiagnosticTree.Tree tree,
+        bool showCascades = true)
     {
+        void RenderNode(DiagnosticTree.Node node, int depth)
+        {
+            RenderAt(writer, path, source, node.Diagnostic, depth * 2);
+            if (!showCascades)
+                return;
+
+            foreach (var child in node.Children)
+                RenderNode(child, depth + 1);
+        }
+
+        foreach (var root in tree.Roots)
+            RenderNode(root, 0);
+    }
+
+    private static void RenderAt(
+        TextWriter writer,
+        string path,
+        string source,
+        Diagnostic diagnostic,
+        int indent)
+    {
+        var pad = new string(' ', indent);
         var line = Math.Max(1, diagnostic.Position.Line);
         var column = Math.Max(1, diagnostic.Position.Column);
         var file = diagnostic.File?.Value;
@@ -45,10 +75,10 @@ public static class DiagnosticRenderer
         }
 
         var label = diagnostic.Severity == Severity.Warning ? "warning" : "error";
-        writer.WriteLine($"{label}[{diagnostic.Code}]: {diagnostic.Message.TrimEnd()}");
-        writer.WriteLine($"  --> {displayPath}:{line}:{column}");
-        writer.WriteLine("   |");
-        writer.WriteLine($"{line,2} | {displayText}");
+        writer.WriteLine($"{pad}{label}[{diagnostic.Code}]: {diagnostic.Message.TrimEnd()}");
+        writer.WriteLine($"{pad}  --> {displayPath}:{line}:{column}");
+        writer.WriteLine($"{pad}   |");
+        writer.WriteLine($"{pad}{line,2} | {displayText}");
         var prefix = displayText[..Math.Min(displayColumn - 1, displayText.Length)];
         var width = 1;
 
@@ -61,6 +91,6 @@ public static class DiagnosticRenderer
         }
 
         writer.WriteLine(
-            $"   | {new string(prefix.Select(c => c == '\t' ? '\t' : ' ').ToArray())}{new string('^', width)}");
+            $"{pad}   | {new string(prefix.Select(c => c == '\t' ? '\t' : ' ').ToArray())}{new string('^', width)}");
     }
 }

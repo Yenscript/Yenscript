@@ -24,19 +24,15 @@ module DaoWeaver =
 
         "$daop$" + operationName + "$" + tableName
 
-    let rewriteBody
-        (boundParameters: Set<string>)
-        (hasUserFilter: bool)
-        (body: Statement list)
-        : Statement list
-        =
+    let rewriteBody (boundParameters: Set<string>) (hasUserFilter: bool) (body: Statement list) : Statement list =
         let wrapExpr (operation: DaoOperation) (tableName: string) (inner: Expr) =
             let callee: Expr =
                 { Kind = Name(markerName operation tableName)
                   Span = inner.Span }
 
             ({ Kind = Call(callee, [ inner ])
-               Span = inner.Span } : Expr)
+               Span = inner.Span }
+            : Expr)
 
         let tableOperation (methodName: string) =
             if ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView" then
@@ -67,20 +63,28 @@ module DaoWeaver =
                     | Member(inner, fieldName) ->
                         root inner
                         |> Option.map (fun (operation: DaoOperation, tableName: string, rebuilt: Expr) ->
-                            operation, tableName, { current with Kind = Member(rebuilt, fieldName) })
-                    | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ])
-                        when
-                            bound.Contains tableName
-                            && (ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView")
+                            operation,
+                            tableName,
+                            { current with
+                                Kind = Member(rebuilt, fieldName) })
+                    | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ]) when
+                        bound.Contains tableName
+                        && (ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView")
                         ->
                         let rebuilt =
                             { current with
-                                Kind = ColonCall({ Kind = Name tableName; Span = current.Span }, methodName, [ rewriteExpression bound indexExpr ]) }
+                                Kind =
+                                    ColonCall(
+                                        { Kind = Name tableName
+                                          Span = current.Span },
+                                        methodName,
+                                        [ rewriteExpression bound indexExpr ]
+                                    ) }
 
                         Some(Read, tableName, rebuilt)
                     | _ -> None
 
-                (root value : (DaoOperation * string * Expr) option)
+                (root value: (DaoOperation * string * Expr) option)
 
             match rewriteFieldChain expr with
             | Some(operation, tableName, rebuilt) -> wrapExpr operation tableName rebuilt
@@ -95,11 +99,10 @@ module DaoWeaver =
                 | Intrinsic _
                 | PipeVariant _ -> expr
                 | Member(receiver, name) ->
-                    { expr with Kind = Member(rewriteExpression bound receiver, name) }
+                    { expr with
+                        Kind = Member(rewriteExpression bound receiver, name) }
                 | Call({ Kind = Name name }, [ collection; { Kind = Lambda(parameters, lambdaBody) } ]) when
-                    ignoreCaseEquals name "filter"
-                    && not hasUserFilter
-                    && parameters.Length = 1
+                    ignoreCaseEquals name "filter" && not hasUserFilter && parameters.Length = 1
                     ->
                     match collection.Kind with
                     | Name tableName when bound.Contains tableName ->
@@ -109,8 +112,10 @@ module DaoWeaver =
                                     Call(
                                         { Kind = Name name; Span = expr.Span },
                                         [ rewriteExpression bound collection
-                                          rewriteExpression bound
-                                              { Kind = Lambda(parameters, rewriteExpression bound lambdaBody); Span = expr.Span } ]
+                                          rewriteExpression
+                                              bound
+                                              { Kind = Lambda(parameters, rewriteExpression bound lambdaBody)
+                                                Span = expr.Span } ]
                                     ) }
 
                         wrapExpr Filter tableName inner
@@ -120,8 +125,10 @@ module DaoWeaver =
                                 Call(
                                     rewriteExpression bound { expr with Kind = Name name },
                                     [ rewriteExpression bound collection
-                                      rewriteExpression bound
-                                          { Kind = Lambda(parameters, rewriteExpression bound lambdaBody); Span = expr.Span } ]
+                                      rewriteExpression
+                                          bound
+                                          { Kind = Lambda(parameters, rewriteExpression bound lambdaBody)
+                                            Span = expr.Span } ]
                                 ) }
                 | Call(callee, arguments) ->
                     { expr with
@@ -133,7 +140,8 @@ module DaoWeaver =
                             { expr with
                                 Kind =
                                     ColonCall(
-                                        { Kind = Name tableName; Span = expr.Span },
+                                        { Kind = Name tableName
+                                          Span = expr.Span },
                                         methodName,
                                         arguments |> List.map (rewriteExpression bound)
                                     ) }
@@ -155,12 +163,15 @@ module DaoWeaver =
                                 methodName,
                                 arguments |> List.map (rewriteExpression bound)
                             ) }
-                | Table elements -> { expr with Kind = Table(elements |> List.map (rewriteExpression bound)) }
+                | Table elements ->
+                    { expr with
+                        Kind = Table(elements |> List.map (rewriteExpression bound)) }
                 | Binary(operator, left, right) ->
                     { expr with
                         Kind = Binary(operator, rewriteExpression bound left, rewriteExpression bound right) }
                 | Unary(operator, operand) ->
-                    { expr with Kind = Unary(operator, rewriteExpression bound operand) }
+                    { expr with
+                        Kind = Unary(operator, rewriteExpression bound operand) }
                 | Interpolated parts ->
                     { expr with
                         Kind =
@@ -193,17 +204,22 @@ module DaoWeaver =
                 | RecordLiteral(name, fields) ->
                     { expr with
                         Kind =
-                            RecordLiteral(name, fields |> List.map (fun (field, value) -> field, rewriteExpression bound value)) }
+                            RecordLiteral(
+                                name,
+                                fields |> List.map (fun (field, value) -> field, rewriteExpression bound value)
+                            ) }
                 | Lambda(parameters, lambdaBody) ->
                     let innerBound =
-                        (bound, parameters)
-                        ||> List.fold (fun current (name, _) -> current.Remove name)
+                        (bound, parameters) ||> List.fold (fun current (name, _) -> current.Remove name)
 
-                    { expr with Kind = Lambda(parameters, rewriteExpression innerBound lambdaBody) }
+                    { expr with
+                        Kind = Lambda(parameters, rewriteExpression innerBound lambdaBody) }
                 | LabeledBlock(label, block) ->
-                    { expr with Kind = LabeledBlock(label, rewriteBlock bound block) }
+                    { expr with
+                        Kind = LabeledBlock(label, rewriteBlock bound block) }
                 | DaoReset(receiver, aspectName) ->
-                    { expr with Kind = DaoReset(rewriteExpression bound receiver, aspectName) }
+                    { expr with
+                        Kind = DaoReset(rewriteExpression bound receiver, aspectName) }
 
         and rewriteStatement (bound: Set<string>) (statement: Statement) =
             let rewriteFieldWrite (target: Expr) =
@@ -212,35 +228,47 @@ module DaoWeaver =
                     | Member(inner, fieldName) ->
                         root inner
                         |> Option.map (fun (tableName: string, rebuilt: Expr) ->
-                            tableName, { current with Kind = Member(rebuilt, fieldName) })
-                    | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ])
-                        when
-                            bound.Contains tableName
-                            && (ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView")
+                            tableName,
+                            { current with
+                                Kind = Member(rebuilt, fieldName) })
+                    | ColonCall({ Kind = Name tableName }, methodName, [ indexExpr ]) when
+                        bound.Contains tableName
+                        && (ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView")
                         ->
                         Some(
                             tableName,
                             { current with
-                                Kind = ColonCall({ Kind = Name tableName; Span = current.Span }, methodName, [ rewriteExpression bound indexExpr ]) }
+                                Kind =
+                                    ColonCall(
+                                        { Kind = Name tableName
+                                          Span = current.Span },
+                                        methodName,
+                                        [ rewriteExpression bound indexExpr ]
+                                    ) }
                         )
                     | _ -> None
 
-                (root target : (string * Expr) option)
+                (root target: (string * Expr) option)
 
             match statement.Kind with
             | Variable(name, typ, initial) ->
-                { statement with Kind = Variable(name, typ, initial |> Option.map (rewriteExpression bound)) }
+                { statement with
+                    Kind = Variable(name, typ, initial |> Option.map (rewriteExpression bound)) }
             | StatementKind.Constant(name, typ, initial) ->
-                { statement with Kind = StatementKind.Constant(name, typ, rewriteExpression bound initial) }
+                { statement with
+                    Kind = StatementKind.Constant(name, typ, rewriteExpression bound initial) }
             | Assignment(target, value) ->
                 match rewriteFieldWrite target with
                 | Some(tableName, rebuiltTarget) ->
                     let inner =
-                        { statement with Kind = Assignment(rebuiltTarget, rewriteExpression bound value) }
+                        { statement with
+                            Kind = Assignment(rebuiltTarget, rewriteExpression bound value) }
 
-                    { statement with Kind = DaoWrapped(tableName, Write, inner) }
+                    { statement with
+                        Kind = DaoWrapped(tableName, Write, inner) }
                 | None ->
-                    { statement with Kind = Assignment(rewriteExpression bound target, rewriteExpression bound value) }
+                    { statement with
+                        Kind = Assignment(rewriteExpression bound target, rewriteExpression bound value) }
             | CompoundAssignment(target, operator, value) ->
                 match rewriteFieldWrite target with
                 | Some(tableName, rebuiltTarget) ->
@@ -248,19 +276,24 @@ module DaoWeaver =
                         { statement with
                             Kind = CompoundAssignment(rebuiltTarget, operator, rewriteExpression bound value) }
 
-                    { statement with Kind = DaoWrapped(tableName, Write, inner) }
+                    { statement with
+                        Kind = DaoWrapped(tableName, Write, inner) }
                 | None ->
                     { statement with
-                        Kind = CompoundAssignment(rewriteExpression bound target, operator, rewriteExpression bound value) }
+                        Kind =
+                            CompoundAssignment(rewriteExpression bound target, operator, rewriteExpression bound value) }
             | ExpressionStatement expr ->
-                { statement with Kind = ExpressionStatement(rewriteExpression bound expr) }
+                { statement with
+                    Kind = ExpressionStatement(rewriteExpression bound expr) }
             | Return value ->
-                { statement with Kind = Return(value |> Option.map (rewriteExpression bound)) }
+                { statement with
+                    Kind = Return(value |> Option.map (rewriteExpression bound)) }
             | If(condition, yes, no) ->
                 { statement with
                     Kind = If(rewriteExpression bound condition, rewriteBlock bound yes, rewriteBlock bound no) }
             | While(condition, body) ->
-                { statement with Kind = While(rewriteExpression bound condition, rewriteBlock bound body) }
+                { statement with
+                    Kind = While(rewriteExpression bound condition, rewriteBlock bound body) }
             | For(initial, condition, increment, body) ->
                 { statement with
                     Kind =
@@ -277,13 +310,17 @@ module DaoWeaver =
                 match collection.Kind with
                 | Name tableName when bound.Contains tableName ->
                     let inner =
-                        { statement with Kind = ForIn(itemName, itemType, rebuiltCollection, rebuiltBody) }
+                        { statement with
+                            Kind = ForIn(itemName, itemType, rebuiltCollection, rebuiltBody) }
 
-                    { statement with Kind = DaoWrapped(tableName, Iterate, inner) }
+                    { statement with
+                        Kind = DaoWrapped(tableName, Iterate, inner) }
                 | _ ->
-                    { statement with Kind = ForIn(itemName, itemType, rebuiltCollection, rebuiltBody) }
+                    { statement with
+                        Kind = ForIn(itemName, itemType, rebuiltCollection, rebuiltBody) }
             | DaoWrapped(tableName, operation, inner) ->
-                { statement with Kind = DaoWrapped(tableName, operation, rewriteStatement bound inner) }
+                { statement with
+                    Kind = DaoWrapped(tableName, operation, rewriteStatement bound inner) }
             | Switch(discriminant, cases, defaultBody) ->
                 { statement with
                     Kind =
@@ -297,12 +334,14 @@ module DaoWeaver =
                             defaultBody |> Option.map (rewriteBlock bound)
                         ) }
             | BreakLabel(label, value) ->
-                { statement with Kind = BreakLabel(label, value |> Option.map (rewriteExpression bound)) }
+                { statement with
+                    Kind = BreakLabel(label, value |> Option.map (rewriteExpression bound)) }
             | Break
             | Continue
             | ContinueLabel _ -> statement
             | Labeled(label, inner) ->
-                { statement with Kind = Labeled(label, rewriteStatement bound inner) }
+                { statement with
+                    Kind = Labeled(label, rewriteStatement bound inner) }
 
         and rewriteBlock bound (statements: Statement list) =
             statements |> List.map (rewriteStatement bound)

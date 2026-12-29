@@ -34,10 +34,7 @@ module ForgeValues =
           UnresolvedOperands: int
           UnsupportedInstructions: int }
 
-    let private analyzeCore
-        (localSsa: Map<struct (int * int), int option>)
-        (function': WasmFunction)
-        =
+    let private analyzeCore (localSsa: Map<struct (int * int), int option>) (function': WasmFunction) =
         let cfg = ForgeCfg.build function'
         let values = ResizeArray<Value>()
         let consumed = ResizeArray<Consumed>()
@@ -48,6 +45,7 @@ module ForgeValues =
         let newValue blockId instructionIndex kind operands =
             let id = nextId
             nextId <- nextId + 1
+
             values.Add(
                 { Id = id
                   BlockId = blockId
@@ -56,6 +54,7 @@ module ForgeValues =
                   Operands = operands
                   SsaValue = None }
             )
+
             id
 
         for block in cfg.Blocks do
@@ -70,8 +69,7 @@ module ForgeValues =
                     unresolved <- unresolved + 1
                     None
 
-            let popMany count =
-                [ for _ in 1 .. count -> pop () ]
+            let popMany count = [ for _ in 1..count -> pop () ]
 
             let push value = stack <- Some value :: stack
 
@@ -91,24 +89,26 @@ module ForgeValues =
                         | None -> None
 
                     values.[valueId] <-
-                        { values.[valueId] with SsaValue = ssaValue }
+                        { values.[valueId] with
+                            SsaValue = ssaValue }
 
                     push valueId
                 | LocalSet _
                 | LocalTee _ ->
                     let operand = pop ()
+
                     consumed.Add(
                         { BlockId = block.Id
                           InstructionIndex = instructionIndex
                           Operands = [ operand ] }
                     )
+
                     if instructionIndex >= 0 then
                         match instruction with
                         | LocalTee _ ->
                             match operand with
                             | Some value -> push value
-                            | None ->
-                                push (newValue block.Id instructionIndex ValueKind.UnknownValue [])
+                            | None -> push (newValue block.Id instructionIndex ValueKind.UnknownValue [])
                         | _ -> ()
                 | WasmInstruction.Numeric(numericType, numericOp) ->
                     let operandCount =
@@ -124,6 +124,7 @@ module ForgeValues =
                     push (newValue block.Id instructionIndex ValueKind.ReinterpretValue operands)
                 | Drop _ ->
                     let operand = pop ()
+
                     consumed.Add(
                         { BlockId = block.Id
                           InstructionIndex = instructionIndex
@@ -144,6 +145,7 @@ module ForgeValues =
                     push (newValue block.Id instructionIndex ValueKind.UnknownValue operands)
                 | Store _ ->
                     let operands = popMany 2
+
                     consumed.Add(
                         { BlockId = block.Id
                           InstructionIndex = instructionIndex
@@ -154,8 +156,7 @@ module ForgeValues =
                 | NewRecord _
                 | NewManagedRecord _
                 | NewRecordTable _
-                | NewManagedRecordTable _ ->
-                    push (newValue block.Id instructionIndex ValueKind.UnknownValue [])
+                | NewManagedRecordTable _ -> push (newValue block.Id instructionIndex ValueKind.UnknownValue [])
                 | _ ->
                     unsupported <- unsupported + 1
                     stack <- []
@@ -165,14 +166,12 @@ module ForgeValues =
           UnresolvedOperands = unresolved
           UnsupportedInstructions = unsupported }
 
-    let analyze (function': WasmFunction) =
-        analyzeCore Map.empty function'
+    let analyze (function': WasmFunction) = analyzeCore Map.empty function'
 
     let analyzeWithSsa (function': WasmFunction) (ssa: ForgeSsa.Result) =
         let localSsa =
             ssa.Uses
-            |> List.map (fun localUse ->
-                struct (localUse.BlockId, localUse.InstructionIndex), localUse.Value)
+            |> List.map (fun localUse -> struct (localUse.BlockId, localUse.InstructionIndex), localUse.Value)
             |> Map.ofList
 
         analyzeCore localSsa function'

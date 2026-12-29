@@ -51,14 +51,9 @@ module YenForge =
         | OptimizationLevel.O3 -> wasmPhasesForLevel level @ [ "ssa-value-numbering" ]
         | _ -> wasmPhasesForLevel level
 
-    let optimizeFunctionWithMetrics
-        (options: ForgeOptions)
-        (function': WasmFunction)
-        =
+    let optimizeFunctionWithMetrics (options: ForgeOptions) (function': WasmFunction) =
         let baseResult =
-            WasmOptimizer.optimizeFunctionWithPhases
-                (wasmPhasesForLevel options.Level)
-                function'
+            WasmOptimizer.optimizeFunctionWithPhases (wasmPhasesForLevel options.Level) function'
 
         match options.Level with
         | OptimizationLevel.O0
@@ -66,6 +61,7 @@ module YenForge =
         | OptimizationLevel.O2
         | OptimizationLevel.O3 ->
             let before = WasmOptimizer.countInstructions baseResult.Function.Body
+
             let instructionLimit, maxChanges =
                 match options.Level with
                 | OptimizationLevel.O2 -> 128, 4
@@ -74,8 +70,7 @@ module YenForge =
 
             let transformed, after =
                 if before <= instructionLimit then
-                    let transformed, _ =
-                        ForgeGvn.eliminateWithLimit maxChanges baseResult.Function
+                    let transformed, _ = ForgeGvn.eliminateWithLimit maxChanges baseResult.Function
                     transformed, WasmOptimizer.countInstructions transformed.Body
                 else
                     baseResult.Function, before

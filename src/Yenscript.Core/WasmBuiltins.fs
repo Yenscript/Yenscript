@@ -621,6 +621,7 @@ module WasmBuiltins =
     (i32.store offset=12 (call $nonnull (local.get $table))
       (i32.add (i32.load offset=12 (call $nonnull (local.get $table))) (i32.const 1))))
 """
+
     let tableCopyFunction =
         """
   (func $table_copy_payload (param $dest i32) (param $source i32) (param $elementSize i32)
@@ -632,6 +633,7 @@ module WasmBuiltins =
                          (i32.load offset=8 (call $nonnull (local.get $source)))
                          (local.get $bytes)))))
 """
+
     let sliceCreateFunction =
         """
   (func $slice_create_auto (param $source i32) (param $start i32) (param $end i32) (param $elementSize i32) (result i32)
@@ -649,6 +651,7 @@ module WasmBuiltins =
     (i32.store offset=12 (local.get $ptr) (i32.load offset=12 (local.get $source)))
     (local.get $ptr))
 """
+
     let sliceCreateManualFunction =
         """
   (func $slice_create_manual (param $source i32) (param $start i32) (param $end i32) (param $elementSize i32) (result i32)
@@ -666,6 +669,7 @@ module WasmBuiltins =
     (i32.store offset=12 (local.get $ptr) (i32.load offset=12 (local.get $source)))
     (local.get $ptr))
 """
+
     let sliceReleaseFunction =
         """
   (func $slice_release (param $ptr i32) (param $elementSize i32)
@@ -679,8 +683,14 @@ module WasmBuiltins =
             (call $managed_free (local.get $source))))
         (call $managed_free (local.get $ptr)))))
 """
+
     let sliceCreateFunctions = sliceCreateFunction + sliceCreateManualFunction
-    let tableExtras = tableRemoveFunction + tableCopyFunction + sliceCreateFunctions + sliceReleaseFunction
+
+    let tableExtras =
+        tableRemoveFunction
+        + tableCopyFunction
+        + sliceCreateFunctions
+        + sliceReleaseFunction
 
     let appendFunction =
         """

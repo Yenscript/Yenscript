@@ -33,7 +33,7 @@ fn main() { }
     [<Fact>]
     let ``DAOP contract binding and all seven operators parse and weave`` () =
         let wat =
-            compileOk(
+            compileOk (
                 aspects
                 + """
 const Enabled: bool = true;
@@ -48,9 +48,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
 
     [<Fact>]
     let ``unused aspect is rejected with E230`` () =
-        expectCode
-            "E230"
-            "aspect Unused { before table.Read { console:print(\"unused\"); } } fn main() { }"
+        expectCode "E230" "aspect Unused { before table.Read { console:print(\"unused\"); } } fn main() { }"
 
     [<Fact>]
     let ``contract binding requires a table parameter`` () =
@@ -59,7 +57,11 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
     [<Fact>]
     let ``unknown aspect and unsupported operations are diagnosed`` () =
         expectCode "E231" (aspects + "fn f(t: table<int> !: Missing) { }")
-        expectCode "E232" (aspects + "aspect Bad { before table.Nope { marker(); } } fn f(t: table<int> !: Bad) { }")
+
+        expectCode
+            "E232"
+            (aspects
+             + "aspect Bad { before table.Nope { marker(); } } fn f(t: table<int> !: Bad) { }")
 
     [<Fact>]
     let ``group target and duplicate operation are checked`` () =
@@ -72,7 +74,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         expectCode "E236" (aspects + "const NotBool: int = 1; fn f(t: table<int> !: A !? NotBool) { }")
 
         let wat =
-            compileOk(
+            compileOk (
                 aspects
                 + "const Enabled: bool = false; fn f(t: table<int> !: A !? Enabled) { const x: int = t:Get(0); }"
             )
@@ -80,7 +82,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
         Assert.DoesNotContain("$daop$", wat)
 
         let runtimeWat =
-            compileOk(
+            compileOk (
                 aspects
                 + "fn f(t: table<int> !: A !? (t.Length > 0)) { const x: int = t:Get(0); }"
             )
@@ -95,7 +97,7 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
     let ``afterThrowing is woven for checkable operations and return is rejected`` () =
         let header = "using package system; from system import *;\n"
 
-        compileOk(
+        compileOk (
             header
             + "aspect A { afterThrowing table.Read { console:print(\"caught\"); } } fn f(t: table<int> !: A): int { const x: int = t:Get(0); return x; } fn main() { }"
         )
@@ -106,14 +108,12 @@ fn unioned(t: table<int> !: [B, C] !^ t) { const x: int = t:Get(0); }
             (header
              + "aspect A { afterThrowing table.Copy { console:print(\"x\"); } } fn f(t: table<int> !: A) { const c: table<int> = t:Copy(); } fn main() { }")
 
-        expectCode
-            "E234"
-            "aspect A { before table.Read { return; } } fn f(t: table<int> !: A) { } fn main() { }"
+        expectCode "E234" "aspect A { before table.Read { return; } } fn f(t: table<int> !: A) { } fn main() { }"
 
     [<Fact>]
     let ``DAOP binding does not apply to unbound table parameters`` () =
         let wat =
-            compileOk(
+            compileOk (
                 aspects
                 + "fn f(a: table<int>, b: table<int> !: B) { const x: int = a:Get(0); const y: int = b:Get(0); }"
             )
@@ -134,7 +134,10 @@ fn main() { }
         expectCode "E116" invalid
 
         let valid =
-            invalid.Replace("fn use(t: table<Player> !: EnemyAspect) { const x: int = t:Get(0).hp; }", "fn use(t: table<Enemy> !: EnemyAspect) { const x: int = t:Get(0).hp; }")
+            invalid.Replace(
+                "fn use(t: table<Player> !: EnemyAspect) { const x: int = t:Get(0).hp; }",
+                "fn use(t: table<Enemy> !: EnemyAspect) { const x: int = t:Get(0).hp; }"
+            )
 
         compileOk valid |> ignore
 
@@ -236,12 +239,13 @@ fn main() { }
 
     [<Fact>]
     let ``module aspects can be imported through module imports`` () =
-        let moduleSource =
-            "aspect Guard { before table.Read { const marker: int = 0; } }"
+        let moduleSource = "aspect Guard { before table.Read { const marker: int = 0; } }"
 
         let source =
             "using module \"guards.ys\" as g; from g import Guard; fn f(t: table<int> !: Guard) { const x: int = t:Get(0); } fn main() { }"
 
-        match WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "guards.ys", moduleSource ]) source with
+        match
+            WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "guards.ys", moduleSource ]) source
+        with
         | Ok _ -> ()
         | Error diagnostics -> failwithf "%A" diagnostics

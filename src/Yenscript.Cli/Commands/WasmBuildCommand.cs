@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Yenscript.Cli.Rendering;
+using Yenscript.Core;
 
 namespace Yenscript.Cli.Commands;
 
@@ -17,7 +18,22 @@ public static class WasmBuildCommand
         });
     }
 
-    public static int Check(string source, TextWriter stderr, TextWriter? progress = null)
+    private static void RenderDiagnostics(
+        TextWriter stderr,
+        string path,
+        string source,
+        IEnumerable<Diagnostic> diagnostics,
+        bool showCascades)
+    {
+        var tree = DiagnosticTree.buildFromSeq(source, diagnostics);
+        DiagnosticRenderer.RenderTree(stderr, path, source, tree, showCascades);
+    }
+
+    public static int Check(
+        string source,
+        TextWriter stderr,
+        TextWriter? progress = null,
+        bool showCascades = true)
     {
         var stages = new StageProgress(progress, 6);
         try
@@ -39,13 +55,11 @@ public static class WasmBuildCommand
                     DiagnosticRenderer.Render(stderr, source, text, diagnostic);
                 return ExitCodes.Success;
             }
-            foreach (var diagnostic in compiled.ErrorValue)
-                DiagnosticRenderer.Render(stderr, source, text, diagnostic);
+            RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades);
         }
         catch (Io.PackageLoadException error)
         {
-            foreach (var diagnostic in error.Diagnostics)
-                DiagnosticRenderer.Render(stderr, error.PackagePath, error.PackageText, diagnostic);
+            RenderDiagnostics(stderr, error.PackagePath, error.PackageText, error.Diagnostics, showCascades);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -55,7 +69,8 @@ public static class WasmBuildCommand
     }
 
     public static async Task<int> RunAsync(string source, string output, string? assembler,
-        TextWriter stderr, CancellationToken cancellationToken, TextWriter? progress = null)
+        TextWriter stderr, CancellationToken cancellationToken, TextWriter? progress = null,
+        bool showCascades = true)
     {
         var stages = new StageProgress(progress, 8);
         string? temporary = null;
@@ -77,8 +92,7 @@ public static class WasmBuildCommand
                     sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (compiled.IsError)
             {
-                foreach (var diagnostic in compiled.ErrorValue)
-                    DiagnosticRenderer.Render(stderr, source, text, diagnostic);
+                RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades);
                 return ExitCodes.Failure;
             }
             foreach (var diagnostic in compiled.ResultValue.Item2)
@@ -136,8 +150,7 @@ public static class WasmBuildCommand
         }
         catch (Io.PackageLoadException error)
         {
-            foreach (var diagnostic in error.Diagnostics)
-                DiagnosticRenderer.Render(stderr, error.PackagePath, error.PackageText, diagnostic);
+            RenderDiagnostics(stderr, error.PackagePath, error.PackageText, error.Diagnostics, showCascades);
             return ExitCodes.Failure;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException or OverflowException)

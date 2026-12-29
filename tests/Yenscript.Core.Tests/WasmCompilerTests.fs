@@ -46,8 +46,7 @@ module WasmCompilerTests =
 
     [<Fact>]
     let ``string equality lowers to bytewise comparison`` () =
-        let source =
-            "export fn equal(a: string): bool { return a == \"x\"; } fn main() { }"
+        let source = "export fn equal(a: string): bool { return a == \"x\"; } fn main() { }"
 
         match WasmCompiler.compile source with
         | Ok wat -> Assert.Contains("call $builtin_string_equal", wat)
@@ -148,7 +147,9 @@ module WasmCompilerTests =
 
     [<Fact>]
     let ``float arithmetic keeps floating-point opcodes`` () =
-        match WasmCompiler.compile "export fn calc(x: float, y: float): float { return x + y * 3.0; } fn main() { }" with
+        match
+            WasmCompiler.compile "export fn calc(x: float, y: float): float { return x + y * 3.0; } fn main() { }"
+        with
         | Ok wat ->
             Assert.Contains("f32.add", wat)
             Assert.Contains("f32.mul", wat)
@@ -622,8 +623,7 @@ module WasmCompilerTests =
 
         match WasmCompiler.compile source with
         | Ok _ -> failwith "expected E220 for shadowing"
-        | Error errors ->
-            Assert.Contains(errors, fun error -> error.Code = "E220")
+        | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E220")
 
     [<Theory>]
     [<InlineData("record V { x: float; y: float; } fn main() { const a: V = V { x: 1.0, y: 2.0 }; }")>]
@@ -758,10 +758,7 @@ module WasmCompilerTests =
             Assert.Contains("E221", warningCodes)
             Assert.Contains("E222", warningCodes)
 
-            Assert.Contains(
-                ir.Warnings,
-                fun warning -> warning.Message.Contains("Unused parameter 'x'")
-            )
+            Assert.Contains(ir.Warnings, fun warning -> warning.Message.Contains("Unused parameter 'x'"))
         | Error errors -> failwithf "%A" errors
 
     [<Fact>]

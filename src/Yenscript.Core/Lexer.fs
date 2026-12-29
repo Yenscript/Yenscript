@@ -58,9 +58,7 @@ module Lexer =
                 else
                     let filtered =
                         describeErrors reply.Error
-                        |> List.filter (fun message ->
-                            message <> "Expected '//'"
-                            && message <> "Expected '/*'")
+                        |> List.filter (fun message -> message <> "Expected '//'" && message <> "Expected '/*'")
                         |> List.distinct
 
                     let prioritized =

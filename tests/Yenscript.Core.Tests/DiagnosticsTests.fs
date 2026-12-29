@@ -41,6 +41,59 @@ native function create(): Counter @host "host" "counter_create";
         expectDiagnostic Map.empty source code message
 
     [<Fact>]
+    let ``diagnostic tree groups cascading pipeline errors under one root cause`` () =
+        let source =
+            "fn main() { const x: Missing = 1; const y: int = x |> addOne; const z: int = y + 1; }"
+
+        match WasmCompiler.compile source with
+        | Error diagnostics ->
+            let tree = DiagnosticTree.build source diagnostics
+
+            Assert.Equal(1, tree.Roots.Length)
+
+            let root = tree.Roots.Head
+            Assert.Equal(DiagnosticTree.RootCause, root.Dependency)
+            Assert.Equal("E102", root.Diagnostic.Code)
+            Assert.Equal(1, root.Children.Length)
+
+            let firstCascade = root.Children.Head
+            Assert.Equal(DiagnosticTree.Cascading root.Id, firstCascade.Dependency)
+            Assert.Equal("E100", firstCascade.Diagnostic.Code)
+            Assert.Contains("addOne", firstCascade.Diagnostic.Message)
+            Assert.Equal(1, firstCascade.Children.Length)
+
+            let secondCascade = firstCascade.Children.Head
+            Assert.Equal(DiagnosticTree.Cascading firstCascade.Id, secondCascade.Dependency)
+            Assert.Equal("E100", secondCascade.Diagnostic.Code)
+            Assert.Contains("'y'", secondCascade.Diagnostic.Message)
+        | Ok _ -> failwith "Expected dependency diagnostics"
+
+    [<Fact>]
+    let ``diagnostic tree keeps unrelated roots independent and marks second propagating root`` () =
+        let independentSource =
+            "fn main() { const a: MissingA = 1; const b: MissingB = 2; }"
+
+        match WasmCompiler.compile independentSource with
+        | Error diagnostics ->
+            let tree = DiagnosticTree.build independentSource diagnostics
+            Assert.Equal(2, tree.Roots.Length)
+            Assert.Equal(DiagnosticTree.RootCause, tree.Roots.[0].Dependency)
+            Assert.Equal(DiagnosticTree.Independent, tree.Roots.[1].Dependency)
+        | Ok _ -> failwith "Expected independent diagnostics"
+
+        let twoRootsSource =
+            "fn main() { const a: MissingA = 1; const b: int = a + 1; const c: MissingC = 2; const d: int = c + 1; }"
+
+        match WasmCompiler.compile twoRootsSource with
+        | Error diagnostics ->
+            let tree = DiagnosticTree.build twoRootsSource diagnostics
+            Assert.Equal(2, tree.Roots.Length)
+            Assert.Equal(DiagnosticTree.RootCause, tree.Roots.[0].Dependency)
+            Assert.Equal(DiagnosticTree.RootCause2, tree.Roots.[1].Dependency)
+            Assert.True(tree.Roots.[1].Children.Length >= 1)
+        | Ok _ -> failwith "Expected two root-cause groups"
+
+    [<Fact>]
     let ``native type names are fully qualified in diagnostics`` () =
         let source =
             "using package \"objects.ysp\" as o; from o import *; fn main() { const c: Counter = 1; }"

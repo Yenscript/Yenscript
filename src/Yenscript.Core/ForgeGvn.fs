@@ -19,18 +19,12 @@ module ForgeGvn =
                     instruction
                 else
                     match slot, instruction with
-                    | 0, IfBlock(yes, no) ->
-                        IfBlock(replaceAtPath rest transform yes, no)
-                    | 1, IfBlock(yes, no) ->
-                        IfBlock(yes, replaceAtPath rest transform no)
-                    | 0, IfValue(resultType, yes, no) ->
-                        IfValue(resultType, replaceAtPath rest transform yes, no)
-                    | 1, IfValue(resultType, yes, no) ->
-                        IfValue(resultType, yes, replaceAtPath rest transform no)
-                    | 0, WhileBlock(condition, body) ->
-                        WhileBlock(replaceAtPath rest transform condition, body)
-                    | 1, WhileBlock(condition, body) ->
-                        WhileBlock(condition, replaceAtPath rest transform body)
+                    | 0, IfBlock(yes, no) -> IfBlock(replaceAtPath rest transform yes, no)
+                    | 1, IfBlock(yes, no) -> IfBlock(yes, replaceAtPath rest transform no)
+                    | 0, IfValue(resultType, yes, no) -> IfValue(resultType, replaceAtPath rest transform yes, no)
+                    | 1, IfValue(resultType, yes, no) -> IfValue(resultType, yes, replaceAtPath rest transform no)
+                    | 0, WhileBlock(condition, body) -> WhileBlock(replaceAtPath rest transform condition, body)
+                    | 1, WhileBlock(condition, body) -> WhileBlock(condition, replaceAtPath rest transform body)
                     | 0, ForBlock(condition, body, step) ->
                         ForBlock(replaceAtPath rest transform condition, body, step)
                     | 1, ForBlock(condition, body, step) ->
@@ -40,16 +34,15 @@ module ForgeGvn =
                     | _ -> instruction)
         | _ -> transform instructions
 
-    let private applyEdits
-        (instructions: WasmInstruction list)
-        (edits: (int * int * WasmInstruction list) list)
-        =
+    let private applyEdits (instructions: WasmInstruction list) (edits: (int * int * WasmInstruction list) list) =
         edits
         |> List.sortByDescending (fun (position, _, _) -> position)
-        |> List.fold (fun current (position, removeCount, replacement) ->
-            let before = current |> List.truncate position
-            let after = current |> List.skip (position + removeCount)
-            before @ replacement @ after) instructions
+        |> List.fold
+            (fun current (position, removeCount, replacement) ->
+                let before = current |> List.truncate position
+                let after = current |> List.skip (position + removeCount)
+                before @ replacement @ after)
+            instructions
 
     let private applyCandidate
         (function': WasmFunction)
@@ -58,17 +51,13 @@ module ForgeGvn =
         (candidate: ForgeValueNumbering.EliminationCandidate)
         =
         let blockById = cfg.Blocks |> List.map (fun block -> block.Id, block) |> Map.ofList
-        let valueById = values.Values |> List.map (fun value -> value.Id, value) |> Map.ofList
 
-        match
-            Map.tryFind candidate.FirstValueId valueById,
-            Map.tryFind candidate.DuplicateValueId valueById
-        with
+        let valueById =
+            values.Values |> List.map (fun value -> value.Id, value) |> Map.ofList
+
+        match Map.tryFind candidate.FirstValueId valueById, Map.tryFind candidate.DuplicateValueId valueById with
         | Some firstValue, Some duplicateValue ->
-            match
-                Map.tryFind firstValue.BlockId blockById,
-                Map.tryFind duplicateValue.BlockId blockById
-            with
+            match Map.tryFind firstValue.BlockId blockById, Map.tryFind duplicateValue.BlockId blockById with
             | Some firstBlock, Some duplicateBlock ->
                 let scratchIndex = function'.Signature.Parameters.Length + function'.Locals.Length
 
@@ -77,10 +66,7 @@ module ForgeGvn =
                       Type = ValType.I32 }
 
                 let edits =
-                    System.Collections.Generic.Dictionary<
-                        int list,
-                        ResizeArray<int * int * WasmInstruction list>
-                     >()
+                    System.Collections.Generic.Dictionary<int list, ResizeArray<int * int * WasmInstruction list>>()
 
                 let addEdit path edit =
                     match edits.TryGetValue path with
@@ -96,18 +82,16 @@ module ForgeGvn =
 
                 addEdit
                     duplicateBlock.ListPath
-                    ( duplicateBlock.StartIndex
-                      + duplicateValue.InstructionIndex
-                      - candidate.OperandCount,
-                      candidate.OperandCount + 1,
-                      [ LocalGet scratchLocal ] )
+                    (duplicateBlock.StartIndex + duplicateValue.InstructionIndex
+                     - candidate.OperandCount,
+                     candidate.OperandCount + 1,
+                     [ LocalGet scratchLocal ])
 
                 let mutable body = function'.Body
 
                 for path in edits.Keys |> Seq.toList |> List.sortDescending do
                     let pathEdits = edits.[path]
-                    body <-
-                        replaceAtPath path (fun instructions -> applyEdits instructions (List.ofSeq pathEdits)) body
+                    body <- replaceAtPath path (fun instructions -> applyEdits instructions (List.ofSeq pathEdits)) body
 
                 Some
                     { function' with
@@ -138,5 +122,4 @@ module ForgeGvn =
 
         current, changes
 
-    let eliminate (function': WasmFunction) =
-        eliminateWithLimit 4 function'
+    let eliminate (function': WasmFunction) = eliminateWithLimit 4 function'

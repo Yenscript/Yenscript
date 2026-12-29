@@ -53,23 +53,24 @@ module Parser =
 
     do
         typeRefImpl.Value <-
-            (nested
-                ((keyword "table" >>. between (symbol "<") (symbol ">") typeRef) |>> TableType
-                 <|> (keyword "map"
-                      >>. between
-                          (symbol "<")
-                          (symbol ">")
-                          (pipe2 typeRef (symbol "," >>. typeRef) (fun keyType valueType -> keyType, valueType))
-                      |>> MapType)
-                 <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)
-                 <|> (keyword "option" >>. between (symbol "<") (symbol ">") typeRef |>> OptionType)
-                 <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typeRef |>> SliceType)
-                 <|> (keyword "result"
-                      >>. between
-                          (symbol "<")
-                          (symbol ">")
-                          (pipe2 typeRef (symbol "," >>. typeRef) (fun okType errorType -> okType, errorType))
-                      |>> ResultType)))
+            (nested (
+                (keyword "table" >>. between (symbol "<") (symbol ">") typeRef) |>> TableType
+                <|> (keyword "map"
+                     >>. between
+                             (symbol "<")
+                             (symbol ">")
+                             (pipe2 typeRef (symbol "," >>. typeRef) (fun keyType valueType -> keyType, valueType))
+                     |>> MapType)
+                <|> (keyword "set" >>. between (symbol "<") (symbol ">") typeRef |>> SetType)
+                <|> (keyword "option" >>. between (symbol "<") (symbol ">") typeRef |>> OptionType)
+                <|> (keyword "slice" >>. between (symbol "<") (symbol ">") typeRef |>> SliceType)
+                <|> (keyword "result"
+                     >>. between
+                             (symbol "<")
+                             (symbol ">")
+                             (pipe2 typeRef (symbol "," >>. typeRef) (fun okType errorType -> okType, errorType))
+                     |>> ResultType)
+            ))
             <|> (sepBy1 name (symbol ".") |>> NamedType)
 
     let private expression, private expressionImpl =
@@ -160,14 +161,16 @@ module Parser =
         | DefaultArm of 'arm
 
     let private switchCaseValue =
-        locatedExpr (attempt (symbol "|>" >>. name) |>> PipeVariant)
-        <|> expression
+        locatedExpr (attempt (symbol "|>" >>. name) |>> PipeVariant) <|> expression
 
     let private switchItems armParser =
         let item =
             (attempt (keyword "else" >>. symbol "=>" >>. armParser) |>> DefaultArm)
-            <|> (pipe3 getPosition (sepBy1 switchCaseValue (symbol ",")) (symbol "=>" >>. armParser) (fun start values arm ->
-                CaseArm(values, arm, position start)))
+            <|> (pipe3
+                getPosition
+                (sepBy1 switchCaseValue (symbol ","))
+                (symbol "=>" >>. armParser)
+                (fun start values arm -> CaseArm(values, arm, position start)))
 
         many (item .>> opt (symbol ","))
 
@@ -274,7 +277,7 @@ module Parser =
         symbol "["
         >>. choice
                 [ (attempt (symbol "|>" >>. expression)
-                     |>> fun condition receiver -> ColonCall(receiver, "__FilterBy", [ condition ]))
+                   |>> fun condition receiver -> ColonCall(receiver, "__FilterBy", [ condition ]))
                   (pipe2 expression (opt (symbol ".." >>. expression)) (fun first last receiver ->
                       match last with
                       | Some finalIndex -> ColonCall(receiver, "__Slice", [ first; finalIndex ])
@@ -531,17 +534,19 @@ module Parser =
                 Switch(discriminant, toSwitchCases items, defaultBody))
 
     let private forIn =
-        pipe3 getPosition
-            (attempt
-                (keyword "for"
-                 >>. symbol "("
-                 >>. keyword "const"
-                 >>. pipe4
-                         (name .>> symbol ":")
-                         typeRef
-                         (keyword "in" >>. expression .>> symbol ")")
-                         body
-                         (fun itemName itemType collection loopBody -> itemName, itemType, collection, loopBody)))
+        pipe3
+            getPosition
+            (attempt (
+                keyword "for"
+                >>. symbol "("
+                >>. keyword "const"
+                >>. pipe4
+                    (name .>> symbol ":")
+                    typeRef
+                    (keyword "in" >>. expression .>> symbol ")")
+                    body
+                    (fun itemName itemType collection loopBody -> itemName, itemType, collection, loopBody)
+            ))
             getPosition
             (fun start (itemName, itemType, collection, loopBody) finish ->
                 ForIn(itemName, itemType, collection, loopBody))
@@ -561,19 +566,12 @@ module Parser =
                  (fun initial condition increment body -> For(initial, condition, increment, body)))
 
     let private labeledStatement =
-        pipe4
-            getPosition
-            (symbol "#" >>. name .>> symbol ":")
-            statement
-            getPosition
-            (fun start label inner finish ->
-                { Kind = Labeled(label, inner)
-                  Span = span start finish })
+        pipe4 getPosition (symbol "#" >>. name .>> symbol ":") statement getPosition (fun start label inner finish ->
+            { Kind = Labeled(label, inner)
+              Span = span start finish })
 
     let private breakStatement =
-        keyword "break"
-        >>. opt (attempt (symbol "#" >>. name))
-        .>>. opt expression
+        keyword "break" >>. opt (attempt (symbol "#" >>. name)) .>>. opt expression
         >>= fun (label, value) ->
             match label, value with
             | None, None -> preturn Break
@@ -581,8 +579,7 @@ module Parser =
             | None, Some _ -> fail "break value requires a label"
 
     let private continueStatement =
-        keyword "continue"
-        >>. opt (attempt (symbol "#" >>. name))
+        keyword "continue" >>. opt (attempt (symbol "#" >>. name))
         >>= function
             | None -> preturn Continue
             | Some label -> preturn (ContinueLabel label)
@@ -637,12 +634,10 @@ module Parser =
                 (between (symbol "{") (symbol "}") (many1 (daoOperationRef .>> symbol ";")))
                 (fun aspectName selection operations -> aspectName, selection, operations))
             getPosition
-            (fun start (aspectName, selection, operations) _ ->
-                DaoGroup(aspectName, operations, selection))
+            (fun start (aspectName, selection, operations) _ -> DaoGroup(aspectName, operations, selection))
 
     let private daoAspectList =
-        between (symbol "[") (symbol "]") (sepBy1 name (symbol ","))
-        |>> DaoAspectList
+        between (symbol "[") (symbol "]") (sepBy1 name (symbol ",")) |>> DaoAspectList
 
     let private daoCondition =
         locatedExpr (keyword "true" >>% Boolean true)
@@ -651,23 +646,25 @@ module Parser =
         <|> nested (between (symbol "(") (symbol ")") expression)
 
     let private daoPrimary =
-        choice
-            [ attempt daoGrouped
-              daoAspectList
-              (name |>> DaoAspectName) ]
+        choice [ attempt daoGrouped; daoAspectList; (name |>> DaoAspectName) ]
 
-    let rec private daoBinding =
-        daoPrimary
-        >>= fun initial -> daoBindingRest initial
+    let rec private daoBinding = daoPrimary >>= fun initial -> daoBindingRest initial
 
     and private daoBindingRest (left: DaoBinding) =
         choice
-            [ (symbol "!?" >>. daoCondition >>= fun condition ->
-                  daoBindingRest (DaoConditional(left, condition)))
-              (symbol "!+" >>. name >>= fun aspectName -> daoBindingRest (DaoAdd(left, aspectName)))
-              (symbol "!-" >>. name >>= fun aspectName -> daoBindingRest (DaoRemove(left, aspectName)))
+            [ (symbol "!?" >>. daoCondition
+               >>= fun condition -> daoBindingRest (DaoConditional(left, condition)))
+              (symbol "!+" >>. name
+               >>= fun aspectName -> daoBindingRest (DaoAdd(left, aspectName)))
+              (symbol "!-" >>. name
+               >>= fun aspectName -> daoBindingRest (DaoRemove(left, aspectName)))
               (pipe2 getPosition (symbol "!^" >>. name) (fun start target ->
-                  DaoUnionTarget(left, target, { Start = position start; End = position start }))
+                  DaoUnionTarget(
+                      left,
+                      target,
+                      { Start = position start
+                        End = position start }
+                  ))
                >>= fun binding -> daoBindingRest binding)
               preturn left ]
 
@@ -880,6 +877,7 @@ module Parser =
                     inLineComment <- false
                 else
                     blank index
+
                 index <- index + 1
             elif inBlockComment then
                 if index + 1 < chars.Length && chars.[index] = '*' && chars.[index + 1] = '/' then
@@ -892,12 +890,14 @@ module Parser =
                     index <- index + 1
             elif quote <> '\000' then
                 blank index
+
                 if escaped then
                     escaped <- false
                 elif chars.[index] = '\\' then
                     escaped <- true
                 elif chars.[index] = quote then
                     quote <- '\000'
+
                 index <- index + 1
             elif index + 1 < chars.Length && chars.[index] = '/' && chars.[index + 1] = '/' then
                 blank index
@@ -935,8 +935,10 @@ module Parser =
 
         let skipWhitespace index =
             let mutable current = index
+
             while current < text.Length && System.Char.IsWhiteSpace text.[current] do
                 current <- current + 1
+
             current
 
         let matchingDelimiter start closer =
@@ -950,10 +952,12 @@ module Parser =
                 elif text.[current] = '}' || text.[current] = ')' then
                     if text.[current] = closer then
                         depth <- depth - 1
+
                         if depth = 0 then
                             result <- Some current
                     else
                         depth <- depth - 1
+
                 current <- current + 1
 
             result
