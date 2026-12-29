@@ -48,6 +48,52 @@ module ValidationRulesTests =
         |> ignore
 
     [<Fact>]
+    let ``? requires a compatible result error or option return`` () =
+        compileOk
+            """
+error Failure { code: int; }
+fn make(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+fn propagate(flag: bool): result<int, Failure> {
+    const value: int = make(flag)?;
+    return ok(value);
+}
+fn main() { }
+"""
+        |> ignore
+
+        expectCode "E105" "error Failure { code: int; } fn f(x: result<int, int>): int { return x?; } fn main() { }"
+
+        expectCode
+            "E105"
+            "error Failure { code: int; } fn f(x: result<int, int>): result<int, string> { return ok(x?); } fn main() { }"
+
+        expectCode "E105" "fn f(x: option<int>): result<int, int> { return ok(x?); } fn main() { }"
+        expectCode "E105" "fn main() { const x: int = 5; const y: int = x?; }"
+
+        compileOk "fn f(x: option<int>): option<int> { return some(x?); } fn main() { }"
+        |> ignore
+
+    [<Fact>]
+    let ``? accepts result void expression statements`` () =
+        compileOk
+            """
+error Failure { code: int; }
+fn step(flag: bool): result<void, Failure> {
+    if (flag) { return ok(); }
+    return err(Failure { code: 1 });
+}
+fn run(flag: bool): result<void, Failure> {
+    step(flag)?;
+    return ok();
+}
+fn main() { }
+"""
+        |> ignore
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

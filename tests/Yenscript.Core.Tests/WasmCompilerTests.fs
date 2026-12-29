@@ -1221,3 +1221,86 @@ fn main() {
             |> List.length
 
         Assert.Equal(2, adds)
+
+    [<Fact>]
+    let ``error propagation preserves scalarized package result locals`` () =
+        let source =
+            """
+using package math;
+from math import *;
+fn run(flag: bool): result<int, InvalidFactorial> {
+    const outcome: result<int, InvalidFactorial> = factorial(5);
+    const value: int = outcome?;
+    return ok(value + 1);
+}
+fn main() {
+    const result: result<int, InvalidFactorial> = run(true);
+    if (result:IsErr()) {
+        const _: int = result:UnwrapErr().value;
+    }
+}
+"""
+
+        let wat = compileWat source
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
+        Assert.True(wat.Contains("_factorialValue"))
+
+    [<Fact>]
+    let ``error propagation runs defer blocks on early and normal exits`` () =
+        let source =
+            """
+using package system;
+from system import *;
+error Failure { code: int; }
+fn make(flag: bool): result<int, Failure> {
+    if (flag) { return ok(4); }
+    return err(Failure { code: 7 });
+}
+fn run(flag: bool): result<int, Failure> {
+    defer { console:print("cleanup"); }
+    const value: int = make(flag)?;
+    return ok(value + 1);
+}
+fn main() {
+    const result: result<int, Failure> = run(true);
+    if (result:IsErr()) {
+        const _: int = result:UnwrapErr().code;
+    }
+}
+"""
+
+        let wat = compileWat source
+        let run = Regex.Match(wat, @"(?s)\(func \$f\d+_run\b.*?\n  \)")
+        Assert.True(run.Success)
+        Assert.Equal(2, Regex.Matches(run.Value, @"call \$h\d+\b").Count)
+        Assert.True(Regex.Matches(run.Value, @"\breturn\b").Count >= 2)
+
+    [<Fact>]
+    let ``automatic ownership error propagation retains managed payloads`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+error Failure { text: string; }
+fn produce(flag: bool): result<string, Failure> {
+    if (flag) { return ok("yes"); }
+    return err(Failure { text: "no" });
+}
+fn run(flag: bool): result<string, Failure> {
+    const value: string = produce(flag)?;
+    return ok(value + "!");
+}
+fn main() {
+    const result: result<string, Failure> = run(true);
+    if (result:IsErr()) {
+        const _: int = strings:byteLength(result:UnwrapErr().text);
+    }
+}
+"""
+
+        let wat = compileWat source
+        let run = Regex.Match(wat, @"(?s)\(func \$f\d+_run\b.*?\n  \)")
+        Assert.True(run.Success)
+        Assert.True(run.Value.Contains("call $managed_retain"))
+        Assert.True(run.Value.Contains("call $managed_release"))
