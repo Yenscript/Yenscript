@@ -230,3 +230,55 @@ fn main() {
             Assert.Contains("$json_parse_value", wat)
             Assert.Contains("$builtin_json_parse", wat)
         | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``variant construction and switch field access compile`` () =
+        let source =
+            """variant EntityState {
+    Idle,
+    Moving { speed: float; direction: float; },
+    Dead
+}
+
+fn main() {
+    const state: EntityState = Moving { speed: 1.5, direction: 2.0 };
+    switch (state) {
+        |> Moving => { const speed: float = state.speed; },
+        |> Idle => { },
+        |> Dead => { }
+    }
+    const idle: EntityState = Idle;
+}
+"""
+
+        match WasmCompiler.compile source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
+    let ``variant rejects fields absent from the selected case and non-exhaustive switch`` () =
+        let badField =
+            """variant EntityState { Idle, Moving { speed: float }, Dead }
+fn main() {
+    const state: EntityState = Idle;
+    switch (state) {
+        |> Idle => { const x: float = state.speed; },
+        |> Moving => { },
+        |> Dead => { }
+    }
+}"""
+
+        match WasmCompiler.compile badField with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E106")
+        | Ok _ -> failwith "Expected a missing variant field diagnostic"
+
+        let nonExhaustive =
+            """variant Choice { Left, Right }
+fn main() {
+    const value: Choice = Left;
+    switch (value) { |> Left => { } }
+}"""
+
+        match WasmCompiler.compile nonExhaustive with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E214")
+        | Ok _ -> failwith "Expected a non-exhaustive switch diagnostic"

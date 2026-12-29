@@ -1,5 +1,33 @@
 namespace Yenscript.Core
 
+/// Internal record-shaped encoding for compile-time tagged unions.
+module VariantEncoding =
+    [<Literal>]
+    let LayoutPrefix = "$variant$"
+
+    [<Literal>]
+    let CasePrefix = "$variant_case$"
+
+    let layoutName variantName = LayoutPrefix + variantName
+
+    let caseRecordName variantName caseName =
+        CasePrefix + variantName + "$" + caseName
+
+    let isLayoutName (name: string) = name.StartsWith(LayoutPrefix)
+    let isCaseName (name: string) = name.StartsWith(CasePrefix)
+
+    let layoutVariant (name: string) =
+        if isLayoutName name then Some(name.Substring(LayoutPrefix.Length)) else None
+
+    let caseParts (name: string) =
+        if isCaseName name then
+            let rest = name.Substring(CasePrefix.Length)
+            match rest.Split('$') with
+            | [| variantName; caseName |] -> Some(variantName, caseName)
+            | _ -> None
+        else
+            None
+
 /// A resolved source type. Unlike `TypeRef` (syntax), package types are nominal
 /// and qualified by the package's declared name, not by the file it came from.
 [<RequireQualifiedAccess>]
@@ -43,6 +71,12 @@ module Ty =
         | Ty.Native(package, name) -> "native:" + package + "." + name
         | Ty.Enum(package, name) -> "enum:" + package + "." + name
         | Ty.UserEnum name -> "enum:" + name
+        | Ty.Record name when VariantEncoding.isLayoutName name ->
+            "variant:" + defaultArg (VariantEncoding.layoutVariant name) name
+        | Ty.Record name when VariantEncoding.isCaseName name ->
+            match VariantEncoding.caseParts name with
+            | Some(variantName, caseName) -> "variant:" + variantName + "." + caseName
+            | None -> "record:" + name
         | Ty.Record name -> "record:" + name
         | Ty.Unknown -> "?"
         | Ty.Null -> "null"
@@ -53,6 +87,12 @@ module Ty =
     let rec compatible (expected: Ty) (actual: Ty) =
         expected = actual
         || actual = Ty.Unknown
+        || (match expected, actual with
+            | Ty.Record expectedName, Ty.Record actualName ->
+                match VariantEncoding.layoutVariant expectedName, VariantEncoding.caseParts actualName with
+                | Some expectedVariant, Some(actualVariant, _) -> expectedVariant = actualVariant
+                | _ -> false
+            | _ -> false)
         || (actual = Ty.Null
             && (match expected with
                 | Ty.Table _

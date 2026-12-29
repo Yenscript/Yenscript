@@ -117,6 +117,11 @@ compiler; see [roadmap.md](roadmap.md).
   `RootCause`/`RootCause2`/`Cascading`/`Independent` classification, poisoned
   symbol propagation through declarations and `|>` expressions, indented CLI
   tree output, and `--hide-cascades` for root-only reporting.
+- Added tagged-union `variant` declarations: case-specific named fields,
+  compile-time construction (`Case { field: value }`), exhaustive switch
+  narrowing with `|> Case`, static rejection of fields absent from the selected
+  case, and a compile-time tag + flat payload layout without runtime type
+  metadata.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,

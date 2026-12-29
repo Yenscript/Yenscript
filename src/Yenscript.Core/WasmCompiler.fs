@@ -351,6 +351,13 @@ module WasmCompiler =
         | NamedType [ name ] when
             syntax.Members
             |> List.exists (function
+                | Variant v -> v.Name = name
+                | _ -> false)
+            ->
+            Ty.Record(VariantEncoding.layoutName name)
+        | NamedType [ name ] when
+            syntax.Members
+            |> List.exists (function
                 | Record r -> r.Name = name
                 | _ -> false)
             ->
@@ -495,6 +502,7 @@ module WasmCompiler =
                         | Function _ -> Ok(aliases, imported)
                         | Record _ -> Ok(aliases, imported)
                         | Enum _ -> Ok(aliases, imported)
+                        | Variant _ -> Ok(aliases, imported)
                         | Aspect _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
@@ -1302,28 +1310,104 @@ module WasmCompiler =
                 allocatedLocals.Add local
                 local
 
+            let variantDeclarations =
+                syntax.Members
+                |> List.choose (function
+                    | Variant v -> Some v
+                    | _ -> None)
+
+            let variantFields (variant: VariantDeclaration) =
+                variant.Cases
+                |> List.collect (fun case -> case.Fields)
+                |> List.fold (fun (seen: (string * Ty) list) (fieldName, fieldType) ->
+                    let t = primitive variant.Span.Start fieldType
+
+                    match t with
+                    | Ty.Int
+                    | Ty.Bool
+                    | Ty.Float -> ()
+                    | _ ->
+                        abort
+                            "E105"
+                            "Variant fields currently support only int, bool, and float"
+                            variant.Span.Start
+
+                    match seen |> List.tryFind (fun (name, _) -> name = fieldName) with
+                    | Some(_, oldType) when oldType <> t ->
+                        abort "E105" ("Variant field '" + fieldName + "' has inconsistent types") variant.Span.Start
+                    | Some _ -> seen
+                    | None -> seen @ [ fieldName, t ]) []
+
+            let tryVariantCase (caseName: string) =
+                let candidates =
+                    variantDeclarations
+                    |> List.collect (fun variant ->
+                        variant.Cases
+                        |> List.mapi (fun index case -> variant, case, index)
+                        |> List.filter (fun (_, case, _) -> case.Name = caseName))
+
+                match candidates with
+                | [ candidate ] -> Some candidate
+                | [] -> None
+                | _ -> abort "E103" ("Ambiguous variant case: " + caseName) { Line = 1; Column = 1 }
+
+            let makeRecordField index (fieldName: string, fieldType: Ty) =
+                {| Name = fieldName
+                   Ty = fieldType
+                   Offset = index * 4
+                   Storage = storageType fieldType |}
+
             let recordFields (name: string) (pos: Position) =
-                (syntax.Members
-                 |> List.tryPick (function
-                     | Record r when r.Name = name -> Some r
-                     | _ -> None))
-                |> Option.orElseWith (fun () ->
-                    packages
-                    |> Map.toList
-                    |> List.tryPick (fun (_, package) -> Map.tryFind name package.Records))
-                |> Option.defaultWith (fun () -> abort "E102" ("Unknown record: " + name) pos)
-                |> fun r ->
-                    r.Fields
-                    |> List.mapi (fun index (fieldName, fieldType) ->
-                        let t = primitive pos fieldType
+                match VariantEncoding.caseParts name with
+                | Some(variantName, caseName) ->
+                    let variant =
+                        variantDeclarations
+                        |> List.tryFind (fun v -> v.Name = variantName)
+                        |> Option.defaultWith (fun () -> abort "E102" ("Unknown variant: " + variantName) pos)
 
-                        if t = Ty.Void then
-                            abort "E104" "A record field cannot have type void" pos
+                    let case =
+                        variant.Cases
+                        |> List.tryFind (fun c -> c.Name = caseName)
+                        |> Option.defaultWith (fun () -> abort "E106" ("Unknown variant case: " + caseName) pos)
 
-                        {| Name = fieldName
-                           Ty = t
-                           Offset = index * 4
-                           Storage = storageType t |})
+                    let slots = variantFields variant
+
+                    (([ "__tag", Ty.Int ])
+                     @ (slots
+                        |> List.mapi (fun index (slotName, slotType) ->
+                            match case.Fields |> List.tryFind (fun (fieldName, _) -> fieldName = slotName) with
+                            | Some(fieldName, fieldType) -> fieldName, primitive pos fieldType
+                            | None -> "__slot" + string index, Ty.Int)))
+                    |> List.mapi (fun index field -> makeRecordField index field)
+                | None ->
+                    match VariantEncoding.layoutVariant name with
+                    | Some variantName ->
+                        let variant =
+                            variantDeclarations
+                            |> List.tryFind (fun v -> v.Name = variantName)
+                            |> Option.defaultWith (fun () -> abort "E102" ("Unknown variant: " + variantName) pos)
+
+                        (([ "__tag", Ty.Int ]) @ variantFields variant)
+                        |> List.mapi (fun index field -> makeRecordField index field)
+                    | None ->
+                        (syntax.Members
+                         |> List.tryPick (function
+                             | Record r when r.Name = name -> Some r
+                             | _ -> None))
+                        |> Option.orElseWith (fun () ->
+                            packages
+                            |> Map.toList
+                            |> List.tryPick (fun (_, package) -> Map.tryFind name package.Records))
+                        |> Option.defaultWith (fun () -> abort "E102" ("Unknown record: " + name) pos)
+                        |> fun r ->
+                            r.Fields
+                            |> List.mapi (fun index (fieldName, fieldType) ->
+                                let t = primitive pos fieldType
+
+                                if t = Ty.Void then
+                                    abort "E104" "A record field cannot have type void" pos
+
+                                makeRecordField index (fieldName, t))
 
             let recordField (name: string) (fieldName: string) (pos: Position) =
                 recordFields name pos
@@ -3452,6 +3536,40 @@ module WasmCompiler =
                     | _ -> context.ResultType, context.Code
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
+                | RecordLiteral(name, fields) when (tryVariantCase name).IsSome ->
+                    let variant, case, index = (tryVariantCase name).Value
+                    let given = fields |> List.map fst
+
+                    if List.distinct given |> List.length <> given.Length then
+                        abort "E219" ("Duplicate field in variant case: " + name) expr.Span.Start
+
+                    let expected = case.Fields |> List.map fst
+                    let missing = expected |> List.filter (fun field -> not (List.contains field given))
+                    let extra = given |> List.filter (fun field -> not (List.contains field expected))
+
+                    if not missing.IsEmpty || not extra.IsEmpty then
+                        abort "E219" ("Variant case " + name + " requires exactly its declared fields") expr.Span.Start
+
+                    let caseRecordName = VariantEncoding.caseRecordName variant.Name case.Name
+                    let def = recordFields caseRecordName expr.Span.Start
+
+                    let fakeFields =
+                        def
+                        |> List.map (fun field ->
+                            let value =
+                                if field.Name = "__tag" then
+                                    { expr with Kind = Integer index }
+                                else
+                                    match fields |> List.tryFind (fun (fieldName, _) -> fieldName = field.Name) with
+                                    | Some(_, value) -> value
+                                    | None -> { expr with Kind = Integer 0 }
+
+                            field.Name, value)
+
+                    let _, code =
+                        expression locals { expr with Kind = RecordLiteral(caseRecordName, fakeFields) }
+
+                    Ty.Record(VariantEncoding.layoutName variant.Name), code
                 | RecordLiteral(name, fields) ->
                     let def = recordFields name expr.Span.Start
                     let given = fields |> List.map fst
@@ -3874,6 +3992,11 @@ module WasmCompiler =
                             | _ -> false
 
                         match typ with
+                        | Ty.Record rname when VariantEncoding.isLayoutName rname ->
+                            abort
+                                "E105"
+                                ("Variant field access requires a switch arm narrowing: " + format typ)
+                                expr.Span.Start
                         | Ty.Record rname ->
                             let f = recordField rname name receiver.Span.Start
 
@@ -6502,7 +6625,10 @@ module WasmCompiler =
                 | Name n ->
                     match Map.tryFind n locals with
                     | Some(index, t) -> t, [ LocalGet index ]
-                    | None -> abort "E100" ("Unknown variable '" + n + "'") expr.Span.Start
+                    | None ->
+                        match tryVariantCase n with
+                        | Some _ -> expression locals { expr with Kind = RecordLiteral(n, []) }
+                        | None -> abort "E100" ("Unknown variable '" + n + "'") expr.Span.Start
                 | Unary("-", operand) ->
                     let t, code = expression locals operand
 
@@ -6911,8 +7037,14 @@ module WasmCompiler =
                 | Ty.String
                 | Ty.Enum _
                 | Ty.UserEnum _ -> ()
+                | Ty.Record name when VariantEncoding.isLayoutName name -> ()
                 | _ ->
                     abort "E105" ("Unsupported switch discriminant type: " + format discType) discriminant.Span.Start
+
+                let variantLayout =
+                    match discType with
+                    | Ty.Record name -> VariantEncoding.layoutVariant name
+                    | _ -> None
 
                 let discOwnedCode = managedValueCode locals discriminant discType discCode
                 let discTemp = allocateLocal (storageType discType)
@@ -6940,6 +7072,17 @@ module WasmCompiler =
                                                     abort
                                                         "E106"
                                                         ("Unknown enum variant '" + variant + "'")
+                                                        value.Span.Start)
+                                            | Ty.Record layoutName when VariantEncoding.isLayoutName layoutName ->
+                                                variantDeclarations
+                                                |> List.tryFind (fun v ->
+                                                    VariantEncoding.layoutName v.Name = layoutName)
+                                                |> Option.bind (fun v ->
+                                                    v.Cases |> List.tryFindIndex (fun c -> c.Name = variant))
+                                                |> Option.defaultWith (fun () ->
+                                                    abort
+                                                        "E106"
+                                                        ("Unknown variant case '" + variant + "'")
                                                         value.Span.Start)
                                             | Ty.Enum(packageName, typeName) ->
                                                 packageReferenceFor packageName
@@ -7001,13 +7144,20 @@ module WasmCompiler =
                                     match discType, k with
                                     | Ty.Enum _, (:? int as index) -> covered <- index :: covered
                                     | Ty.UserEnum _, (:? int as index) -> covered <- index :: covered
+                                    | Ty.Record name, (:? int as index) when
+                                        VariantEncoding.isLayoutName name
+                                        ->
+                                        covered <- index :: covered
                                     | _ -> ()
                                 | None -> ()
 
                                 valueCode)
 
                         let compare valueCode =
-                            [ LocalGet discTemp ]
+                            (if variantLayout.IsSome then
+                                 [ LocalGet discTemp; LoadNonNull(ValType.I32, 0) ]
+                             else
+                                 [ LocalGet discTemp ])
                             @ valueCode
                             @ (match discType with
                                | Ty.String -> [ StringEqual ]
@@ -7037,6 +7187,11 @@ module WasmCompiler =
                             | Enum e when e.Name = enumName -> Some e
                             | _ -> None)
                         |> Option.map (fun e -> e.Cases.Length = (List.distinct covered).Length)
+                        |> Option.defaultValue false
+                    | Ty.Record name when VariantEncoding.isLayoutName name ->
+                        variantDeclarations
+                        |> List.tryFind (fun v -> VariantEncoding.layoutName v.Name = name)
+                        |> Option.map (fun v -> v.Cases.Length = (List.distinct covered).Length)
                         |> Option.defaultValue false
                     | _ -> false
 
@@ -7338,6 +7493,23 @@ module WasmCompiler =
                     if automatic && isManaged discType then
                         addManagedLocal discTemp discType
 
+                    let narrowVariantLocals (case: SwitchCase<Statement list>) =
+                        match discType, discriminant.Kind, case.Values with
+                        | Ty.Record layout, Name variable, [ { Kind = PipeVariant caseName } ] when
+                            VariantEncoding.isLayoutName layout
+                            ->
+                            match Map.tryFind variable locals with
+                            | Some(local, originalType) when originalType = discType ->
+                                match VariantEncoding.layoutVariant layout with
+                                | Some variantName ->
+                                    Map.add
+                                        variable
+                                        (local, Ty.Record(VariantEncoding.caseRecordName variantName caseName))
+                                        locals
+                                | None -> locals
+                            | _ -> locals
+                        | _ -> locals
+
                     let rec chain loops offset data arms =
                         let inner = shiftLoops loops
 
@@ -7348,14 +7520,16 @@ module WasmCompiler =
                                 let _, o, c, d = block locals offset data inner body
                                 o, c, d
                             | None -> offset, [], data
-                        | (matchCode, body) :: rest ->
-                            let _, yesOffset, yesCode, yesData = block locals offset data inner body
+                        | (matchCode, case, body) :: rest ->
+                            let _, yesOffset, yesCode, yesData =
+                                block (narrowVariantLocals case) offset data inner body
+
                             let noOffset, noCode, noData = chain inner yesOffset yesData rest
                             noOffset, matchCode @ [ IfBlock(yesCode, noCode) ], noData
 
                     let arms =
                         List.zip matchCodes cases
-                        |> List.map (fun (matchCode, case) -> matchCode, case.Arm)
+                        |> List.map (fun (matchCode, case) -> matchCode, case, case.Arm)
 
                     let finalOffset, chainCode, finalData = chain loops offset data arms
 
@@ -9190,6 +9364,9 @@ module WasmCompiler =
                 || List.exists checkStatement f.Body
             | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
             | Enum _ -> false
+            | Variant variant ->
+                variant.Cases
+                |> List.exists (fun case -> case.Fields |> List.exists (fun (_, typ) -> typeRef typ))
             | Aspect aspect ->
                 aspect.Advices
                 |> List.exists (fun advice -> List.exists checkStatement advice.Body)

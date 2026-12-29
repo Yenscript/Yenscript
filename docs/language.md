@@ -1,5 +1,36 @@
 # Yenscript language reference
 
+## Tagged unions (`variant`)
+
+`variant` declares a compile-time tagged union in addition to `enum`; unlike
+`enum`, each case may declare its own named fields:
+
+```yenscript
+variant EntityState {
+    Idle,
+    Moving { speed: float; direction: float; },
+    Dead
+}
+
+const state: EntityState = Moving { speed: 1.5, direction: 2.0 };
+```
+
+Values use a flat compile-time layout (tag + payload slots); there is no runtime
+type metadata or dynamic dispatch. Switch exhaustiveness knows every case.
+Inside a `switch` arm introduced with `|> Case`, the discriminant is narrowed to
+that case and only its fields may be read:
+
+```yenscript
+switch (state) {
+    |> Moving => { const speed: float = state.speed; },
+    |> Idle => { },
+    |> Dead => { }
+}
+```
+
+Reading a field not present in the selected case is rejected statically, as is
+accessing fields on an unnarrowed variant value.
+
 Yenscript is a statically typed language that compiles to core WebAssembly through WAT
 and WABT. This document describes the source language. See also:
 

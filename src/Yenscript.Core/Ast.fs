@@ -161,6 +161,7 @@ type TopLevel =
     | Statement of Statement
     | Record of RecordDeclaration
     | Enum of EnumDeclaration
+    | Variant of VariantDeclaration
     | Aspect of DaoAspect
 
 and RecordDeclaration =
@@ -171,6 +172,16 @@ and RecordDeclaration =
 and EnumDeclaration =
     { Name: string
       Cases: string list
+      Span: SourceSpan }
+
+and VariantCase =
+    { Name: string
+      Fields: (string * TypeRef) list
+      Span: SourceSpan }
+
+and VariantDeclaration =
+    { Name: string
+      Cases: VariantCase list
       Span: SourceSpan }
 
 type CompilationUnit = { Members: TopLevel list }

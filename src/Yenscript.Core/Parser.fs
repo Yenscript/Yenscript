@@ -37,6 +37,7 @@ module Parser =
               "continue"
               "switch"
               "enum"
+              "variant"
               "class"
               "interface" ]
 
@@ -803,6 +804,35 @@ module Parser =
                       Cases = cases
                       Span = span start finish })
 
+    let private variantField =
+        pipe2 (name .>> symbol ":") typeRef (fun fieldName fieldType -> fieldName, fieldType)
+
+    let private variantCase =
+        pipe3
+            getPosition
+            (name
+             .>>. opt (between (symbol "{") (symbol "}") (sepEndBy1 variantField ((symbol ";") <|> (symbol ",")))))
+            getPosition
+            (fun start (caseName, fields) finish ->
+                { Name = caseName
+                  Fields = defaultArg fields []
+                  Span = span start finish })
+
+    let internal variantDeclaration =
+        pipe3
+            getPosition
+            (keyword "variant"
+             >>. pipe2
+                     name
+                     (between (symbol "{") (symbol "}") (sepEndBy1 variantCase ((symbol ",") <|> (symbol ";"))))
+                     (fun variantName cases -> variantName, cases))
+            getPosition
+            (fun start (name, cases) finish ->
+                Variant
+                    { Name = name
+                      Cases = cases
+                      Span = span start finish })
+
     let private daoAdviceKind =
         choice
             [ keyword "before" >>% Before
@@ -848,6 +878,7 @@ module Parser =
             <|> uncheckedArithmeticDirective
             <|> recordDeclaration
             <|> enumDeclaration
+            <|> variantDeclaration
             <|> aspectDeclaration
             <|> functionDeclaration
             <|> (statement |>> Statement)

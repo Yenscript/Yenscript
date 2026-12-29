@@ -446,6 +446,13 @@ module StrictAnalysis =
             | Enum enumDecl ->
                 identifiers.Add(enumDecl.Name) |> ignore
                 enumDecl.Cases |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | Variant variant ->
+                identifiers.Add(variant.Name) |> ignore
+                for case in variant.Cases do
+                    identifiers.Add(case.Name) |> ignore
+                    case.Fields |> List.iter (fun (fieldName, typ) ->
+                        identifiers.Add(fieldName) |> ignore
+                        addTypeRef typ)
             | Statement { Kind = StatementKind.Constant(_, typeRef, initial) } ->
                 addTypeRef typeRef
                 addExpr initial
