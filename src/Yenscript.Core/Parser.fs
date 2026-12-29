@@ -314,6 +314,11 @@ module Parser =
                   { Kind = DaoReset(receiver, aspectName)
                     Span =
                       { Start = receiver.Span.Start
+                        End = position finish } })
+              pipe2 (symbol "?") getPosition (fun _ finish receiver ->
+                  { Kind = ErrorPropagation receiver
+                    Span =
+                      { Start = receiver.Span.Start
                         End = position finish } }) ]
 
     let private operators = OperatorPrecedenceParser<Expr, unit, ParserState>()
@@ -489,6 +494,7 @@ module Parser =
                  <|> (match value.Kind with
                       | Call _
                       | ColonCall _
+                      | ErrorPropagation _
                       | LabeledBlock _ -> preturn (ExpressionStatement value)
                       | _ -> fail "expected assignment or function/method call"))
 

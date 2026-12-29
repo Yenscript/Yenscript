@@ -690,8 +690,25 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   and `Unwrap()`; `Unwrap` traps on `none()`.
 - Result constructors: `ok(value)` and `err(error)`. Methods: `IsOk()`, `IsErr()`,
   `Unwrap()` (traps on `err`), and `UnwrapErr()` (traps on `ok`).
+- A result may use `void` as its success type; use `ok()` (or `ok(voidExpression)`)
+  to construct its success value. `result<void, E>` values still integrate with
+  `err`/`IsOk`/`IsErr` and can be checked with `expr?;`.
 - Constructor names are case-insensitive. `none()`/`err(error)` may use the expected
   surrounding type to supply an as-yet-unknown type parameter.
+- The postfix `?` operator propagates `err`/`none` from an expression:
+  `expr?` has type `T` when `expr` has type `result<T, E>`, and `T` when `expr`
+  has type `option<T>`. On `ok(v)`/`some(v)` it evaluates to `v`. On `err(e)` it
+  returns `err(e)` from the current function, and on `none` it returns `none`.
+  The current function must therefore return a compatible `result<_, E>` or
+  `option<_>`; otherwise compilation fails with `E105`. Applying `?` to any
+  other type is also `E105`.
+- `?` is a high-precedence postfix operator, so chains such as
+  `getUser(id)?.balance`, `step1()? |> step2()`, and `a()? + b()?` work without
+  parentheses. An early exit through `?` runs active `defer` blocks from the
+  innermost scope outward and releases managed locals under automatic ownership,
+  just like an explicit `return`. A `result<void, E>` expression used as
+  `expr?;` is considered inspected and satisfies the mandatory-result rule
+  (`E225`).
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.
@@ -748,6 +765,24 @@ if (outcome:IsErr()) {
   literal are rejected (`E219`); unknown field access is rejected (`E106`).
 - `error` values work with `ok`, `err`, `IsOk`, `IsErr`, `Unwrap`, and `UnwrapErr`;
   ignoring a `result` value is still rejected (`E225`).
+- Use `expr?` to return an error value from the current function:
+
+  ```yenscript
+  fn withdraw(balance: int, amount: int): result<int, InsufficientBalance> {
+      if (balance < amount) {
+          return err(InsufficientBalance { available: balance, required: amount });
+      }
+      return ok(balance - amount);
+  }
+
+  fn pay(balance: int, amount: int): result<int, InsufficientBalance> {
+      const remaining: int = withdraw(balance, amount)?;
+      return ok(remaining);
+  }
+  ```
+
+  The propagated error type must be compatible with the function's declared
+  error type; custom `error` types are checked nominally.
 - Error declarations can be imported from `.ys` modules and `.ysp` packages with
   `from alias import *;` or `from alias import InsufficientBalance;`.
 - Lowering uses the same flat record-shaped payload as records, with no runtime

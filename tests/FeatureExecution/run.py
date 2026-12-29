@@ -11,6 +11,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
     ("success.ys", ["5", "9", "16", "8", "2", "0", "2", "2", "-1", "2", "3", "22", "10", "2"], True),
+    (
+        "error_propagation.ys",
+        ["10", "7", "5", "15", "3", "6", "none", "inner", "outer", "7", "inner", "outer", "4", "2", "step-ok"],
+        True,
+    ),
+    ("error_propagation_auto.ys", ["9000"], True),
     ("slice_invalid.ys", [], False),
     ("slice_oob.ys", [], False),
     ("slice_shrink.ys", [], False),

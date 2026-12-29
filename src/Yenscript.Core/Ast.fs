@@ -66,6 +66,9 @@ and ExprKind =
     | LabeledBlock of label: string * body: Statement list
     /// Explicit DAOP contract reset at an expression/call boundary.
     | DaoReset of table: Expr * aspectName: string
+    /// Postfix error propagation: `expr?` unwraps `ok`/`some` and returns
+    /// `err`/`none` from the current function.
+    | ErrorPropagation of expression: Expr
 
 and SwitchCase<'arm> =
     { Values: Expr list

@@ -404,8 +404,8 @@ module WasmCompiler =
             let ok = resolveType packages syntax owner pos okType
             let error = resolveType packages syntax owner pos errorType
 
-            if ok = Ty.Void || error = Ty.Void then
-                abort "E104" "result cannot contain void" pos
+            if error = Ty.Void then
+                abort "E104" "result error cannot be void" pos
 
             Ty.Result(ok, error)
         | NamedType [ t ] when List.contains t [ "int"; "bool"; "float"; "string"; "void" ] ->
@@ -2634,6 +2634,7 @@ module WasmCompiler =
                         |> Option.orElseWith (fun () -> defaultArm |> Option.bind expr)
                     | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, fieldValue) -> expr fieldValue)
                     | Lambda(_, body) -> expr body
+                    | ErrorPropagation(inner) -> expr inner
                     | LabeledBlock(_, body) -> statements' body
                     | _ -> None
 
@@ -2736,6 +2737,7 @@ module WasmCompiler =
                         || defaultArm |> Option.exists (usesName target)
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> usesName target)
                     | Lambda(_, body) -> usesName target body
+                    | ErrorPropagation(inner) -> usesName target inner
                     | LabeledBlock(_, body) -> statementsUseName target body
                     | _ -> false
 
@@ -2771,6 +2773,7 @@ module WasmCompiler =
                         && (defaultArm |> Option.forall (exprOnlyFieldReads target))
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> exprOnlyFieldReads target)
                     | Lambda(_, body) -> exprOnlyFieldReads target body
+                    | ErrorPropagation(inner) -> exprOnlyFieldReads target inner
                     | LabeledBlock(_, body) -> statementsOnlyFieldReads target body
                     | _ -> true
 
@@ -3014,6 +3017,7 @@ module WasmCompiler =
                         || defaultArm |> Option.exists expressionHasReturn
                     | RecordLiteral(_, fields) -> fields |> List.exists (snd >> expressionHasReturn)
                     | Lambda(_, body) -> expressionHasReturn body
+                    | ErrorPropagation _ -> true
                     | LabeledBlock(_, body) -> statementsHaveReturn body
                     | _ -> false
 
@@ -3129,6 +3133,7 @@ module WasmCompiler =
                         markAllocation expr.Span.Start
                         fields |> List.iter (fun (_, value) -> walkExpression value)
                     | Lambda(_, body) -> walkExpression body
+                    | ErrorPropagation(inner) -> walkExpression inner
                     | LabeledBlock(_, body) -> walkStatements body
                     | _ -> ()
 
@@ -3227,6 +3232,7 @@ module WasmCompiler =
                         defaultArm |> Option.iter expr
                     | RecordLiteral(_, fields) -> fields |> List.iter (fun (_, fieldValue) -> expr fieldValue)
                     | Lambda(_, body) -> expr body
+                    | ErrorPropagation(inner) -> expr inner
                     | LabeledBlock(_, body) -> statements' body
                     | DaoReset(receiver, _) -> expr receiver
                     | _ -> ()
@@ -3309,6 +3315,7 @@ module WasmCompiler =
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check)
                     | Lambda(_, body) -> check body
                     | DaoReset(receiver, _) -> check receiver
+                    | ErrorPropagation _ -> false
                     | LabeledBlock _ -> false
 
                 check expr
@@ -3406,6 +3413,7 @@ module WasmCompiler =
                                 || daoGuaranteedProceedExpression case.Arm)))
                 | RecordLiteral(_, fields) ->
                     fields |> List.exists (fun (_, value) -> daoGuaranteedProceedExpression value)
+                | ErrorPropagation(inner) -> daoGuaranteedProceedExpression inner
                 | LabeledBlock(_, body) -> daoGuaranteedProceedStatements body
                 | _ -> false
 
@@ -3605,6 +3613,19 @@ module WasmCompiler =
 
             let mutable compileLabeledBlock: Map<string, WasmLocal * Ty> -> Expr -> Ty * WasmInstruction list =
                 fun _ expr -> abort "E204" "Labeled block lowering was not initialized" expr.Span.Start
+
+            let makeTaggedRecord (tag: int) (payloadType: Ty) (payloadCode: WasmInstruction list) =
+                let temp = allocateLocal ValType.I32
+                let fields = [ ValType.I32, [ i32 tag ]; storageType payloadType, payloadCode ]
+
+                [ (if automatic then
+                       NewManagedRecord(temp, fields)
+                   else
+                       NewRecord(temp, fields)) ]
+
+            let mutable emitErrorPropagationReturn
+                : Map<string, WasmLocal * Ty> -> WasmInstruction list -> Position -> WasmInstruction list =
+                fun _ _ position -> abort "E204" "Error propagation lowering was not initialized" position
 
             let rec expression locals (expr: Expr) =
                 enter expr.Span.Start
@@ -3827,6 +3848,8 @@ module WasmCompiler =
                     | Some resultLocal, None when context.ResultType <> Ty.Void ->
                         context.ResultType, context.Code @ [ LocalSet resultLocal; LocalGet resultLocal ]
                     | _ -> context.ResultType, context.Code
+                | ErrorPropagation _ -> compileErrorPropagation locals expr
+
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
                 | RecordLiteral(name, fields) when (tryVariantCase name).IsSome ->
@@ -4877,14 +4900,18 @@ module WasmCompiler =
                             Some(Ty.Option actual, [ makeTagged 1 actual code ])
                         | name, [] when ignoreCaseEquals name "none" ->
                             Some(Ty.Option Ty.Unknown, [ makeTagged 0 Ty.Int [ i32 0 ] ])
+                        | name, [] when ignoreCaseEquals name "ok" ->
+                            Some(Ty.Result(Ty.Void, Ty.Unknown), [ makeTagged 1 Ty.Void [ i32 0 ] ])
                         | name, [ arg ] when ignoreCaseEquals name "ok" ->
-                            let actual, code =
-                                let actual, code = expression locals arg
+                            let actual, rawCode = expression locals arg
 
-                                if automatic && isManaged actual then
+                            let actual, code =
+                                if actual = Ty.Void then
+                                    actual, rawCode @ [ i32 0 ]
+                                elif automatic && isManaged actual then
                                     actual, managedExpression locals arg |> snd
                                 else
-                                    actual, code
+                                    actual, rawCode
 
                             Some(Ty.Result(actual, Ty.Unknown), [ makeTagged 1 actual code ])
                         | name, [ arg ] when ignoreCaseEquals name "err" ->
@@ -5260,6 +5287,7 @@ module WasmCompiler =
                                         fieldName, rewriteFieldNames fieldValue)
                                 )
                             )
+                        | ErrorPropagation(inner) -> rewritten (ErrorPropagation(rewriteFieldNames inner))
                         | Integer _
                         | Float _
                         | Text _
@@ -7410,6 +7438,143 @@ module WasmCompiler =
                         | _ -> resultType, lc @ rc @ [ Numeric(storageType lt, instruction) ]
                 | _ -> abort "E204" "Unsupported WASM value expression" expr.Span.Start
 
+            and compileErrorPropagation locals (expr: Expr) =
+                match expr.Kind with
+                | ErrorPropagation(inner) ->
+                    let scalarized =
+                        match inner.Kind with
+                        | Name n ->
+                            match Map.tryFind n locals with
+                            | Some(local, innerType) when scalarizedValues.ContainsKey local.Index ->
+                                Some(innerType, scalarizedValues.[local.Index])
+                            | _ -> None
+                        | _ -> None
+
+                    let innerType, scalarizedInfo, containerLocal, setupCode =
+                        match scalarized with
+                        | Some(innerType, info) -> innerType, Some info, None, []
+                        | None ->
+                            let innerType, innerCode =
+                                if automatic then
+                                    managedExpression locals inner
+                                else
+                                    expression locals inner
+
+                            let container = allocateLocal ValType.I32
+                            innerType, None, Some container, innerCode @ [ LocalSet container ]
+
+                    let okType, errorType =
+                        match Ty.tryPropagate innerType with
+                        | Some(okType, Some errorType) ->
+                            match returnType with
+                            | Ty.Result(_, expectedError) when compatible expectedError errorType ->
+                                okType, Some errorType
+                            | Ty.Result(_, expectedError) ->
+                                abort
+                                    "E105"
+                                    ("`?` requires the function to return result<_, "
+                                     + format errorType
+                                     + ">, got "
+                                     + format returnType)
+                                    expr.Span.Start
+                            | _ ->
+                                abort
+                                    "E105"
+                                    ("`?` on "
+                                     + format innerType
+                                     + " requires a result-returning function, got "
+                                     + format returnType)
+                                    expr.Span.Start
+                        | Some(okType, None) ->
+                            match returnType with
+                            | Ty.Option _ -> okType, None
+                            | _ ->
+                                abort
+                                    "E105"
+                                    ("`?` on "
+                                     + format innerType
+                                     + " requires an option-returning function, got "
+                                     + format returnType)
+                                    expr.Span.Start
+                        | None ->
+                            abort
+                                "E105"
+                                ("`?` requires an option or result value, got " + format innerType)
+                                inner.Span.Start
+
+                    let resultLocal =
+                        if okType = Ty.Void then
+                            None
+                        else
+                            Some(allocateLocal (storageType okType))
+
+                    let payloadCode, releaseContainerCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ ->
+                            (if okType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet info.ValueLocal ]
+                                 @ (if automatic && isManaged okType then
+                                        managedRetainCode okType expr.Span.Start
+                                    else
+                                        [])),
+                            []
+                        | None, Some container ->
+                            (if okType = Ty.Void then
+                                 []
+                             else
+                                 [ LocalGet container; Load(storageType okType, 4) ]
+                                 @ (if automatic && isManaged okType then
+                                        managedRetainCode okType expr.Span.Start
+                                    else
+                                        [])),
+                            (if automatic then
+                                 [ LocalGet container ] @ managedReleaseCode innerType expr.Span.Start
+                             else
+                                 [])
+                        | None, None -> [], []
+
+                    let successBranch =
+                        (match resultLocal with
+                         | Some local -> payloadCode @ [ LocalSet local ]
+                         | None -> [])
+                        @ releaseContainerCode
+
+                    let failureValueCode =
+                        match errorType, scalarizedInfo, containerLocal with
+                        | Some errorType, Some info, _ ->
+                            let ownedError =
+                                [ LocalGet info.ErrorLocal.Value ]
+                                @ (if automatic && isManaged errorType then
+                                       managedRetainCode errorType expr.Span.Start
+                                   else
+                                       [])
+
+                            makeTaggedRecord 0 errorType ownedError
+                        | None, Some _, _ -> makeTaggedRecord 0 Ty.Int [ i32 0 ]
+                        | _, None, Some container -> [ LocalGet container ]
+                        | _ -> []
+
+                    let tagCode =
+                        match scalarizedInfo, containerLocal with
+                        | Some info, _ -> [ LocalGet info.TagLocal ]
+                        | None, Some container -> [ LocalGet container; Load(ValType.I32, 0) ]
+                        | _ -> [ i32 1 ]
+
+                    let failureBranch =
+                        emitErrorPropagationReturn locals failureValueCode expr.Span.Start
+
+                    okType,
+                    setupCode
+                    @ tagCode
+                    @ [ Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(failureBranch, successBranch) ]
+                    @ (match resultLocal with
+                       | Some local -> [ LocalGet local ]
+                       | None -> [])
+                | _ -> abort "E204" "Error propagation lowering expects an ErrorPropagation expression" expr.Span.Start
+
             and managedValueCode locals (expr: Expr) (actual: Ty) (code: WasmInstruction list) =
                 if automatic && isManaged actual then
                     let operation =
@@ -7836,6 +8001,7 @@ module WasmCompiler =
                     |> Option.orElseWith (fun () -> defaultArm |> Option.bind forbiddenDeferExpression)
                 | RecordLiteral(_, fields) -> fields |> List.tryPick (fun (_, value) -> forbiddenDeferExpression value)
                 | Lambda(_, body) -> forbiddenDeferExpression body
+                | ErrorPropagation _ -> Some("error propagation", expr.Span.Start)
                 | LabeledBlock(_, body) -> forbiddenDeferStatementList body
                 | DaoReset(receiver, _) -> forbiddenDeferExpression receiver
 
@@ -8656,6 +8822,7 @@ module WasmCompiler =
                                             parameters.Length = args.Length
                                             && resolvedCall.Index = call.Index
                                             && compatible t result
+                                            && okType <> Ty.Void
                                             && expressionUsesOnlyParameters parameterNames body
                                             ->
                                             Some(reference, declaration, parameters, result, body)
@@ -9437,6 +9604,40 @@ module WasmCompiler =
                             data
                         else
                             locals, offset, code @ value @ [ LocalSet index ], data
+                | ExpressionStatement({ Kind = ErrorPropagation _ } as expr) ->
+                    let actual, value =
+                        if automatic then
+                            managedExpression locals expr
+                        else
+                            expression locals expr
+
+                    if
+                        (match actual with
+                         | Ty.Result _ -> true
+                         | _ -> false)
+                    then
+                        abort "E225" "Unused result value; inspect it or explicitly assign it to '_'" expr.Span.Start
+
+                    if automatic && isManaged actual then
+                        let temp = allocateLocal (storageType actual)
+
+                        locals,
+                        offset,
+                        code
+                        @ value
+                        @ [ LocalSet temp; LocalGet temp ]
+                        @ managedReleaseCode actual expr.Span.Start,
+                        data
+                    else
+                        locals,
+                        offset,
+                        code
+                        @ value
+                        @ (if actual = Ty.Void then
+                               []
+                           else
+                               [ Drop(storageType actual) ]),
+                        data
                 | ExpressionStatement({ Kind = ColonCall _ } as expr) ->
                     if owner.IsNone && isIgnoredPureBuiltin expr then
                         abort
@@ -9805,6 +10006,22 @@ module WasmCompiler =
                           LocalGet resultLocal ]
                     | _ -> abort "E204" "Only labeled blocks can be lowered as value blocks" expr.Span.Start
 
+            emitErrorPropagationReturn <-
+                fun locals valueCode position ->
+                    let cleanup = if automatic then releaseAllManaged position else []
+
+                    if deferScopes |> Seq.exists (fun scope -> scope.Count > 0) then
+                        let resultLocal = allocateLocal (storageType returnType)
+                        let _, _, deferredCode, _ = emitDeferredScopes locals stringOffset.Value [] [] 0
+
+                        valueCode
+                        @ [ LocalSet resultLocal ]
+                        @ deferredCode
+                        @ cleanup
+                        @ [ LocalGet resultLocal; FunctionReturn(Some(storageType returnType)) ]
+                    else
+                        valueCode @ cleanup @ [ FunctionReturn(Some(storageType returnType)) ]
+
             try
                 let parameterNames = main.Parameters |> List.map (fun p -> p.Name)
 
@@ -10160,6 +10377,7 @@ module WasmCompiler =
             | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
             | PipeVariant _ -> false
             | DaoReset(receiver, _) -> check receiver
+            | ErrorPropagation(inner) -> check inner
             | LabeledBlock(_, body) -> List.exists checkStatement body
 
         and checkStatement (s: Statement) =

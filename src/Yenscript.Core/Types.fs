@@ -164,3 +164,11 @@ module Ty =
             | Ty.Result(expectedOk, expectedError), Ty.Result(actualOk, actualError) ->
                 compatible expectedOk actualOk && compatible expectedError actualError
             | _ -> false)
+
+    /// Splits the value carried through the postfix `?` operator. Result
+    /// propagation also carries the error type; option propagation does not.
+    let tryPropagate (ty: Ty) =
+        match ty with
+        | Ty.Result(ok, error) -> Some(ok, Some error)
+        | Ty.Option payload -> Some(payload, None)
+        | _ -> None

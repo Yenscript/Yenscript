@@ -1,0 +1,57 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+error Failure {
+    text: string;
+}
+
+fn produce(flag: bool): result<string, Failure> {
+    if (flag) {
+        return ok("hello");
+    }
+    return err(Failure { text: "bad" });
+}
+
+fn work(flag: bool): result<string, Failure> {
+    defer { const _: int = strings:byteLength("cleanup"); }
+    const first: string = produce(flag)?;
+    const second: string = produce(true)?;
+    return ok(first + second);
+}
+
+fn optional(flag: bool): option<string> {
+    const value: option<string> = some("ok");
+    if (!flag) {
+        return none();
+    }
+    return some(value? + value?);
+}
+
+fn main() {
+    var total: int = 0;
+
+    for (var i: int = 0; i < 500; i += 1) {
+        const good: result<string, Failure> = work(true);
+        if (good:IsOk()) {
+            total += strings:byteLength(good:Unwrap());
+        }
+
+        const bad: result<string, Failure> = work(false);
+        if (bad:IsErr()) {
+            total += strings:byteLength(bad:UnwrapErr().text);
+        }
+
+        const maybe: option<string> = optional(true);
+        if (maybe:IsSome()) {
+            total += strings:byteLength(maybe:Unwrap());
+        }
+
+        const missing: option<string> = optional(false);
+        if (missing:IsNone()) {
+            total += 1;
+        }
+    }
+
+    console:print(convert:intToString(total));
+}

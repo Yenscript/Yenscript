@@ -234,6 +234,12 @@ compiler; see [roadmap.md](roadmap.md).
   `result<T,E>` values with `some`/`none`/`ok`/`err` constructors and
   `IsSome`/`IsNone`/`Unwrap`/`IsOk`/`IsErr`/`UnwrapErr` methods. Every local
   variable declaration now requires an initializer (`E219`).
+- Added the postfix error-propagation operator `?` for `result<T, E>` and
+  `option<T>`. It lowers to tag checks and an early return through the same
+  `defer`/managed-cleanup path as `return`, retains managed payloads under
+  automatic ownership, and reuses scalarized result/option locals without
+  adding result-record allocations. `result<void, E>` with `ok()` and
+  `expr?;` as an inspected expression statement are supported.
 - Embedded filesystem functions in `operating_system`: text read/write/append,
   existence/type checks, directory creation and removal, file/directory rename,
   recursive directory creation, and sorted directory listing. Yenrun, Python,

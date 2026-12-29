@@ -1,0 +1,115 @@
+using package system;
+from system import *;
+
+error Failure {
+    code: int;
+}
+
+record User {
+    balance: int;
+}
+
+fn first(flag: bool): result<int, Failure> {
+    if (flag) {
+        return ok(4);
+    }
+    return err(Failure { code: 7 });
+}
+
+fn second(flag: bool): result<int, Failure> {
+    return if (flag) ok(6) else err(Failure { code: 9 });
+}
+
+fn inc(value: int): int {
+    return value + 1;
+}
+
+fn plus(flag: bool): result<int, Failure> {
+    return ok(first(flag)? + second(true)?);
+}
+
+fn piped(flag: bool): result<int, Failure> {
+    return ok(first(flag)? |> inc);
+}
+
+fn makeUser(flag: bool): result<User, Failure> {
+    if (flag) {
+        return ok(User { balance: 15 });
+    }
+    return err(Failure { code: 3 });
+}
+
+fn userBalance(flag: bool): result<int, Failure> {
+    return ok(makeUser(flag)?.balance);
+}
+
+fn maybe(flag: bool): option<int> {
+    const value: option<int> = some(5);
+    if (!flag) {
+        return none();
+    }
+    return some(value? + 1);
+}
+
+fn deferred(flag: bool): result<int, Failure> {
+    defer { console:print("outer"); }
+
+    if (true) {
+        defer { console:print("inner"); }
+        const value: int = first(flag)?;
+        return ok(value);
+    }
+
+    return ok(0);
+}
+
+error StepFailure {
+    code: int;
+}
+
+fn step(flag: bool): result<void, StepFailure> {
+    if (flag) {
+        return ok();
+    }
+    return err(StepFailure { code: 2 });
+}
+
+fn runStep(flag: bool): result<void, StepFailure> {
+    step(flag)?;
+    return ok();
+}
+
+fn main() {
+    const sum: result<int, Failure> = plus(true);
+    if (sum:IsOk()) { console:print(convert:intToString(sum:Unwrap())); }
+
+    const failed: result<int, Failure> = plus(false);
+    if (failed:IsErr()) { console:print(convert:intToString(failed:UnwrapErr().code)); }
+
+    const pipedValue: result<int, Failure> = piped(true);
+    if (pipedValue:IsOk()) { console:print(convert:intToString(pipedValue:Unwrap())); }
+
+    const balance: result<int, Failure> = userBalance(true);
+    if (balance:IsOk()) { console:print(convert:intToString(balance:Unwrap())); }
+
+    const missingUser: result<int, Failure> = userBalance(false);
+    if (missingUser:IsErr()) { console:print(convert:intToString(missingUser:UnwrapErr().code)); }
+
+    const presentValue: option<int> = maybe(true);
+    if (presentValue:IsSome()) { console:print(convert:intToString(presentValue:Unwrap())); }
+
+    const absentValue: option<int> = maybe(false);
+    if (absentValue:IsNone()) { console:print("none"); }
+
+    const failedDeferred: result<int, Failure> = deferred(false);
+    if (failedDeferred:IsErr()) { console:print(convert:intToString(failedDeferred:UnwrapErr().code)); }
+
+    const succeededDeferred: result<int, Failure> = deferred(true);
+    if (succeededDeferred:IsOk()) { console:print(convert:intToString(succeededDeferred:Unwrap())); }
+
+    const failedStep: result<void, StepFailure> = runStep(false);
+    if (failedStep:IsErr()) { console:print(convert:intToString(failedStep:UnwrapErr().code)); }
+
+    const succeededStep: result<void, StepFailure> = runStep(true);
+    if (succeededStep:IsOk()) { console:print("step-ok"); }
+}

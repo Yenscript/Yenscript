@@ -220,6 +220,9 @@ module DaoWeaver =
                 | DaoReset(receiver, aspectName) ->
                     { expr with
                         Kind = DaoReset(rewriteExpression bound receiver, aspectName) }
+                | ErrorPropagation(inner) ->
+                    { expr with
+                        Kind = ErrorPropagation(rewriteExpression bound inner) }
 
         and rewriteStatement (bound: Set<string>) (statement: Statement) =
             let rewriteFieldWrite (target: Expr) =

@@ -141,6 +141,8 @@ module ScalarReplacement =
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
             | DaoReset(receiver, _) -> walkExpr receiver
+            | ErrorPropagation({ Kind = Name name }) when not sliceMode -> increment allowedRefs name
+            | ErrorPropagation(inner) -> walkExpr inner
             | LabeledBlock(_, body) -> walkBlock body
 
         for parameter in functionDecl.Parameters do
@@ -294,6 +296,7 @@ module ScalarReplacement =
             | Intrinsic _ -> ()
             | PipeVariant _ -> ()
             | DaoReset(receiver, _) -> walkExpr receiver
+            | ErrorPropagation(inner) -> walkExpr inner
             | LabeledBlock(_, body) -> walkBlock body
 
         for parameter in functionDecl.Parameters do
