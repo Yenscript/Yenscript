@@ -44,13 +44,11 @@ error ConfigError {
 }
 
 fn _splitResult(value: string, separator: string): table<string> {
-    const resultValue: result<table<string>, TextPatternError> = split(value, separator);
-    return resultValue:Unwrap();
+    return _splitValue(value, separator);
 }
 
 fn _replaceResult(value: string, search: string, replacement: string): string {
-    const resultValue: result<string, TextPatternError> = replace(value, search, replacement);
-    return resultValue:Unwrap();
+    return _replaceValue(value, search, replacement);
 }
 
 fn _newEntry(
@@ -149,35 +147,68 @@ fn isString(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.
 fn isArray(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Array; }
 fn isObject(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Object; }
 
-fn asBool(value: ConfigValue): result<bool, ConfigError> {
+fn _configIsBool(value: ConfigValue): bool {
+    return _entry(value).kind == ConfigKind.Bool;
+}
+
+fn _configBoolValue(value: ConfigValue): bool {
+    return _entry(value).booleanValue;
+}
+
+fn _configIsInt(value: ConfigValue): bool {
+    return _entry(value).kind == ConfigKind.Int;
+}
+
+fn _configIntValue(value: ConfigValue): int {
+    return _entry(value).intValue;
+}
+
+fn _configIsNumeric(value: ConfigValue): bool {
+    const kind: ConfigKind = _entry(value).kind;
+    return kind == ConfigKind.Float || kind == ConfigKind.Int;
+}
+
+fn _configFloatValue(value: ConfigValue): float {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Bool) {
-        return err(ConfigError { key: "", index: 0 });
-    }
-    return ok(entry.booleanValue);
+    if (entry.kind == ConfigKind.Float) { return entry.floatValue; }
+    return convert:intToFloat(entry.intValue);
+}
+
+fn _configIsString(value: ConfigValue): bool {
+    return _entry(value).kind == ConfigKind.String;
+}
+
+fn _configStringValue(value: ConfigValue): string {
+    return _entry(value).stringValue;
+}
+
+fn asBool(value: ConfigValue): result<bool, ConfigError> {
+    return if (!_configIsBool(value)) err(ConfigError { key: "", index: 0 }) else ok(_configBoolValue(value));
 }
 
 fn asInt(value: ConfigValue): result<int, ConfigError> {
-    const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Int) {
-        return err(ConfigError { key: "", index: 0 });
-    }
-    return ok(entry.intValue);
+    return if (!_configIsInt(value)) err(ConfigError { key: "", index: 0 }) else ok(_configIntValue(value));
 }
 
 fn asFloat(value: ConfigValue): result<float, ConfigError> {
-    const entry: ConfigEntry = _entry(value);
-    if (entry.kind == ConfigKind.Float) { return ok(entry.floatValue); }
-    if (entry.kind == ConfigKind.Int) { return ok(convert:intToFloat(entry.intValue)); }
-    return err(ConfigError { key: "", index: 0 });
+    return if (!_configIsNumeric(value)) err(ConfigError { key: "", index: 0 }) else ok(_configFloatValue(value));
 }
 
 fn asString(value: ConfigValue): result<string, ConfigError> {
+    return if (!_configIsString(value)) err(ConfigError { key: "", index: 0 }) else ok(_configStringValue(value));
+}
+
+fn _configAtIndexValid(value: ConfigValue, index: int): bool {
     const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.String) {
-        return err(ConfigError { key: "", index: 0 });
+    if (entry.kind != ConfigKind.Array) {
+        return false;
     }
-    return ok(entry.stringValue);
+    return index >= 0 && index < entry.children.Length;
+}
+
+fn _configAtValue(value: ConfigValue, index: int): ConfigValue {
+    const entry: ConfigEntry = _entry(value);
+    return _handle(value.entries, entry.children:Get(index));
 }
 
 fn get(value: ConfigValue, key: string): option<ConfigValue> {
@@ -189,14 +220,7 @@ fn get(value: ConfigValue, key: string): option<ConfigValue> {
 }
 
 fn at(value: ConfigValue, index: int): result<ConfigValue, ConfigError> {
-    const entry: ConfigEntry = _entry(value);
-    if (entry.kind != ConfigKind.Array) {
-        return err(ConfigError { key: "", index: index });
-    }
-    if (index < 0 || index >= entry.children.Length) {
-        return err(ConfigError { key: "", index: index });
-    }
-    return ok(_handle(value.entries, entry.children:Get(index)));
+    return if (!_configAtIndexValid(value, index)) err(ConfigError { key: "", index: index }) else ok(_configAtValue(value, index));
 }
 
 fn length(value: ConfigValue): int {
@@ -214,52 +238,77 @@ fn lookup(value: ConfigValue, path: string): option<ConfigValue> {
     return some(current);
 }
 
+fn _configChild(value: ConfigValue, key: string): int {
+    const entry: ConfigEntry = _entry(value);
+    if (entry.kind != ConfigKind.Object) {
+        return -1;
+    }
+    return _objectChild(value.entries, value.root, key);
+}
+
+fn _configChildEntry(value: ConfigValue, key: string): ConfigEntry {
+    return value.entries:Get(_configChild(value, key));
+}
+
+fn _configHasKind(value: ConfigValue, key: string, kind: ConfigKind): bool {
+    if (_configChild(value, key) < 0) {
+        return false;
+    }
+    return _configChildEntry(value, key).kind == kind;
+}
+
+fn _configHasNumeric(value: ConfigValue, key: string): bool {
+    if (_configChild(value, key) < 0) {
+        return false;
+    }
+    const kind: ConfigKind = _configChildEntry(value, key).kind;
+    return kind == ConfigKind.Float || kind == ConfigKind.Int;
+}
+
+fn _configHasString(value: ConfigValue, key: string): bool {
+    return _configHasKind(value, key, ConfigKind.String);
+}
+
+fn _configHasInt(value: ConfigValue, key: string): bool {
+    return _configHasKind(value, key, ConfigKind.Int);
+}
+
+fn _configHasBool(value: ConfigValue, key: string): bool {
+    return _configHasKind(value, key, ConfigKind.Bool);
+}
+
+fn _configStringEntry(value: ConfigValue, key: string): string {
+    return _configChildEntry(value, key).stringValue;
+}
+
+fn _configIntEntry(value: ConfigValue, key: string): int {
+    return _configChildEntry(value, key).intValue;
+}
+
+fn _configFloatEntry(value: ConfigValue, key: string): float {
+    const entry: ConfigEntry = _configChildEntry(value, key);
+    if (entry.kind == ConfigKind.Float) { return entry.floatValue; }
+    return convert:intToFloat(entry.intValue);
+}
+
+fn _configBoolEntry(value: ConfigValue, key: string): bool {
+    return _configChildEntry(value, key).booleanValue;
+}
+
 fn getString(value: ConfigValue, key: string): result<string, ConfigError> {
-    const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    const converted: result<string, ConfigError> = asString(found:Unwrap());
-    if (converted:IsErr()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    return ok(converted:Unwrap());
+    return if (!_configHasString(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configStringEntry(value, key));
 }
 
 fn getInt(value: ConfigValue, key: string): result<int, ConfigError> {
-    const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    const converted: result<int, ConfigError> = asInt(found:Unwrap());
-    if (converted:IsErr()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    return ok(converted:Unwrap());
+    return if (!_configHasInt(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configIntEntry(value, key));
 }
 
 fn getFloat(value: ConfigValue, key: string): result<float, ConfigError> {
-    const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    const converted: result<float, ConfigError> = asFloat(found:Unwrap());
-    if (converted:IsErr()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    return ok(converted:Unwrap());
+    return if (!_configHasNumeric(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configFloatEntry(value, key));
 }
 
 fn getBool(value: ConfigValue, key: string): result<bool, ConfigError> {
-    const found: option<ConfigValue> = get(value, key);
-    if (found:IsNone()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    const converted: result<bool, ConfigError> = asBool(found:Unwrap());
-    if (converted:IsErr()) {
-        return err(ConfigError { key: key, index: 0 });
-    }
-    return ok(converted:Unwrap());
+    return if (!_configHasBool(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configBoolEntry(value, key));
 }
 
 fn _setPathAt(
@@ -849,15 +898,24 @@ fn parseYaml(value: string): ConfigValue {
     return _makeRoot(entries, parsed.root);
 }
 
-fn load(path: string): result<ConfigValue, ConfigError> {
+fn _configLoadValid(path: string): bool {
     if (!exists(path) || !isFile(path)) {
-        return err(ConfigError { key: path, index: 0 });
+        return false;
     }
+    const lowerPath: string = toLowerAscii(path);
+    return endsWith(lowerPath, ".toml") || endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml") || endsWith(lowerPath, ".env") || endsWith(lowerPath, ".ini");
+}
+
+fn _configLoadValue(path: string): ConfigValue {
     const content: string = os:readText(path);
     const lowerPath: string = toLowerAscii(path);
-    if (endsWith(lowerPath, ".toml")) { return ok(parseToml(content)); }
-    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return ok(parseYaml(content)); }
-    if (endsWith(lowerPath, ".env")) { return ok(parseEnv(content)); }
-    if (endsWith(lowerPath, ".ini")) { return ok(parseIni(content)); }
-    return err(ConfigError { key: path, index: 0 });
+    if (endsWith(lowerPath, ".toml")) { return parseToml(content); }
+    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return parseYaml(content); }
+    if (endsWith(lowerPath, ".env")) { return parseEnv(content); }
+    if (endsWith(lowerPath, ".ini")) { return parseIni(content); }
+    return parseEnv("");
+}
+
+fn load(path: string): result<ConfigValue, ConfigError> {
+    return if (!_configLoadValid(path)) err(ConfigError { key: path, index: 0 }) else ok(_configLoadValue(path));
 }

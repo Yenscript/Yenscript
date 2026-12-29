@@ -87,7 +87,10 @@ module WasmOptimizer =
                     | _ ->
                         invalidateLocal destination.Index
 
-                        cache.[key] <- destination.Index, firstOperands @ secondOperands
+                        let operands = firstOperands @ secondOperands
+
+                        if not (List.contains destination.Index operands) then
+                            cache.[key] <- destination.Index, operands
 
                         loop
                             (LocalSet destination

@@ -85,38 +85,65 @@ fn bytesFromString(value: string): table<int> {
     return bytes;
 }
 
-fn stringFromBytes(bytes: table<int>): result<string, EncodingError> {
+fn _encodingInvalidByteIndex(bytes: table<int>): int {
     for (var i: int = 0; i < bytes.Length; i += 1) {
         const value: int = bytes:Get(i);
         if (value < 0 || value > 255) {
-            return err(EncodingError { index: i, value: value });
+            return i;
         }
     }
-    return ok(strings:fromBytes(bytes));
+    return -1;
+}
+
+fn _encodingByteError(bytes: table<int>): EncodingError {
+    const index: int = _encodingInvalidByteIndex(bytes);
+    return EncodingError { index: index, value: bytes:Get(index) };
+}
+
+fn _encodingFromBytes(bytes: table<int>): string {
+    return strings:fromBytes(bytes);
+}
+
+fn stringFromBytes(bytes: table<int>): result<string, EncodingError> {
+    return if (_encodingInvalidByteIndex(bytes) >= 0) err(_encodingByteError(bytes)) else ok(_encodingFromBytes(bytes));
 }
 
 fn utf8Encode(value: string): table<int> {
     return bytesFromString(value);
 }
 
-fn appendByte(buffer: table<int>, value: int): result<bool, EncodingError> {
-    if (value < 0 || value > 255) {
-        return err(EncodingError { index: buffer.Length, value: value });
-    }
+fn _encodingAppendByteValue(buffer: table<int>, value: int): bool {
     buffer:Append(value);
-    return ok(true);
+    return true;
 }
 
-fn appendBytes(buffer: table<int>, bytes: table<int>): result<bool, EncodingError> {
+fn appendByte(buffer: table<int>, value: int): result<bool, EncodingError> {
+    return if (value < 0 || value > 255) err(EncodingError { index: buffer.Length, value: value }) else ok(_encodingAppendByteValue(buffer, value));
+}
+
+fn _encodingAppendBytesValue(buffer: table<int>, bytes: table<int>): bool {
+    const length: int = bytes.Length;
+    for (var i: int = 0; i < length; i += 1) {
+        const value: int = bytes:Get(i);
+        buffer:Append(value);
+    }
+    return true;
+}
+
+fn _encodingAppendBytesError(buffer: table<int>, bytes: table<int>): EncodingError {
     const length: int = bytes.Length;
     for (var i: int = 0; i < length; i += 1) {
         const value: int = bytes:Get(i);
         if (value < 0 || value > 255) {
-            return err(EncodingError { index: i, value: value });
+            return EncodingError { index: i, value: value };
         }
         buffer:Append(value);
     }
-    return ok(true);
+    return EncodingError { index: -1, value: 0 };
+}
+
+fn appendBytes(buffer: table<int>, bytes: table<int>): result<bool, EncodingError> {
+    return if (_encodingInvalidByteIndex(bytes) >= 0) err(_encodingAppendBytesError(buffer, bytes)) else ok(_encodingAppendBytesValue(buffer, bytes));
 }
 
 fn clearBytes(buffer: table<int>): void {
@@ -135,21 +162,30 @@ fn bytesEqual(left: table<int>, right: table<int>): bool {
     return true;
 }
 
-fn utf8Decode(bytes: table<int>): result<string, EncodingError> {
+fn _encodingUtf8InvalidIndex(bytes: table<int>): int {
     const length: int = bytes.Length;
     var i: int = 0;
     while (i < length) {
         const value: int = bytes:Get(i);
         if (value < 0 || value > 255) {
-            return err(EncodingError { index: i, value: value });
+            return i;
         }
         const step: int = _utf8SequenceLength(bytes, i);
         if (step == 0) {
-            return err(EncodingError { index: i, value: value });
+            return i;
         }
         i += step;
     }
-    return ok(strings:fromBytes(bytes));
+    return -1;
+}
+
+fn _encodingUtf8Error(bytes: table<int>): EncodingError {
+    const index: int = _encodingUtf8InvalidIndex(bytes);
+    return EncodingError { index: index, value: bytes:Get(index) };
+}
+
+fn utf8Decode(bytes: table<int>): result<string, EncodingError> {
+    return if (_encodingUtf8InvalidIndex(bytes) >= 0) err(_encodingUtf8Error(bytes)) else ok(_encodingFromBytes(bytes));
 }
 
 fn _hexValue(code: int): int {
@@ -175,24 +211,45 @@ fn hexEncode(value: string): string {
     return strings:fromBytes(bytes);
 }
 
-fn hexDecode(value: string): result<string, EncodingError> {
+fn _hexInvalidIndex(value: string): int {
     const length: int = strings:byteLength(value);
     if (length % 2 != 0) {
-        return err(EncodingError { index: length, value: 0 });
+        return length;
     }
-    const bytes: table<int> = {};
     for (var i: int = 0; i < length; i += 2) {
         const high: int = _hexValue(strings:byteAt(value, i));
         const low: int = _hexValue(strings:byteAt(value, i + 1));
         if (high < 0) {
-            return err(EncodingError { index: i, value: strings:byteAt(value, i) });
+            return i;
         }
         if (low < 0) {
-            return err(EncodingError { index: i + 1, value: strings:byteAt(value, i + 1) });
+            return i + 1;
         }
+    }
+    return -1;
+}
+
+fn _hexError(value: string): EncodingError {
+    const index: int = _hexInvalidIndex(value);
+    if (index >= strings:byteLength(value)) {
+        return EncodingError { index: index, value: 0 };
+    }
+    return EncodingError { index: index, value: strings:byteAt(value, index) };
+}
+
+fn _hexDecodeValue(value: string): string {
+    const length: int = strings:byteLength(value);
+    const bytes: table<int> = {};
+    for (var i: int = 0; i < length; i += 2) {
+        const high: int = _hexValue(strings:byteAt(value, i));
+        const low: int = _hexValue(strings:byteAt(value, i + 1));
         bytes:Append(high * 16 + low);
     }
-    return ok(strings:fromBytes(bytes));
+    return strings:fromBytes(bytes);
+}
+
+fn hexDecode(value: string): result<string, EncodingError> {
+    return if (_hexInvalidIndex(value) >= 0) err(_hexError(value)) else ok(_hexDecodeValue(value));
 }
 
 fn _base64Value(code: int): int {
@@ -239,12 +296,11 @@ fn base64Encode(value: string): string {
     return strings:fromBytes(result);
 }
 
-fn base64Decode(value: string): result<string, EncodingError> {
+fn _base64Invalid(value: string): bool {
     const length: int = strings:byteLength(value);
     if (length % 4 != 0) {
-        return err(EncodingError { index: length, value: 0 });
+        return true;
     }
-    const result: table<int> = {};
     var i: int = 0;
     while (i < length) {
         const c0: int = strings:byteAt(value, i);
@@ -254,43 +310,119 @@ fn base64Decode(value: string): result<string, EncodingError> {
         const v0: int = _base64Value(c0);
         const v1: int = _base64Value(c1);
         if (v0 < 0) {
-            return err(EncodingError { index: i, value: c0 });
+            return true;
         }
         if (v1 < 0) {
-            return err(EncodingError { index: i + 1, value: c1 });
+            return true;
         }
         if (c2 == 61) {
             if (c3 != 61 || i + 4 != length || v1 % 16 != 0) {
-                return err(EncodingError { index: i, value: c2 });
+                return true;
             }
-            result:Append(v0 * 4 + v1 / 16);
         } else if (c3 == 61) {
             if (i + 4 != length) {
-                return err(EncodingError { index: i, value: c3 });
+                return true;
             }
             const v2: int = _base64Value(c2);
             if (v2 < 0) {
-                return err(EncodingError { index: i + 2, value: c2 });
+                return true;
             }
             if (v2 % 4 != 0) {
-                return err(EncodingError { index: i + 2, value: c2 });
+                return true;
             }
+        } else {
+            const v2: int = _base64Value(c2);
+            const v3: int = _base64Value(c3);
+            if (v2 < 0) {
+                return true;
+            }
+            if (v3 < 0) {
+                return true;
+            }
+        }
+        i += 4;
+    }
+    return false;
+}
+
+fn _base64Error(value: string): EncodingError {
+    const length: int = strings:byteLength(value);
+    if (length % 4 != 0) {
+        return EncodingError { index: length, value: 0 };
+    }
+    var i: int = 0;
+    while (i < length) {
+        const c0: int = strings:byteAt(value, i);
+        const c1: int = strings:byteAt(value, i + 1);
+        const c2: int = strings:byteAt(value, i + 2);
+        const c3: int = strings:byteAt(value, i + 3);
+        const v0: int = _base64Value(c0);
+        const v1: int = _base64Value(c1);
+        if (v0 < 0) {
+            return EncodingError { index: i, value: c0 };
+        }
+        if (v1 < 0) {
+            return EncodingError { index: i + 1, value: c1 };
+        }
+        if (c2 == 61) {
+            if (c3 != 61 || i + 4 != length || v1 % 16 != 0) {
+                return EncodingError { index: i, value: c2 };
+            }
+        } else if (c3 == 61) {
+            if (i + 4 != length) {
+                return EncodingError { index: i, value: c3 };
+            }
+            const v2: int = _base64Value(c2);
+            if (v2 < 0) {
+                return EncodingError { index: i + 2, value: c2 };
+            }
+            if (v2 % 4 != 0) {
+                return EncodingError { index: i + 2, value: c2 };
+            }
+        } else {
+            const v2: int = _base64Value(c2);
+            const v3: int = _base64Value(c3);
+            if (v2 < 0) {
+                return EncodingError { index: i + 2, value: c2 };
+            }
+            if (v3 < 0) {
+                return EncodingError { index: i + 3, value: c3 };
+            }
+        }
+        i += 4;
+    }
+    return EncodingError { index: -1, value: 0 };
+}
+
+fn _base64DecodeValue(value: string): string {
+    const length: int = strings:byteLength(value);
+    const result: table<int> = {};
+    var i: int = 0;
+    while (i < length) {
+        const c0: int = strings:byteAt(value, i);
+        const c1: int = strings:byteAt(value, i + 1);
+        const c2: int = strings:byteAt(value, i + 2);
+        const c3: int = strings:byteAt(value, i + 3);
+        const v0: int = _base64Value(c0);
+        const v1: int = _base64Value(c1);
+        if (c2 == 61) {
+            result:Append(v0 * 4 + v1 / 16);
+        } else if (c3 == 61) {
+            const v2: int = _base64Value(c2);
             result:Append(v0 * 4 + v1 / 16);
             result:Append((v1 % 16) * 16 + v2 / 4);
         } else {
             const v2: int = _base64Value(c2);
             const v3: int = _base64Value(c3);
-            if (v2 < 0) {
-                return err(EncodingError { index: i + 2, value: c2 });
-            }
-            if (v3 < 0) {
-                return err(EncodingError { index: i + 3, value: c3 });
-            }
             result:Append(v0 * 4 + v1 / 16);
             result:Append((v1 % 16) * 16 + v2 / 4);
             result:Append((v2 % 4) * 64 + v3);
         }
         i += 4;
     }
-    return ok(strings:fromBytes(result));
+    return strings:fromBytes(result);
+}
+
+fn base64Decode(value: string): result<string, EncodingError> {
+    return if (_base64Invalid(value)) err(_base64Error(value)) else ok(_base64DecodeValue(value));
 }

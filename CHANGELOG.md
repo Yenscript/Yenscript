@@ -148,17 +148,22 @@ compiler; see [roadmap.md](roadmap.md).
   `operating_system`; `math:factorial` now reports `InvalidFactorial` and the
   byte/string/collection/config/date validation helpers return their package
   error types instead of opening intentional traps.
-- Optimized result-returning package calls on hot paths: simple manual-mode
-  `return if ... err(...) else ok(...)` package functions can be inlined into
-  scalar tag/value/error locals, eliminating temporary result-record allocations
-  for consumers such as `collections:popInt`, `peekInt`, queue/deque operations.
+- Optimized result-returning package calls on hot paths: supported `return if ...
+  err(...) else ok(...)` package functions are inlined into scalar
+  tag/value/error locals in both manual and automatic ownership modes. All
+  built-in result APIs (`math`, `text`, `encoding`, `collections`, `config`, and
+  `operating_system`) are thin wrappers around private helpers so their
+  success/error payloads avoid the temporary result record; zero-field records
+  and errors are allocation-free, so empty error payloads do not allocate.
 - Runtime helpers are emitted per operation: `table_remove`, `table_copy`,
   slice creation and slice release groups no longer pull each other into WAT.
 - `E022` detection now ignores comments/strings, balances nested `else` blocks,
   and recognizes dangling pipelines before option-like closers.
 - Added a CFG-aware IR common-subexpression pass for repeated pure numeric binary
   operations on unchanged locals/constants (propagated into structured branches
-  with intersection and into loop bodies), and extended simple single-return
+  with intersection and into loop bodies). Writes to a local that is an operand
+  no longer populate the cache, fixing lost increments after repeated updates.
+  Also extended simple single-return
   inlining to imported module functions (inter-module LTO for self-contained
   helpers, including straight-line local declarations, small call chains, and a
   bounded inline depth).

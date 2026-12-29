@@ -130,20 +130,21 @@ fn isLeapYear(year: int): bool {
     return year % 4 == 0;
 }
 
-fn daysInMonth(year: int, month: int): result<int, InvalidMonth> {
+fn _daysInMonthValue(year: int, month: int): int {
     if (month == 2) {
         if (isLeapYear(year)) {
-            return ok(29);
+            return 29;
         }
-        return ok(28);
+        return 28;
     }
     if (month == 4 || month == 6 || month == 9 || month == 11) {
-        return ok(30);
+        return 30;
     }
-    if (month >= 1 && month <= 12) {
-        return ok(31);
-    }
-    return err(InvalidMonth { year: year, month: month });
+    return 31;
+}
+
+fn daysInMonth(year: int, month: int): result<int, InvalidMonth> {
+    return if (month < 1 || month > 12) err(InvalidMonth { year: year, month: month }) else ok(_daysInMonthValue(year, month));
 }
 
 fn _daysFromCivil(year: int, month: int, day: int): int {
@@ -336,21 +337,21 @@ fn _fourDigits(value: string, index: int): int {
     return first * 1000 + second * 100 + third * 10 + fourth;
 }
 
-fn parseIso(value: string): result<DateTime, InvalidDateTime> {
+fn _isoValid(value: string): bool {
     const length: int = strings:byteLength(value);
     if (length == 20) {
         if (strings:byteAt(value, 19) != 90) {
-            return err(InvalidDateTime { text: value });
+            return false;
         }
     } else if (length != 19) {
-        return err(InvalidDateTime { text: value });
+        return false;
     }
     if (strings:byteAt(value, 4) != 45
         || strings:byteAt(value, 7) != 45
         || strings:byteAt(value, 10) != 84
         || strings:byteAt(value, 13) != 58
         || strings:byteAt(value, 16) != 58) {
-        return err(InvalidDateTime { text: value });
+        return false;
     }
     const year: int = _fourDigits(value, 0);
     const month: int = _twoDigits(value, 5);
@@ -359,26 +360,34 @@ fn parseIso(value: string): result<DateTime, InvalidDateTime> {
     const minute: int = _twoDigits(value, 14);
     const second: int = _twoDigits(value, 17);
     if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0 || second < 0) {
-        return err(InvalidDateTime { text: value });
+        return false;
     }
     if (month < 1 || month > 12) {
-        return err(InvalidDateTime { text: value });
+        return false;
     }
-    const maxDay: result<int, InvalidMonth> = daysInMonth(year, month);
-    if (day < 1 || day > maxDay:Unwrap()) {
-        return err(InvalidDateTime { text: value });
+    const maxDay: int = _daysInMonthValue(year, month);
+    if (day < 1 || day > maxDay) {
+        return false;
     }
     if (hour > 23 || minute > 59 || second > 59) {
-        return err(InvalidDateTime { text: value });
+        return false;
     }
-    return ok(DateTime {
-        year: year,
-        month: month,
-        day: day,
-        hour: hour,
-        minute: minute,
-        second: second
-    });
+    return true;
+}
+
+fn _isoValue(value: string): DateTime {
+    return DateTime {
+        year: _fourDigits(value, 0),
+        month: _twoDigits(value, 5),
+        day: _twoDigits(value, 8),
+        hour: _twoDigits(value, 11),
+        minute: _twoDigits(value, 14),
+        second: _twoDigits(value, 17)
+    };
+}
+
+fn parseIso(value: string): result<DateTime, InvalidDateTime> {
+    return if (!_isoValid(value)) err(InvalidDateTime { text: value }) else ok(_isoValue(value));
 }
 
 fn parseArgs(values: table<string>): ParsedArgs {

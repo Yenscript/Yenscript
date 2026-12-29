@@ -127,15 +127,20 @@ fn trim(value: string): string {
     return trimEnd(trimStart(value));
 }
 
-fn repeat(value: string, count: int): result<string, TextRepeatError> {
-    if (count < 0) {
-        return err(TextRepeatError { count: count });
-    }
+fn _textEmpty(value: string): bool {
+    return strings:byteLength(value) == 0;
+}
+
+fn _repeatValue(value: string, count: int): string {
     const result: table<int> = {};
     for (var i: int = 0; i < count; i += 1) {
         _appendText(result, value);
     }
-    return ok(strings:fromBytes(result));
+    return strings:fromBytes(result);
+}
+
+fn repeat(value: string, count: int): result<string, TextRepeatError> {
+    return if (count < 0) err(TextRepeatError { count: count }) else ok(_repeatValue(value, count));
 }
 
 fn toLowerAscii(value: string): string {
@@ -166,12 +171,9 @@ fn toUpperAscii(value: string): string {
     return strings:fromBytes(result);
 }
 
-fn split(value: string, separator: string): result<table<string>, TextPatternError> {
+fn _splitValue(value: string, separator: string): table<string> {
     const length: int = strings:byteLength(value);
     const separatorLength: int = strings:byteLength(separator);
-    if (separatorLength == 0) {
-        return err(TextPatternError { });
-    }
     const result: table<string> = {};
     var start: int = 0;
     var i: int = 0;
@@ -185,7 +187,11 @@ fn split(value: string, separator: string): result<table<string>, TextPatternErr
         }
     }
     result:Append(strings:sliceBytes(value, start, length - start));
-    return ok(result);
+    return result;
+}
+
+fn split(value: string, separator: string): result<table<string>, TextPatternError> {
+    return if (_textEmpty(separator)) err(TextPatternError { }) else ok(_splitValue(value, separator));
 }
 
 fn join(parts: table<string>, separator: string): string {
@@ -199,12 +205,9 @@ fn join(parts: table<string>, separator: string): string {
     return strings:fromBytes(result);
 }
 
-fn replace(value: string, search: string, replacement: string): result<string, TextPatternError> {
+fn _replaceValue(value: string, search: string, replacement: string): string {
     const length: int = strings:byteLength(value);
     const searchLength: int = strings:byteLength(search);
-    if (searchLength == 0) {
-        return err(TextPatternError { });
-    }
     const result: table<int> = {};
     var i: int = 0;
     while (i < length) {
@@ -216,7 +219,11 @@ fn replace(value: string, search: string, replacement: string): result<string, T
             i += 1;
         }
     }
-    return ok(strings:fromBytes(result));
+    return strings:fromBytes(result);
+}
+
+fn replace(value: string, search: string, replacement: string): result<string, TextPatternError> {
+    return if (_textEmpty(search)) err(TextPatternError { }) else ok(_replaceValue(value, search, replacement));
 }
 
 fn _utf8SequenceLength(value: string, index: int): int {
@@ -286,45 +293,73 @@ fn _utf8SequenceLength(value: string, index: int): int {
     return 0;
 }
 
-fn charCount(value: string): result<int, TextUtf8Error> {
+fn _utf8InvalidIndex(value: string): int {
+    const length: int = strings:byteLength(value);
+    var i: int = 0;
+    while (i < length) {
+        const step: int = _utf8SequenceLength(value, i);
+        if (step == 0) {
+            return i;
+        }
+        i += step;
+    }
+    return -1;
+}
+
+fn _utf8Error(value: string): TextUtf8Error {
+    const index: int = _utf8InvalidIndex(value);
+    return TextUtf8Error { index: index, value: strings:byteAt(value, index) };
+}
+
+fn _charCountValue(value: string): int {
     const length: int = strings:byteLength(value);
     var i: int = 0;
     var count: int = 0;
     while (i < length) {
-        const step: int = _utf8SequenceLength(value, i);
-        if (step == 0) {
-            return err(TextUtf8Error { index: i, value: strings:byteAt(value, i) });
-        }
-        i += step;
+        i += _utf8SequenceLength(value, i);
         count += 1;
     }
-    return ok(count);
+    return count;
 }
 
-fn codePointAt(value: string, index: int): result<int, TextCodePointError> {
+fn charCount(value: string): result<int, TextUtf8Error> {
+    return if (_utf8InvalidIndex(value) >= 0) err(_utf8Error(value)) else ok(_charCountValue(value));
+}
+
+fn _codePointInvalid(value: string, index: int): bool {
+    const length: int = strings:byteLength(value);
+    return index < 0 || index >= length || _utf8SequenceLength(value, index) == 0;
+}
+
+fn _codePointError(value: string, index: int): TextCodePointError {
     const length: int = strings:byteLength(value);
     if (index < 0 || index >= length) {
-        return err(TextCodePointError { index: index, value: 0 });
+        return TextCodePointError { index: index, value: 0 };
     }
+    return TextCodePointError { index: index, value: strings:byteAt(value, index) };
+}
+
+fn _codePointValue(value: string, index: int): int {
     const step: int = _utf8SequenceLength(value, index);
-    if (step == 0) {
-        return err(TextCodePointError { index: index, value: strings:byteAt(value, index) });
-    }
     const b0: int = strings:byteAt(value, index);
     if (step == 1) {
-        return ok(b0);
+        return b0;
     }
     if (step == 2) {
         const b1: int = strings:byteAt(value, index + 1);
-        return ok((b0 % 32) * 64 + (b1 % 64));
+        return (b0 % 32) * 64 + (b1 % 64);
     }
     if (step == 3) {
         const b1: int = strings:byteAt(value, index + 1);
         const b2: int = strings:byteAt(value, index + 2);
-        return ok((b0 % 16) * 4096 + (b1 % 64) * 64 + (b2 % 64));
+        return (b0 % 16) * 4096 + (b1 % 64) * 64 + (b2 % 64);
     }
     const b1: int = strings:byteAt(value, index + 1);
     const b2: int = strings:byteAt(value, index + 2);
     const b3: int = strings:byteAt(value, index + 3);
-    return ok((b0 % 8) * 262144 + (b1 % 64) * 4096 + (b2 % 64) * 64 + (b3 % 64));
+    return (b0 % 8) * 262144 + (b1 % 64) * 4096 + (b2 % 64) * 64 + (b3 % 64);
+}
+
+fn codePointAt(value: string, index: int): result<int, TextCodePointError> {
+    return if (_codePointInvalid(value, index)) err(_codePointError(value, index)) else ok(_codePointValue(value, index));
 }

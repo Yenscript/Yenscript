@@ -36,18 +36,16 @@ native function seedRandom(seed: int): void @host "__yenscript" "seed_random";
 native function randomBits(): int @host "env" "random_bits";
 
 // Implemented in Yenscript and compiled with the importing module.
-fn factorial(value: int): result<int, InvalidFactorial> {
-    if (value < 0) {
-        return err(InvalidFactorial { value: value });
-    }
+fn _factorialValue(value: int): int {
     var result: int = 1;
     for (var i: int = 2; i <= value; i++) {
-        if (result > 2147483647 / i) {
-            return err(InvalidFactorial { value: value });
-        }
         result *= i;
     }
-    return ok(result);
+    return result;
+}
+
+fn factorial(value: int): result<int, InvalidFactorial> {
+    return if (value < 0 || value > 12) err(InvalidFactorial { value: value }) else ok(_factorialValue(value));
 }
 
 // Transcendental functions are implemented in Yenscript (using the portable

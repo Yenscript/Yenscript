@@ -1125,4 +1125,99 @@ fn main() {
         Assert.True(consume.Success)
         Assert.False(Regex.IsMatch(consume.Value, @"call \$f\d+_popInt\b"))
         Assert.True(Regex.IsMatch(consume.Value, @"call \$f\d+__popIntValue\b"))
-        Assert.Equal(1, Regex.Matches(consume.Value, @"call \$alloc\b").Count)
+        Assert.Equal(0, Regex.Matches(consume.Value, @"call \$alloc\b").Count)
+
+    let private complexResultSource =
+        """
+using package math;
+from math import *;
+using package text;
+from text import *;
+using package encoding;
+from encoding import *;
+using package config;
+from config import *;
+using package operating_system as os;
+from os import *;
+fn consumeAll(value: string): int {
+    var total: int = 0;
+    const fact: result<int, InvalidFactorial> = factorial(5);
+    if (fact:IsOk()) { total += fact:Unwrap(); }
+    const parts: result<table<string>, TextPatternError> = split(value, ",");
+    if (parts:IsOk()) { total += parts:Unwrap().Length; }
+    const replaced: result<string, TextPatternError> = replace(value, ",", ";");
+    if (replaced:IsOk()) { total += replaced:Unwrap().Length; }
+    const decoded: result<string, EncodingError> = hexDecode("59");
+    if (decoded:IsOk()) { total += decoded:Unwrap().Length; }
+    const cfg: ConfigValue = parseToml("n = 1\n");
+    const number: result<int, ConfigError> = getInt(cfg, "n");
+    if (number:IsOk()) { total += number:Unwrap(); }
+    const iso: result<DateTime, InvalidDateTime> = parseIso("2024-02-29T12:00:00");
+    if (iso:IsOk()) { total += iso:Unwrap().day; }
+    return total;
+}
+fn main() {
+    const value: int = consumeAll("a,b");
+}
+"""
+
+    [<Fact>]
+    let ``complex result wrappers are scalarized`` () =
+        let wat = compileWat complexResultSource
+
+        for name in [ "factorial"; "split"; "replace"; "hexDecode"; "getInt"; "parseIso" ] do
+            Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
+
+        for name in
+            [ "_factorialValue"
+              "_splitValue"
+              "_replaceValue"
+              "_hexDecodeValue"
+              "_configIntEntry"
+              "_isoValue" ] do
+            Assert.True(wat.Contains(name), name)
+
+    [<Fact>]
+    let ``complex result wrappers are scalarized under automatic ownership`` () =
+        let wat = compileWat ("@AutomaticOwnershipManagment;\n" + complexResultSource)
+
+        for name in [ "factorial"; "split"; "replace"; "hexDecode"; "getInt"; "parseIso" ] do
+            Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
+
+        for name in
+            [ "_factorialValue"
+              "_splitValue"
+              "_replaceValue"
+              "_hexDecodeValue"
+              "_configIntEntry"
+              "_isoValue" ] do
+            Assert.True(wat.Contains(name), name)
+
+    [<Fact>]
+    let ``cse keeps increments that target an operand local`` () =
+        let local = { Index = 0; Type = ValType.I32 }
+
+        let increment =
+            [ LocalGet local
+              WasmInstruction.Constant(WasmConstant.I32 1)
+              Numeric(ValType.I32, NumericOp.Add)
+              LocalSet local ]
+
+        let function' =
+            { Index = 0
+              Name = "increment"
+              Signature = { Parameters = []; Results = [] }
+              Body = increment @ increment
+              Locals = [ local ] }
+
+        let optimized =
+            WasmOptimizer.optimizeFunctionWithPhases [ "structured-cse" ] function'
+
+        let adds =
+            optimized.Function.Body
+            |> List.filter (function
+                | Numeric(_, NumericOp.Add) -> true
+                | _ -> false)
+            |> List.length
+
+        Assert.Equal(2, adds)

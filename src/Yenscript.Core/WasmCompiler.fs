@@ -1348,6 +1348,27 @@ module WasmCompiler =
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
 
+            let emptyRecordNames =
+                let names = ResizeArray<string>()
+
+                for memberSyntax in syntax.Members do
+                    match memberSyntax with
+                    | Record recordDecl when recordDecl.Fields.IsEmpty -> names.Add recordDecl.Name
+                    | TopLevel.ErrorDeclaration errorDecl when errorDecl.Fields.IsEmpty ->
+                        names.Add(ErrorEncoding.layoutName errorDecl.Name)
+                    | _ -> ()
+
+                for KeyValue(_, package) in packages do
+                    for KeyValue(name, recordDecl) in package.Records do
+                        if recordDecl.Fields.IsEmpty then
+                            names.Add name
+
+                    for KeyValue(name, errorDecl) in package.Errors do
+                        if errorDecl.Fields.IsEmpty then
+                            names.Add(ErrorEncoding.layoutName name)
+
+                Set.ofSeq names
+
             let isManagedNative (ty: Ty) =
                 match ty with
                 | Ty.Native(packageName, typeName) ->
@@ -1369,8 +1390,8 @@ module WasmCompiler =
                         | Ty.Set _
                         | Ty.Option _
                         | Ty.Result _
-                        | Ty.Slice _
-                        | Ty.Record _ -> true
+                        | Ty.Slice _ -> true
+                        | Ty.Record name -> not (emptyRecordNames.Contains name)
                         | _ -> false))
 
             let primitive position typeRef =
@@ -1664,6 +1685,7 @@ module WasmCompiler =
                 | Ty.Option _
                 | Ty.Result _
                 | Ty.Slice _ -> [ ManagedRetain ]
+                | Ty.Record name when emptyRecordNames.Contains name -> []
                 | Ty.Record name ->
                     let tmp = allocateLocal ValType.I32
 
@@ -1701,6 +1723,7 @@ module WasmCompiler =
             let rec managedReleaseCode (ty: Ty) (position: Position) : WasmInstruction list =
                 match ty with
                 | Ty.Native _ -> [ HostFunctionCall(managedCall ty "release" position) ]
+                | Ty.Record name when emptyRecordNames.Contains name -> []
                 | Ty.Record name ->
                     let ptr = allocateLocal ValType.I32
 
@@ -2121,9 +2144,12 @@ module WasmCompiler =
                        else
                            NewRecord(dst, fieldCodes)) ]
 
-                srcCode
-                @ [ LocalSet src; LocalGet src ]
-                @ [ IfValue(ValType.I32, copy, [ i32 0 ]) ]
+                if fields.IsEmpty then
+                    srcCode
+                else
+                    srcCode
+                    @ [ LocalSet src; LocalGet src ]
+                    @ [ IfValue(ValType.I32, copy, [ i32 0 ]) ]
 
             let copyRecord name srcCode pos = copyRecordWith false name srcCode pos
 
@@ -3878,13 +3904,16 @@ module WasmCompiler =
 
                             f.Storage, owned)
 
-                    let temp = allocateLocal ValType.I32
+                    if def.IsEmpty then
+                        Ty.Record layoutName, [ i32 0 ]
+                    else
+                        let temp = allocateLocal ValType.I32
 
-                    Ty.Record layoutName,
-                    [ (if automatic then
-                           NewManagedRecord(temp, fieldCodes)
-                       else
-                           NewRecord(temp, fieldCodes)) ]
+                        Ty.Record layoutName,
+                        [ (if automatic then
+                               NewManagedRecord(temp, fieldCodes)
+                           else
+                               NewRecord(temp, fieldCodes)) ]
                 | Interpolated parts ->
                     let builtinCall name =
                         findSignature hostSignatures runtimeReference name
@@ -5493,8 +5522,19 @@ module WasmCompiler =
                         tag
                         @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
                         @ [ LocalGet info.ValueLocal ]
+                        @ (if automatic && isManaged info.SuccessType then
+                               managedRetainCode info.SuccessType expr.Span.Start
+                           else
+                               [])
                     | Some errorType, name when ignoreCaseEquals name "UnwrapErr" ->
-                        errorType, tag @ [ IfBlock([ Unreachable ], []) ] @ [ LocalGet info.ErrorLocal.Value ]
+                        errorType,
+                        tag
+                        @ [ IfBlock([ Unreachable ], []) ]
+                        @ [ LocalGet info.ErrorLocal.Value ]
+                        @ (if automatic && isManaged errorType then
+                               managedRetainCode errorType expr.Span.Start
+                           else
+                               [])
                     | _ -> abort "E105" "Use result:IsOk/IsErr/Unwrap/UnwrapErr" expr.Span.Start
                 | ColonCall(receiver, name, args) ->
                     let objectName reference objectLiteral =
@@ -8588,8 +8628,7 @@ module WasmCompiler =
                                 else
                                     None
                             | Ty.Result(okType, errorType), Call({ Kind = Name callee }, args) when
-                                not automatic
-                                && not (Map.containsKey callee locals)
+                                not (Map.containsKey callee locals)
                                 && not (Map.containsKey callee functionDeclarations)
                                 && not (Map.containsKey callee moduleFunctionDeclarations)
                                 ->
@@ -8641,7 +8680,8 @@ module WasmCompiler =
                                                 List.zip (List.zip declaration.Parameters args) parameters
                                                 |> List.map
                                                     (fun (((parameter: FunctionParameter), argument), expected) ->
-                                                        let actual, argumentCode = expression locals argument
+                                                        let actual, argumentCode, cleanup =
+                                                            managedArgument locals argument expected
 
                                                         if not (compatible expected actual) then
                                                             abort
@@ -8656,12 +8696,13 @@ module WasmCompiler =
 
                                                         parameter.Name,
                                                         (local, expected),
-                                                        argumentCode @ [ LocalSet local ])
+                                                        argumentCode @ [ LocalSet local ],
+                                                        cleanup)
 
                                             let inlineLocals =
                                                 parts
                                                 |> List.fold
-                                                    (fun current (parameterName, binding, _) ->
+                                                    (fun current (parameterName, binding, _, _) ->
                                                         Map.add parameterName binding current)
                                                     locals
 
@@ -8684,9 +8725,32 @@ module WasmCompiler =
                                                       SuccessType = okType
                                                       ErrorType = Some errorType }
 
+                                                if automatic then
+                                                    if isManaged okType then
+                                                        addManagedLocal valueLocal okType
+
+                                                    if isManaged errorType then
+                                                        addManagedLocal errorLocal errorType
+
+                                                let zeroFor (ty: Ty) =
+                                                    match storageType ty with
+                                                    | ValType.F32 -> [ Constant(WasmConstant.F32 0.0f) ]
+                                                    | _ -> [ i32 0 ]
+
+                                                let resetCode =
+                                                    zeroFor okType
+                                                    @ [ LocalSet valueLocal ]
+                                                    @ zeroFor errorType
+                                                    @ [ LocalSet errorLocal ]
+
                                                 let branchCode (isOk: bool, argument: Expr) =
                                                     let expected = if isOk then okType else errorType
-                                                    let actual, argumentCode = expression inlineLocals argument
+
+                                                    let actual, argumentCode =
+                                                        if automatic && isManaged expected then
+                                                            managedExpression inlineLocals argument
+                                                        else
+                                                            expression inlineLocals argument
 
                                                     if not (compatible expected actual) then
                                                         abort
@@ -8706,9 +8770,11 @@ module WasmCompiler =
 
                                                 Some(
                                                     Map.add n (tagLocal, t) locals,
-                                                    (parts |> List.collect (fun (_, _, code) -> code))
+                                                    (parts |> List.collect (fun (_, _, code, _) -> code))
                                                     @ conditionCode
+                                                    @ resetCode
                                                     @ [ IfBlock(yesCode, noCode) ]
+                                                    @ (parts |> List.collect (fun (_, _, _, cleanup) -> cleanup))
                                                 )
                                             finally
                                                 inlineDepth <- inlineDepth - 1
