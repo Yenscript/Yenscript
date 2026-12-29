@@ -188,6 +188,17 @@ module WasmPackageTests =
             |> Result.isOk
         )
 
+    [<Fact>]
+    let ``native float and unit properties support compound assignment`` () =
+        let package =
+            "package helpers; version \"1.0.0\"; unit Meter = float; native type Box { property Weight: float @get \"host\" \"get_weight\" @set \"host\" \"set_weight\"; property Distance: Meter @get \"host\" \"get_distance\" @set \"host\" \"set_distance\"; } fn bump(b: Box): void { b.Weight *= 2.0; b.Distance += Meter(1.0); b.Distance -= Meter(0.5); }"
+
+        let source = "using package helpers as h; from h import *; fn main() {}"
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "helpers", package ]) source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
     [<Theory>]
     [<InlineData("package p; version \"1\"; native enum E { A; A; }")>]
     [<InlineData("package p; version \"1\"; native object x {} native object x {}")>]

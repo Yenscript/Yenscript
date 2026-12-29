@@ -245,6 +245,40 @@ fn main() {
         expectCode "E105" "fn main() { var x: float = 1.0; x &= 1; }"
 
     [<Fact>]
+    let ``float and unit compound assignments follow numeric type rules`` () =
+        compileOk
+            """
+unit Count = int;
+unit Meter = float;
+fn main() {
+    var value: float = 1.0;
+    value += 0.5;
+    value -= 0.25;
+    value *= 4.0;
+    value /= 2.0;
+    var count: Count = Count(5);
+    count += Count(3);
+    count -= Count(2);
+    var distance: Meter = Meter(1.5);
+    distance += Meter(2.5);
+    distance -= Meter(0.5);
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { var x: float = 1.0; x %= 2.0; }"
+        expectCode "E105" "fn main() { var x: float = 1.0; x += 1; }"
+        expectCode "E105" "fn main() { var x: bool = true; x &= false; }"
+
+        expectCode
+            "E105"
+            "unit First = float; unit Second = float; fn main() { var x: First = First(1.0); x += Second(1.0); }"
+
+        expectCode "E105" "unit Meter = float; fn main() { var x: Meter = Meter(1.0); x *= Meter(2.0); }"
+
+        expectCode "E105" "unit Meter = float; fn main() { var x: Meter = Meter(1.0); x /= Meter(2.0); }"
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

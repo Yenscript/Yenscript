@@ -1602,6 +1602,53 @@ fn main() {}
                 Assert.Contains(opcode, function'.Value)
 
     [<Fact>]
+    let ``float and unit compound assignments use their base machine operations`` () =
+        let source =
+            """
+unit Count = int;
+unit Meter = float;
+export fn floats(a: float): float {
+    var x: float = a;
+    x += 1.0;
+    x -= 0.5;
+    x *= 2.0;
+    x /= 4.0;
+    return x;
+}
+export fn meters(a: Meter): Meter {
+    var x: Meter = a;
+    x += Meter(1.0);
+    x -= Meter(0.5);
+    return x;
+}
+export fn counts(a: Count): Count {
+    var x: Count = a;
+    x += Count(1);
+    x -= Count(1);
+    return x;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+        let floats = Regex.Match(wat, @"(?s)\(func \$f\d+_floats\b.*?\n  \)")
+        Assert.True(floats.Success)
+
+        for opcode in [ "f32.add"; "f32.sub"; "f32.mul"; "f32.div" ] do
+            Assert.Contains(opcode, floats.Value)
+
+        let meters = Regex.Match(wat, @"(?s)\(func \$f\d+_meters\b.*?\n  \)")
+        Assert.True(meters.Success)
+        Assert.Contains("f32.add", meters.Value)
+        Assert.Contains("f32.sub", meters.Value)
+
+        let counts = Regex.Match(wat, @"(?s)\(func \$f\d+_counts\b.*?\n  \)")
+        Assert.True(counts.Success)
+        Assert.Contains("i32.add", counts.Value)
+        Assert.Contains("i32.sub", counts.Value)
+        Assert.Contains("unreachable", counts.Value)
+
+    [<Fact>]
     let ``functions with orelse-return fallbacks are inlined`` () =
         let source =
             """

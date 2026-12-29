@@ -67,6 +67,7 @@ CASES = [
         ],
         True,
     ),
+    ("compound_float_unit.ys", ["2.5", "6", "3.5"], True),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

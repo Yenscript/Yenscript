@@ -318,10 +318,18 @@ fn main() {
 - Assignment has the form `target = expression;`. The target is a variable or a chain
   of property accesses (`object.Property`). The value must be compatible with the
   target type.
-- For `int` variables and `int` properties, `+=`, `-=`, `*=`, `/=`, `%=`,
-  `&=`, `|=`, `^=`, `<<=`, and `>>=` are supported. Compound assignment is
-  int-only; the right-hand side must be an `int`. A property getter and setter
-  are each invoked once for a compound assignment.
+- For `int` variables and properties, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
+  `|=`, `^=`, `<<=`, and `>>=` are supported; the right-hand side must be an
+  `int`.
+- For `float` variables and properties, `+=`, `-=`, `*=`, and `/=` are
+  supported with a `float` right-hand side. `%=` and bitwise compound
+  assignments remain int-only.
+- For `unit` variables and properties, `+=`, `-=`, `*=`, and `/=` use the same
+  unit rules as the corresponding binary operators. `+=` and `-=` require an
+  identical unit; `*=` and `/=` must produce a result unit compatible with the
+  target, otherwise `E105` is reported. Unit construction and explicit unwraps
+  remain zero-cost. A property getter and setter are each invoked once for a
+  compound assignment.
 - `++` and `--` are statement-level shorthand for adding or subtracting `1` from an
   `int` variable or property. Prefix and postfix forms have the same effect. They are not
   expressions and cannot be nested inside another expression.

@@ -10499,100 +10499,171 @@ module WasmCompiler =
                     @ rhsCleanup,
                     data
                 | CompoundAssignment(target, operator, rhs) ->
-                    match compoundNumericOp uncheckedArithmetic operator with
-                    | None -> abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
-                    | Some numeric ->
-                        match target.Kind with
-                        | Name n ->
-                            if constNames.Contains n then
-                                abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
+                    let resolveCompound (targetType: Ty) (rhsType: Ty) =
+                        match targetType with
+                        | Ty.Int ->
+                            if not (compatible Ty.Int rhsType) then
+                                abort "E105" ("Expected int, got " + format rhsType) rhs.Span.Start
 
-                            if not (Map.containsKey n locals) && globalConstNames.Contains n then
-                                abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
+                            match compoundNumericOp uncheckedArithmetic operator with
+                            | Some numeric -> Ty.Int, numeric
+                            | None ->
+                                abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
+                        | Ty.Float ->
+                            if not (compatible Ty.Float rhsType) then
+                                abort "E105" ("Expected float, got " + format rhsType) rhs.Span.Start
 
-                            match Map.tryFind n locals with
-                            | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
-                            | Some(index, t) ->
-                                if t <> Ty.Int then
-                                    abort "E105" "Compound assignment requires an int variable" target.Span.Start
+                            match operator with
+                            | "+" -> Ty.Float, NumericOp.Add
+                            | "-" -> Ty.Float, NumericOp.Subtract
+                            | "*" -> Ty.Float, NumericOp.Multiply
+                            | "/" -> Ty.Float, NumericOp.Divide
+                            | _ ->
+                                abort
+                                    "E105"
+                                    "Float compound assignment supports only +=, -=, *=, and /="
+                                    statement.Span.Start
+                        | Ty.Unit(_, baseType, _) ->
+                            match operator with
+                            | "+"
+                            | "-"
+                            | "*"
+                            | "/" ->
+                                match Ty.unitBinaryOperation operator targetType rhsType with
+                                | Some resultType when compatible targetType resultType ->
+                                    let numeric =
+                                        match operator with
+                                        | "+" ->
+                                            if baseType = Ty.Float || uncheckedArithmetic then
+                                                NumericOp.Add
+                                            else
+                                                NumericOp.CheckedAdd
+                                        | "-" ->
+                                            if baseType = Ty.Float || uncheckedArithmetic then
+                                                NumericOp.Subtract
+                                            else
+                                                NumericOp.CheckedSubtract
+                                        | "*" -> NumericOp.Multiply
+                                        | _ -> NumericOp.Divide
 
-                                let actual, value = expression locals rhs
+                                    resultType, numeric
+                                | Some resultType ->
+                                    abort
+                                        "E105"
+                                        ("Compound assignment changes unit type from "
+                                         + format targetType
+                                         + " to "
+                                         + format resultType)
+                                        statement.Span.Start
+                                | None ->
+                                    abort
+                                        "E105"
+                                        ("Compound assignment requires compatible units for "
+                                         + format targetType
+                                         + ", got "
+                                         + format rhsType)
+                                        statement.Span.Start
+                            | _ ->
+                                abort
+                                    "E105"
+                                    "Unit compound assignment supports only +=, -=, *=, and /="
+                                    statement.Span.Start
+                        | _ ->
+                            abort
+                                "E105"
+                                ("Compound assignment is not supported for " + format targetType)
+                                statement.Span.Start
 
-                                if not (compatible Ty.Int actual) then
-                                    abort "E105" ("Expected int, got " + format actual) rhs.Span.Start
+                    match target.Kind with
+                    | Name n ->
+                        if constNames.Contains n then
+                            abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
 
-                                match numeric, rhs.Kind with
-                                | NumericOp.CheckedAdd, Integer 1 ->
-                                    locals,
-                                    offset,
-                                    code
-                                    @ [ LocalGet index
-                                        i32 System.Int32.MaxValue
-                                        Numeric(ValType.I32, NumericOp.Equal)
-                                        IfBlock([ Unreachable ], [])
-                                        LocalGet index
-                                        i32 1
-                                        Numeric(ValType.I32, NumericOp.Add)
-                                        LocalSet index ],
-                                    data
-                                | NumericOp.CheckedSubtract, Integer 1 ->
-                                    locals,
-                                    offset,
-                                    code
-                                    @ [ LocalGet index
-                                        i32 System.Int32.MinValue
-                                        Numeric(ValType.I32, NumericOp.Equal)
-                                        IfBlock([ Unreachable ], [])
-                                        LocalGet index
-                                        i32 1
-                                        Numeric(ValType.I32, NumericOp.Subtract)
-                                        LocalSet index ],
-                                    data
-                                | _ ->
-                                    locals,
-                                    offset,
-                                    code
-                                    @ [ LocalGet index ]
-                                    @ value
-                                    @ [ Numeric(ValType.I32, numeric); LocalSet index ],
-                                    data
-                        | Member(receiver, name) ->
-                            let typ, receiverCode = expression locals receiver
-                            let reference, native, _ = nativeInfo packages typ receiver.Span.Start
+                        if not (Map.containsKey n locals) && globalConstNames.Contains n then
+                            abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
 
-                            match
-                                findSignature hostSignatures reference (native + ".get." + name),
-                                findSignature hostSignatures reference (native + ".set." + name)
-                            with
-                            | Some(getterIndex, _, getterType), Some(setterIndex, setterParameters, _) ->
-                                if getterType <> Ty.Int then
-                                    abort "E105" "Compound assignment requires an int property" receiver.Span.Start
+                        match Map.tryFind n locals with
+                        | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
+                        | Some(index, t) ->
+                            let actual, value = expression locals rhs
+                            let _, numeric = resolveCompound t actual
 
-                                if setterParameters.Length < 2 || not (compatible Ty.Int setterParameters.[1]) then
-                                    abort "E105" "Property must accept an int value" receiver.Span.Start
-
-                                let actual, value = expression locals rhs
-
-                                if not (compatible Ty.Int actual) then
-                                    abort "E105" ("Expected int, got " + format actual) rhs.Span.Start
-
-                                let selfLocal = allocateLocal ValType.I32
-                                let valueLocal = allocateLocal ValType.I32
-
+                            match numeric, rhs.Kind, t with
+                            | NumericOp.CheckedAdd, Integer 1, Ty.Int ->
                                 locals,
                                 offset,
                                 code
-                                @ receiverCode
-                                @ [ LocalSet selfLocal; LocalGet selfLocal; HostFunctionCall getterIndex ]
-                                @ value
-                                @ [ Numeric(ValType.I32, numeric)
-                                    LocalSet valueLocal
-                                    LocalGet selfLocal
-                                    LocalGet valueLocal
-                                    HostFunctionCall setterIndex ],
+                                @ [ LocalGet index
+                                    i32 System.Int32.MaxValue
+                                    Numeric(ValType.I32, NumericOp.Equal)
+                                    IfBlock([ Unreachable ], [])
+                                    LocalGet index
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet index ],
                                 data
-                            | _ -> abort "E111" ("Property is not writable: " + name) statement.Span.Start
-                        | _ -> abort "E204" "Compound assignment requires a variable or property" statement.Span.Start
+                            | NumericOp.CheckedSubtract, Integer 1, Ty.Int ->
+                                locals,
+                                offset,
+                                code
+                                @ [ LocalGet index
+                                    i32 System.Int32.MinValue
+                                    Numeric(ValType.I32, NumericOp.Equal)
+                                    IfBlock([ Unreachable ], [])
+                                    LocalGet index
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Subtract)
+                                    LocalSet index ],
+                                data
+                            | _ ->
+                                locals,
+                                offset,
+                                code
+                                @ [ LocalGet index ]
+                                @ value
+                                @ [ Numeric(storageType t, numeric); LocalSet index ],
+                                data
+                    | Member(receiver, name) ->
+                        let typ, receiverCode = expression locals receiver
+                        let reference, native, _ = nativeInfo packages typ receiver.Span.Start
+
+                        match
+                            findSignature hostSignatures reference (native + ".get." + name),
+                            findSignature hostSignatures reference (native + ".set." + name)
+                        with
+                        | Some(getterIndex, _, getterType), Some(setterIndex, setterParameters, _) ->
+                            if setterParameters.Length < 2 then
+                                abort
+                                    "E105"
+                                    ("Property must accept a " + format getterType + " value")
+                                    receiver.Span.Start
+
+                            let actual, value = expression locals rhs
+                            let resultType, numeric = resolveCompound getterType actual
+
+                            if not (compatible setterParameters.[1] resultType) then
+                                abort
+                                    "E105"
+                                    ("Property must accept a " + format resultType + " value")
+                                    receiver.Span.Start
+
+                            let selfLocal = allocateLocal ValType.I32
+                            let valueLocal = allocateLocal (storageType getterType)
+
+                            locals,
+                            offset,
+                            code
+                            @ receiverCode
+                            @ [ LocalSet selfLocal; LocalGet selfLocal; HostFunctionCall getterIndex ]
+                            @ value
+                            @ [ Numeric(storageType getterType, numeric)
+                                LocalSet valueLocal
+                                LocalGet selfLocal
+                                LocalGet valueLocal
+                                HostFunctionCall setterIndex ],
+                            data
+                        | _ -> abort "E111" ("Property is not writable: " + name) statement.Span.Start
+                    | _ -> abort "E204" "Compound assignment requires a variable or property" statement.Span.Start
                 | Assignment({ Kind = Member(receiver, name) }, rhs) when
                     (tryConsoleColorSetter locals receiver name |> Option.isSome)
                     ->

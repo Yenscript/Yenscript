@@ -1,0 +1,24 @@
+using package system;
+from system import *;
+
+unit Count = int;
+unit Meter = float;
+
+fn main() {
+    var value: float = 1.0;
+    value += 0.5;
+    value -= 0.25;
+    value *= 4.0;
+    value /= 2.0;
+    console:print(convert:floatToString(value));
+
+    var count: Count = Count(5);
+    count += Count(3);
+    count -= Count(2);
+    console:print(convert:intToString(int(count)));
+
+    var distance: Meter = Meter(1.5);
+    distance += Meter(2.5);
+    distance -= Meter(0.5);
+    console:print(convert:floatToString(float(distance)));
+}

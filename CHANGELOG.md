@@ -33,6 +33,10 @@ compiler; see [roadmap.md](roadmap.md).
   plus compound assignments `&=`, `|=`, `^=`, `<<=`, and `>>=`. They lower
   directly to Wasm `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`;
   `>>` is arithmetic, and shift counts use Wasm's low-five-bit masking.
+- Compound assignment now also covers `float` and `unit` variables and
+  properties with `+=`, `-=`, `*=`, and `/=`. Float operations use `f32`
+  instructions; unit operations follow the existing dimension rules and
+  compatibility checks.
 - `|> Case` shorthand for enum cases inside switch arms, with the existing
   duplicate and exhaustiveness checks.
 - Table API `Remove(index)`, `Copy()`, and `Find(value)` for scalar and record
