@@ -1,5 +1,6 @@
 namespace Yenscript.Core.Tests
 
+open System.Text.RegularExpressions
 open Xunit
 open Yenscript.Core
 
@@ -577,3 +578,50 @@ fn showU(value: uint): string { return convert:uintToString(value); }
 
         Assert.Contains(ir.Hosts, fun host -> host.Module = "__yenscript" && host.Name = "int_to_string")
         Assert.Contains(ir.Hosts, fun host -> host.Module = "__yenscript" && host.Name = "uint_to_string")
+
+    [<Fact>]
+    let ``package-scoped LTO inlines context-independent helpers`` () =
+        let package =
+            """
+package pure_lto;
+version "1.0.0";
+fn square(value: int): int {
+    if (value < 0) { return -value; }
+    return value * value;
+}
+fn viaSquare(value: int): int { return square(value) + 1; }
+"""
+
+        let source =
+            "using package pure_lto as p; from p import square, viaSquare; export fn calc(x: int): int { return square(x) + viaSquare(x); } fn main() { }"
+
+        let ir =
+            WasmCompiler.lowerWithPackages (Map.ofList [ "pure_lto", package ]) source
+            |> TestHelpers.unwrap
+
+        let wat = WasmEmitter.emit ir
+        let calc = Regex.Match(wat, @"(?s)\(func \$f\d+_calc\b.*?\n  \)")
+        Assert.True(calc.Success)
+        Assert.DoesNotContain("_square", calc.Value)
+        Assert.Contains("_viaSquare", calc.Value)
+
+    [<Fact>]
+    let ``package-scoped LTO respects unchecked arithmetic context`` () =
+        let package =
+            """
+package pure_lto;
+version "1.0.0";
+fn square(value: int): int { return value * value; }
+"""
+
+        let source =
+            "@UncheckedArithmetic; using package pure_lto as p; from p import square; export fn calc(x: int): int { return square(x); } fn main() { }"
+
+        let ir =
+            WasmCompiler.lowerWithPackages (Map.ofList [ "pure_lto", package ]) source
+            |> TestHelpers.unwrap
+
+        let wat = WasmEmitter.emit ir
+        let calc = Regex.Match(wat, @"(?s)\(func \$f\d+_calc\b.*?\n  \)")
+        Assert.True(calc.Success)
+        Assert.Contains("_square", calc.Value)

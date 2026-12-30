@@ -333,6 +333,8 @@ module WasmCompiler =
             | UncheckedArithmeticDirective _ -> true
             | _ -> false)
 
+    let private hasUncheckedArithmeticDirective syntax = uncheckedArithmetic syntax
+
     let private importDefaultAlias (package: WasmPackage) =
         match package.Module with
         | Some moduleInfo -> moduleInfo.DefaultAlias
@@ -1649,6 +1651,7 @@ module WasmCompiler =
         globalConsts
         owner
         ownershipMode
+        programOwnershipMode
         uncheckedArithmetic
         emitSourcePoints
         functionIndex
@@ -2940,6 +2943,15 @@ module WasmCompiler =
                         None)
                 |> Map.ofList
 
+            let moduleFunctionContexts =
+                moduleFunctionReferences
+                |> Map.map (fun _ reference ->
+                    match packages.[reference].Module with
+                    | Some moduleInfo ->
+                        defaultArg moduleInfo.Ownership programOwnershipMode,
+                        hasUncheckedArithmeticDirective moduleInfo.Syntax
+                    | None -> programOwnershipMode, false)
+
             let allModuleFunctionDeclarations =
                 packages
                 |> Map.toList
@@ -2979,6 +2991,23 @@ module WasmCompiler =
                     else
                         None)
                 |> Map.ofList
+
+            let packageFunctionContexts =
+                packageFunctionDeclarations
+                |> Map.map (fun _ (reference, _) ->
+                    let package = packages.[reference]
+
+                    let mode =
+                        package.Module
+                        |> Option.bind (fun moduleInfo -> moduleInfo.Ownership)
+                        |> Option.defaultValue programOwnershipMode
+
+                    let unchecked =
+                        match package.Module with
+                        | Some moduleInfo -> hasUncheckedArithmeticDirective moduleInfo.Syntax
+                        | None -> hasUncheckedArithmeticDirective { Members = package.Imports }
+
+                    mode, unchecked)
 
             let allPackageFunctionDeclarations =
                 packages
@@ -3896,6 +3925,93 @@ module WasmCompiler =
                 allPackageFunctionDeclarations
                 |> Map.map (fun _ (_, declaration) -> declaration)
                 |> recursiveFunctionNames
+
+            let inlineContextMatches (name: string) =
+                if Map.containsKey name functionDeclarations then
+                    true
+                elif Map.containsKey name moduleFunctionDeclarations then
+                    match Map.tryFind name moduleFunctionContexts with
+                    | Some(mode, unchecked) -> mode = ownershipMode && unchecked = uncheckedArithmetic
+                    | None -> false
+                elif Map.containsKey name packageFunctionDeclarations then
+                    match Map.tryFind name packageFunctionContexts with
+                    | Some(mode, unchecked) -> mode = ownershipMode && unchecked = uncheckedArithmetic
+                    | None -> false
+                else
+                    false
+
+            let packageFunctionInlineSafe (declaration: FunctionDeclaration) =
+                let primitiveType (typeRef: TypeRef) =
+                    match primitive declaration.Span.Start typeRef with
+                    | Ty.Int
+                    | Ty.UInt
+                    | Ty.Float
+                    | Ty.Bool -> true
+                    | _ -> false
+
+                let rec expressionSafe (expr: Expr) =
+                    match expr.Kind with
+                    | Integer _
+                    | UnsignedInteger _
+                    | Float _
+                    | Boolean _
+                    | Name _ -> true
+                    | Binary(_, left, right) -> expressionSafe left && expressionSafe right
+                    | Unary(_, operand) -> expressionSafe operand
+                    | IfExpression(condition, yes, no) ->
+                        expressionSafe condition && expressionSafe yes && expressionSafe no
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        expressionSafe discriminant
+                        && (cases
+                            |> List.forall (fun case ->
+                                case.Values |> List.forall expressionSafe && expressionSafe case.Arm))
+                        && (defaultArm |> Option.forall expressionSafe)
+                    | _ -> false
+
+                and statementSafe (statement: Statement) =
+                    match statement.Kind with
+                    | Variable(_, typeRef, initial) ->
+                        primitiveType typeRef && (initial |> Option.forall expressionSafe)
+                    | StatementKind.Constant(_, typeRef, initial) -> primitiveType typeRef && expressionSafe initial
+                    | Assignment(target, value)
+                    | CompoundAssignment(target, _, value) -> expressionSafe target && expressionSafe value
+                    | ExpressionStatement _ -> false
+                    | Return(Some value) -> expressionSafe value
+                    | Return None -> false
+                    | If(condition, yes, no) ->
+                        expressionSafe condition
+                        && List.forall statementSafe yes
+                        && List.forall statementSafe no
+                    | While(condition, body) -> expressionSafe condition && List.forall statementSafe body
+                    | For(initial, condition, increment, body) ->
+                        statementSafe initial
+                        && expressionSafe condition
+                        && statementSafe increment
+                        && List.forall statementSafe body
+                    | ForRange(_, startValue, finishValue, _, body) ->
+                        expressionSafe startValue
+                        && expressionSafe finishValue
+                        && List.forall statementSafe body
+                    | Switch(discriminant, cases, defaultBody) ->
+                        expressionSafe discriminant
+                        && (cases
+                            |> List.forall (fun case ->
+                                case.Values |> List.forall expressionSafe && List.forall statementSafe case.Arm))
+                        && (defaultBody |> Option.forall (List.forall statementSafe))
+                    | Labeled(_, inner) -> statementSafe inner
+                    | Break
+                    | Continue
+                    | ContinueLabel _ -> true
+                    | BreakLabel(_, value) -> value |> Option.forall expressionSafe
+                    | Defer _
+                    | ForIn _
+                    | DaoWrapped _ -> false
+
+                declaration.TypeParameters.IsEmpty
+                && (declaration.Parameters
+                    |> List.forall (fun parameter -> parameter.Dao.IsNone && primitiveType parameter.Type))
+                && primitiveType declaration.ReturnType
+                && List.forall statementSafe declaration.Body
 
             let expressionUsesOnlyParameters allowErrorPropagation (parameterNames: Set<string>) (expr: Expr) =
                 let rec check allowPropagation (value: Expr) =
@@ -6011,11 +6127,21 @@ module WasmCompiler =
 
                             let inlineCandidate, allowControlFlowInlining =
                                 match Map.tryFind name functionDeclarations with
-                                | Some declaration -> Some declaration, false
+                                | Some declaration -> Some declaration, true
                                 | None ->
                                     match Map.tryFind name moduleFunctionDeclarations with
-                                    | Some declaration -> Some declaration, true
-                                    | None -> None, false
+                                    | Some declaration ->
+                                        if inlineContextMatches name then
+                                            Some declaration, true
+                                        else
+                                            None, false
+                                    | None ->
+                                        match Map.tryFind name packageFunctionDeclarations with
+                                        | Some(_, declaration) when
+                                            inlineContextMatches name && packageFunctionInlineSafe declaration
+                                            ->
+                                            Some declaration, true
+                                        | _ -> None, false
 
                             let inlineSelection =
                                 match inlineCandidate with
@@ -10654,6 +10780,7 @@ module WasmCompiler =
                         match Map.tryFind callee packageFunctionDeclarations with
                         | Some(reference, declaration) when
                             not (declaration.Parameters |> List.exists (fun parameter -> parameter.Dao.IsSome))
+                            && inlineContextMatches callee
                             ->
                             let parameterNames =
                                 declaration.Parameters
@@ -11768,16 +11895,24 @@ module WasmCompiler =
                             )
 
                     let uncheckedIncrement =
-                        match condition.Kind, increment.Kind with
-                        | Binary("<", { Kind = Name counter }, _),
-                          CompoundAssignment({ Kind = Name incName }, "+", { Kind = Integer 1 }) when
-                            counter = incName
-                            && not (constNames.Contains counter)
-                            && not (body |> List.exists (statementWritesName counter))
+                        match increment.Kind with
+                        | CompoundAssignment({ Kind = Name incName }, "+", { Kind = Integer 1 }) when
+                            not (constNames.Contains incName)
+                            && not (body |> List.exists (statementWritesName incName))
                             ->
-                            match Map.tryFind counter loopLocals with
-                            | Some(index, Ty.Int) -> Some index
-                            | _ -> None
+                            let hasStrictUpperBound =
+                                match condition.Kind with
+                                | Binary("<", { Kind = Name counter }, _) when counter = incName -> true
+                                | _ ->
+                                    ForgeRanges.tableUpperBounds condition
+                                    |> List.exists (fun (indexName, _) -> indexName = incName)
+
+                            if hasStrictUpperBound then
+                                match Map.tryFind incName loopLocals with
+                                | Some(index, Ty.Int) -> Some index
+                                | _ -> None
+                            else
+                                None
                         | _ -> None
 
                     let finalOffset, stepCode, finalData =
@@ -14257,6 +14392,7 @@ module WasmCompiler =
                                                             globalConsts
                                                             None
                                                             mode
+                                                            mode
                                                             (uncheckedArithmetic syntax)
                                                             true
                                                             index
@@ -14323,6 +14459,7 @@ module WasmCompiler =
                                                             packageGlobalConsts
                                                             (Some reference)
                                                             packageMode
+                                                            mode
                                                             (uncheckedArithmetic packageSyntax)
                                                             package.Module.IsSome
                                                             call.Index

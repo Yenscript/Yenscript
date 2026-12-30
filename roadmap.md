@@ -73,11 +73,25 @@ infrastructure.
       conservative block-local fallback when a stack shape cannot be modeled.
 - [x] Global SSA CSE/value numbering over all stack values: constants, SSA local
       reads, numeric operations, reinterprets, string equality and stack PHIs.
-- [x] Broader inter-module LTO for imported module functions, including
-      loop/early-return bodies and recursion-aware call graph/SCC handling.
+- [x] Broader LTO for local, imported module, and context-independent primitive
+      package functions, including loop/early-return bodies, recursion-aware
+      call graph/SCC handling, and ownership/unchecked-context guards.
 - [x] General range analysis beyond the recognized counted-loop pattern:
       affine comparisons prove table/slice bounds and allow non-zero
       non-negative loop starts.
+- [x] Range-based raw `+= 1` lowering inside counted loops when an affine strict
+      upper bound is proven.
+
+### Further optimization work
+
+- [ ] Package-scoped LTO for functions with package-specific calls or types,
+      beyond the context-independent primitive subset.
+- [ ] Escape analysis beyond the current option/result/slice/stable-table
+      scalarization patterns.
+- [ ] General range-based elimination of redundant checked arithmetic outside
+      proven loop increments.
+- [ ] Effect-aware GVN/memory analysis for calls and loads while preserving
+      observable side effects.
 
 ## M1 - ordered milestones
 

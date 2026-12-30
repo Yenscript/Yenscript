@@ -970,6 +970,53 @@ fn main() { }
         Assert.DoesNotContain("call $f", sumCall.Value)
 
     [<Fact>]
+    let ``local named-function inliner handles loops and early returns`` () =
+        let wat =
+            compileWat
+                """
+fn find(n: int): int {
+    var i: int = 0;
+    while (i < n) {
+        if (i == 5) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+export fn findCall(n: int): int { return find(n); }
+fn main() { }
+"""
+            |> normalizedWat
+
+        let findCall = Regex.Match(wat, @"(?s)\(func \$f\d+_findCall\b.*?\n  \)")
+        Assert.True(findCall.Success)
+        Assert.Contains("loop", findCall.Value)
+        Assert.Contains("br ", findCall.Value)
+        Assert.DoesNotContain("call $f", findCall.Value)
+
+    [<Fact>]
+    let ``module inlining respects unchecked arithmetic context`` () =
+        let moduleSource =
+            """
+@UncheckedArithmetic;
+fn square(value: int): int { return value * value; }
+"""
+
+        let wat =
+            compileWatWithModules
+                [ "arithmetic.ys", moduleSource ]
+                """
+using module "arithmetic.ys" as arithmetic;
+from arithmetic import square;
+export fn calc(x: int): int { return square(x); }
+fn main() { }
+"""
+            |> normalizedWat
+
+        let calc = Regex.Match(wat, @"(?s)\(func \$f\d+_calc\b.*?\n  \)")
+        Assert.True(calc.Success)
+        Assert.Contains("_square", calc.Value)
+
+    [<Fact>]
     let ``named-function inliner skips recursive SCCs`` () =
         let recursiveSource =
             """
@@ -1317,7 +1364,7 @@ fn main() {
             """
 using package collections;
 from collections import *;
-fn consume(stack: table<int>): int {
+export fn consume(stack: table<int>): int {
     const item: result<int, EmptyCollection> = popInt(stack);
     if (item:IsOk()) {
         return item:Unwrap();
@@ -1379,13 +1426,14 @@ fn main() {
             Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
 
         for name in
-            [ "_factorialValue"
-              "_splitValue"
+            [ "_splitValue"
               "_replaceValue"
               "_hexDecodeValue"
               "_configIntEntry"
               "_isoValue" ] do
             Assert.True(wat.Contains(name), name)
+
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+__factorialValue\b"))
 
     [<Fact>]
     let ``complex result wrappers are scalarized under automatic ownership`` () =
@@ -1395,13 +1443,14 @@ fn main() {
             Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
 
         for name in
-            [ "_factorialValue"
-              "_splitValue"
+            [ "_splitValue"
               "_replaceValue"
               "_hexDecodeValue"
               "_configIntEntry"
               "_isoValue" ] do
             Assert.True(wat.Contains(name), name)
+
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+__factorialValue\b"))
 
     [<Fact>]
     let ``cse keeps increments that target an operand local`` () =
@@ -1453,7 +1502,7 @@ fn main() {
 
         let wat = compileWat source
         Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
-        Assert.True(wat.Contains("_factorialValue"))
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+__factorialValue\b"))
 
     [<Fact>]
     let ``error propagation runs defer blocks on early and normal exits`` () =
@@ -1561,7 +1610,7 @@ fn main() {
 
         let wat = compileWat source
         Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
-        Assert.True(wat.Contains("_factorialValue"))
+        Assert.False(Regex.IsMatch(wat, @"call \$f\d+__factorialValue\b"))
 
     [<Fact>]
     let ``orelse fallback runs defer blocks on early exit`` () =
@@ -1618,17 +1667,17 @@ fn main() {
     let ``range-for lowers to a structured loop without allocations`` () =
         let source =
             """
-fn sum(): int {
+export fn sum(): int {
     var total: int = 0;
     for (i in 1..=5) { total += i; }
     return total;
 }
-fn half(): int {
+export fn half(): int {
     var total: int = 0;
     for (i in 1..5) { total += i; }
     return total;
 }
-fn maxBound(): int {
+export fn maxBound(): int {
     var count: int = 0;
     for (i in 2147483646..=2147483647) { count += 1; }
     return count;

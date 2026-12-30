@@ -50,9 +50,12 @@ compiler; see [roadmap.md](roadmap.md).
   calls and memory operations as effect barriers.
 - Added affine range analysis for table/slice bounds proofs, including
   `index + 1 <= table.Length`, `2 * index < table.Length`, and counted loops
-  starting at a non-zero non-negative constant.
-- Named-function inlining now accepts loop and early-return bodies and skips
-  direct and mutually recursive SCCs for imported module functions.
+  starting at a non-zero non-negative constant. Proven affine loop bounds now
+  also select raw `+= 1` increment code instead of checked arithmetic.
+- Named-function inlining now accepts loop and early-return bodies for local,
+  imported module, and context-independent primitive package functions; it skips
+  direct and mutually recursive SCCs and checks ownership/checked-arithmetic
+  context before inlining.
 - Inlined module code emits source-file markers and restores the caller file, so
   generated debug metadata retains mappings for inlined module sources.
 - YenForge GVN now covers `i32` and `f32` numeric operations, including

@@ -161,20 +161,25 @@ per-function report.
   the unresolved/unsupported metrics.
 - The SSA GVN phase is enabled in default `O3` (2048 instructions / 16 changes)
   and conservative `O2` (512 instructions / 8 changes).
-- Inter-module inlining covers imported module function declarations, including
-  loop/early-return bodies and recursion-aware SCC skipping. Local functions
-  keep the previous conservative inliner; package-scoped functions keep their
-  special inlining paths. There is no whole-program LTO or dead-code pass beyond
-  reachability pruning.
+- Inlining is context-aware: local and imported module functions (including
+  loop/early-return bodies and recursion-aware SCC skipping) and package
+  functions with primitive, context-independent bodies are eligible. Ownership
+  mode and `@UncheckedArithmetic;` context must match before a call is inlined.
+  Package functions with package-specific calls or types keep their existing
+  paths, and there is no whole-program LTO or dead-code pass beyond reachability
+  pruning.
 - Range analysis is linear and conservative; disjunctions and non-affine
   arithmetic are not used to prove bounds. Range facts feed table/slice bounds
-  proofs rather than a general redundant-check elimination pass.
+  proofs and allow proven loop increments to use raw arithmetic; general
+  redundant-check elimination remains future work.
 
 DAOP contracts and owned values are optimization barriers/effects: inlining,
 release elimination and allocation checks must preserve them.
 
 ## Planned backend
 
-Remaining directions are broader package-scoped LTO, escape analysis, range-based
-elimination of redundant checked arithmetic, and using the SSA value graph more
-aggressively to replace structured CSE in the default pipeline.
+Remaining directions are package-scoped LTO for functions with package-specific
+calls or types, escape analysis beyond the current scalarization/stable-table
+patterns, general range-based elimination of redundant checked arithmetic, and
+effect-aware GVN/memory analysis. The SSA value graph can also replace more of
+the structured CSE in the default pipeline.
