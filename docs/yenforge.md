@@ -1,8 +1,8 @@
 # YenForge
 
-YenForge is the optimizing pipeline of Yenscript. It currently wraps the typed
-Wasm IR optimizer and is being extended in small stages toward a CFG/SSA
-backend rather than replacing the language frontend at once.
+YenForge is the implemented optimizing pipeline of Yenscript. It wraps the typed
+Wasm IR optimizer and is enabled by default as `O3`; follow-up work extends it
+toward a full CFG/SSA backend rather than replacing the language frontend.
 
 ## Public entry points
 
@@ -125,7 +125,7 @@ value/definition/PHI counts, redundant value numbers, unresolved uses/operands
 and unsupported instructions. `formatAnalysisTrace` renders a compact
 per-function report.
 
-## Current limitations
+## Current optimizer limits and follow-up work
 
 - CSE/GVN covers `i32` and `f32` numeric operations, including duplicates in the
   same block, and is not yet global SSA GVN

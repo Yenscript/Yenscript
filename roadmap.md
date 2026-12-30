@@ -40,7 +40,11 @@ Checkboxes describe development capabilities, not published release availability
 - [x] Embedded `config` and `operating_system` filesystem/date-time helpers,
       plus an end-to-end Yenscript-vs-C# benchmark suite.
 
-## YenForge optimizer (current development)
+## YenForge optimizer (implemented, O3 default)
+
+The YenForge pipeline is implemented and enabled by default. The unchecked
+bullets below are follow-up optimization work, not missing YenForge
+infrastructure.
 
 - [x] Explicit optimizer entry point with `O0`-`O3` levels and per-phase
       instruction metrics/trace output.
@@ -59,6 +63,9 @@ Checkboxes describe development capabilities, not published release availability
       remains a conservative 512-instruction / 8-change fallback.
 - [x] Lift the GVN size budget and cover `i32`/`f32` numeric values, including
       same-block duplicates.
+
+### Follow-up optimization work
+
 - [ ] Expand GVN from numeric values to all eligible stack values.
 - [ ] Full stack-value SSA across CFG boundaries and loop PHI resolution.
 - [ ] Global SSA CSE/value numbering over all stack values, not only the
