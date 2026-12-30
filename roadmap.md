@@ -101,7 +101,7 @@ maps/sets, `option`/`result`, `for-in`, user-defined enums, strict diagnostics,
 the embedded `config` package, and `operating_system` filesystem/date-time
 helpers.
 
-Still planned for v0.2: user-defined generics;
+Still planned for v0.2:
 module globals; byte/codepoint string operations; core-opcode float math; and
 the remaining language/package work in the v0.2 checklist.
 Transcendental functions without core WASM opcodes require explicit host/software
@@ -132,7 +132,7 @@ weak references need separate design.
 
 - [x] Floating-point values and explicit numeric conversions (M1.1).
 - [x] Named imports and richer byte/UTF-8 string package helpers.
-- [ ] User-defined generic package signatures.
+- [x] User-defined generic package signatures for records and functions.
 - [ ] Optional for-header clauses for `for`, with tested scope semantics.
 - [x] Separate export declarations for directly callable user functions (`export fn`).
 - [ ] Additional standard capabilities supplied by explicit host packages.

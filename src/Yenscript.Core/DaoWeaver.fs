@@ -97,6 +97,9 @@ module DaoWeaver =
                 | Null
                 | Intrinsic _
                 | PipeVariant _ -> expr
+                | TypeApplication(target, typeArguments) ->
+                    { expr with
+                        Kind = TypeApplication(rewriteExpression bound target, typeArguments) }
                 | Member(receiver, name) ->
                     { expr with
                         Kind = Member(rewriteExpression bound receiver, name) }

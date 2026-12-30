@@ -1,0 +1,62 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+record Box<T> { value: T; }
+record Pair<A, B> { first: A; second: B; }
+
+fn identity<T>(value: T): T {
+    return value;
+}
+
+fn makeBox<T>(value: T): Box<T> {
+    return Box<T> { value: value };
+}
+
+fn get<T>(box: Box<T>): T {
+    return box.value;
+}
+
+fn wrap<T>(value: T): option<T> {
+    return some(value);
+}
+
+fn pairBox<T>(box: Box<T>): Pair<T, Box<T>> {
+    return Pair<T, Box<T>> { first: get::<T>(box); second: box };
+}
+
+fn roundTrip<T>(value: T): T {
+    const box: Box<T> = makeBox::<T>(value);
+    const maybe: option<T> = wrap::<T>(get::<T>(box));
+    if (maybe:IsSome()) { return maybe:Unwrap(); }
+    return value;
+}
+
+fn main() {
+    const intBox: Box<int> = makeBox::<int>(7);
+    const floatBox: Box<float> = makeBox::<float>(2.5);
+    const stringBox: Box<string> = makeBox::<string>("hi");
+    const pair: Pair<int, string> =
+        Pair<int, string> { first: get::<int>(intBox); second: stringBox.value };
+    const padded: Pair<float, Box<float>> = pairBox::<float>(floatBox);
+
+    console:print(convert:intToString(get::<int>(intBox)));
+    console:print(convert:floatToString(get::<float>(floatBox)));
+    console:print(convert:intToString(pair.first));
+    console:print(pair.second);
+    console:print(convert:floatToString(padded.first));
+    console:print(convert:floatToString(padded.second.value));
+    console:print(identity::<string>("generic"));
+
+    var total: int = 0;
+    for (i in 0..20) {
+        const text: string = roundTrip::<string>("abc");
+        total += text.Length;
+        const boxed: Box<int> = makeBox::<int>(i);
+        total += get::<int>(boxed);
+        const mixed: Pair<string, Box<int>> =
+            Pair<string, Box<int>> { first: identity::<string>("x"); second: boxed };
+        total += mixed.first.Length + get::<int>(mixed.second);
+    }
+    console:print(convert:intToString(total));
+}

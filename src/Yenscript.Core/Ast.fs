@@ -5,6 +5,8 @@ type SourceSpan = { Start: Position; End: Position }
 
 type TypeRef =
     | NamedType of path: string list
+    /// `Box<int>`: explicit type arguments for a user generic type.
+    | AppliedType of path: string list * arguments: TypeRef list
     | TableType of elementType: TypeRef
     | MapType of keyType: TypeRef * valueType: TypeRef
     | SetType of elementType: TypeRef
@@ -48,6 +50,8 @@ and ExprKind =
     /// `expr.?field`: optional field/property access on `option<T>`.
     | OptionalMember of receiver: Expr * name: string
     | Call of callee: Expr * arguments: Expr list
+    /// `callee::<T>(args)` or `Type<...> { ... }` before monomorphization.
+    | TypeApplication of target: Expr * typeArguments: TypeRef list
     | ColonCall of receiver: Expr * name: string * arguments: Expr list
     /// `expr:?Method(args)`: optional method call on `option<T>`.
     | OptionalColonCall of receiver: Expr * name: string * arguments: Expr list
@@ -161,6 +165,7 @@ and DaoAspect =
 type FunctionDeclaration =
     {
         Name: string
+        TypeParameters: string list
         /// `export fn` exposes the function to the host as a WASM export.
         IsExported: bool
         Parameters: FunctionParameter list
@@ -192,11 +197,13 @@ type TopLevel =
 
 and RecordDeclaration =
     { Name: string
+      TypeParameters: string list
       Fields: (string * TypeRef) list
       Span: SourceSpan }
 
 and EnumDeclaration =
     { Name: string
+      TypeParameters: string list
       Cases: string list
       Span: SourceSpan }
 
@@ -207,6 +214,7 @@ and VariantCase =
 
 and VariantDeclaration =
     { Name: string
+      TypeParameters: string list
       Cases: VariantCase list
       Span: SourceSpan }
 

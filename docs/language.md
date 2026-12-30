@@ -1029,6 +1029,42 @@ fn main() {
   `records` and `records-auto` fixtures). Records are source-level values; exported
   record signatures are not yet a stable host ABI.
 
+## Generics
+
+User-defined generic functions and records are monomorphized during
+compilation. Generic declarations introduce type parameters in angle brackets;
+inside the declaration those names are ordinary type references.
+
+```yenscript
+record Box<T> { value: T; }
+record Pair<A, B> { first: A; second: B; }
+record Node<T> { value: T; next: option<Node<T>>; }
+
+fn identity<T>(value: T): T { return value; }
+fn makeBox<T>(value: T): Box<T> { return Box<T> { value: value }; }
+fn get<T>(box: Box<T>): T { return box.value; }
+```
+
+Type arguments are explicit. A generic type is written `Box<int>` and a generic
+record is constructed with `Box<int> { value: 7 }`. A generic function call uses
+the turbofish form `identity::<int>(7)`; a package-qualified call is
+`pkg:identity::<int>(7)`. Type arguments are substituted into parameter, return,
+local, field, table/option/result, and lambda types before ordinary type
+checking.
+
+Each distinct concrete instantiation becomes an ordinary, separately named
+function or record with no runtime type metadata, boxing, or generic Wasm ABI.
+Recursive instantiations reuse the same specialization. Generic declarations
+may appear in source files, `.ys` modules, and `.ysp` package code; generated
+specializations are emitted into the defining module/package and can be called
+through normal imports. The total number of specializations is bounded
+(`E206`), and a wrong type-argument count is `E110`.
+
+Generic variants and enums are not supported and report `E204`. Exported
+generic functions are rejected (`E207`); export a concrete non-generic wrapper
+instead. Type arguments are not inferred: calls must use `::<...>`, and generic
+types must be written with concrete arguments.
+
 ## Strings
 
 - Strings are immutable UTF-8 byte sequences, represented as descriptor references.
@@ -1654,8 +1690,9 @@ host-supplied package text may not exceed 16 MiB in total (`E206`).
 
 Not implemented in the language or current built-in packages:
 
-- classes, user-defined generics, closures, and
-  exceptions;
+- classes, closures, and exceptions;
+- generic variant and enum declarations (generic functions and records are supported);
+- type-argument inference for generic calls (use `name::<T>(...)`);
 - mutable module variables/globals (top-level compile-time `const` is supported);
 - `?:`;
 - string indexing/slicing/iteration;

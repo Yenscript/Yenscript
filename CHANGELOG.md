@@ -26,6 +26,13 @@ compiler; see [roadmap.md](roadmap.md).
   `#release`) are intentionally not part of the language.
 - Named loops and value blocks: `#name: for/while`, `break #name`,
   `continue #name`, and `#name: { ... break #name value; }`.
+- User-defined generic functions and records, including generic declarations in
+  `.ys` modules and `.ysp` packages. Instantiations are monomorphized into
+  ordinary declarations with explicit type arguments (`Box<int>`,
+  `identity::<int>(value)`, `pkg:identity::<int>(value)`) and no runtime type
+  metadata. Nested and recursive generic records are supported; generic
+  variants/enums and type-argument inference are rejected with explicit
+  diagnostics.
 - Unsigned 32-bit `uint` (`u32`) type. Integer literals that fit signed i32
   remain `int`; larger u32 literals are typed as `uint`, and `int` expressions
   can initialize or combine with `uint` by modulo-2^32 reinterpretation.

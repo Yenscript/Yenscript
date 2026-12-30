@@ -26,6 +26,7 @@
     <Compile Include="Types.fs" />
     <Compile Include="Parser.fs" />
     <Compile Include="WasmPackages.fs" />
+    <Compile Include="Generics.fs" />
     <Compile Include="WasmIr.fs" />
     <Compile Include="WasmRuntime.fs" />
     <Compile Include="WasmBuiltins.fs" />

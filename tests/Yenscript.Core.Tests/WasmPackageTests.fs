@@ -324,6 +324,59 @@ fn main() {}
         | _ -> failwith "Expected an export diagnostic"
 
     [<Fact>]
+    let ``generic functions and records work across packages and modules`` () =
+        let packageSource =
+            """
+package gen;
+version "1.0.0";
+record Box<T> { value: T; }
+fn identity<T>(value: T): T { return value; }
+fn make<T>(value: T): Box<T> { return Box<T> { value: value }; }
+fn get<T>(box: Box<T>): T { return box.value; }
+"""
+
+        let source =
+            """
+using package gen as g;
+from g import *;
+fn main() {
+    const intBox: Box<int> = make::<int>(7);
+    const x: int = identity::<int>(get::<int>(intBox));
+    const y: int = g:identity::<int>(x);
+    const textBox: Box<string> = make::<string>("text");
+    const s: string = get::<string>(textBox);
+}
+"""
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "gen", packageSource ]) source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+        let moduleSource =
+            """
+record Box<T> { value: T; }
+fn identity<T>(value: T): T { return value; }
+fn make<T>(value: T): Box<T> { return Box<T> { value: value }; }
+fn get<T>(box: Box<T>): T { return box.value; }
+"""
+
+        let moduleUser =
+            """
+using module "gen.ys" as g;
+from g import *;
+fn main() {
+    const box: Box<int> = make::<int>(8);
+    const x: int = g:identity::<int>(get::<int>(box));
+}
+"""
+
+        match
+            WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "gen.ys", moduleSource ]) moduleUser
+        with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+    [<Fact>]
     let ``modules expose functions records and constants`` () =
         let moduleSource =
             "record Point { x: int; y: int; } const OFFSET: int = 7; fn add(a: int, b: int): int { return a + b; } fn pointSum(p: Point): int { return p.x + p.y; } fn plusOffset(v: int): int { return v + OFFSET; }"

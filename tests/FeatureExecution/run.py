@@ -98,6 +98,7 @@ CASES = [
         ],
         True,
     ),
+    ("generics.ys", ["7", "2.5", "7", "hi", "2.5", "2.5", "generic", "460"], True),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

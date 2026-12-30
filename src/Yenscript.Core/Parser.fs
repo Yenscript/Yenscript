@@ -53,6 +53,9 @@ module Parser =
             else
                 preturn value
 
+    let private typeArguments, private typeArgumentsImpl =
+        createParserForwardedToRef<TypeRef list, ParserState> ()
+
     let private typeRef, private typeRefImpl =
         createParserForwardedToRef<TypeRef, ParserState> ()
 
@@ -76,7 +79,18 @@ module Parser =
                              (pipe2 typeRef (symbol "," >>. typeRef) (fun okType errorType -> okType, errorType))
                      |>> ResultType)
             ))
-            <|> (sepBy1 name (symbol ".") |>> NamedType)
+            <|> (nested (
+                pipe2 (sepBy1 name (symbol ".")) (opt typeArguments) (fun path arguments ->
+                    match arguments with
+                    | Some arguments -> AppliedType(path, arguments)
+                    | None -> NamedType path)
+            ))
+
+        typeArgumentsImpl.Value <- between (symbol "<") (symbol ">") (sepBy1 typeRef (symbol ","))
+
+    let private typeParameterList =
+        opt (between (symbol "<") (symbol ">") (sepBy1 name (symbol ",")))
+        |>> Option.defaultValue []
 
     let private expression, private expressionImpl =
         createParserForwardedToRef<Expr, ParserState> ()
@@ -261,6 +275,31 @@ module Parser =
             (nested (between (symbol "{") (symbol "}") (many statement)))
             (fun label body -> LabeledBlock(label, body))
 
+    let private recordLiteralFields =
+        nested (
+            between
+                (symbol "{")
+                (symbol "}")
+                (sepEndBy (name .>> symbol ":" .>>. expression) ((symbol ",") <|> (symbol ";")))
+        )
+
+    let private genericRecordLiteral: Parser<Expr, ParserState> =
+        pipe4
+            getPosition
+            (name .>>. typeArguments)
+            recordLiteralFields
+            getPosition
+            (fun start (name, arguments) fields finish ->
+                let fullSpan = span start finish
+
+                { Kind =
+                    TypeApplication(
+                        { Kind = RecordLiteral(name, fields)
+                          Span = fullSpan },
+                        arguments
+                    )
+                  Span = fullSpan })
+
     let private atom =
         choice
             [ nested (between (symbol "(") (symbol ")") expression)
@@ -279,6 +318,7 @@ module Parser =
                   nested (between (symbol "{") (symbol "}") (sepBy expression (symbol ",")))
                   |>> Table
               )
+              attempt genericRecordLiteral
               locatedExpr (
                   nested (
                       attempt (
@@ -323,11 +363,47 @@ module Parser =
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
+              pipe3
+                  (attempt (symbol "::" >>. typeArguments))
+                  arguments
+                  getPosition
+                  (fun typeArgs args finish (receiver: Expr) ->
+                      let applicationSpan =
+                          { Start = receiver.Span.Start
+                            End = position finish }
+
+                      { Kind =
+                          Call(
+                              { Kind = TypeApplication(receiver, typeArgs)
+                                Span = applicationSpan },
+                              args
+                          )
+                        Span = applicationSpan })
               pipe3 (attempt (symbol ":?" >>. identifier)) arguments getPosition (fun n args finish receiver ->
                   { Kind = OptionalColonCall(receiver, n, args)
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })
+              pipe3
+                  (attempt (symbol ":" >>. identifier .>>. (symbol "::" >>. typeArguments)))
+                  arguments
+                  getPosition
+                  (fun (n, typeArgs) args finish (receiver: Expr) ->
+                      let applicationSpan =
+                          { Start = receiver.Span.Start
+                            End = position finish }
+
+                      let callee: Expr =
+                          { Kind = ColonCall(receiver, n, [])
+                            Span = applicationSpan }
+
+                      { Kind =
+                          Call(
+                              { Kind = TypeApplication(callee, typeArgs)
+                                Span = applicationSpan },
+                              args
+                          )
+                        Span = applicationSpan })
               pipe3 (symbol ":" >>. identifier) arguments getPosition (fun n args finish receiver ->
                   { Kind = ColonCall(receiver, n, args)
                     Span =
@@ -836,12 +912,13 @@ module Parser =
                   Span = span start finish })
 
     let private functionSignature =
-        pipe4
+        pipe5
             name
+            typeParameterList
             (between (symbol "(") (symbol ")") (sepBy parameter (symbol ",")))
             (opt (symbol ":" >>. typeRef))
             (between (symbol "{") (symbol "}") (many statement))
-            (fun n p t body -> n, p, defaultArg t (NamedType [ "void" ]), body)
+            (fun n parameters p t body -> n, parameters, p, defaultArg t (NamedType [ "void" ]), body)
 
     let internal functionDeclaration =
         pipe3
@@ -849,9 +926,10 @@ module Parser =
             (pipe2 (opt (keyword "export" >>% true)) (keyword "fn" >>. functionSignature) (fun exported signature ->
                 defaultArg exported false, signature))
             getPosition
-            (fun start (isExported, (n, p, t, body)) finish ->
+            (fun start (isExported, (n, typeParameters, p, t, body)) finish ->
                 Function
                     { Name = n
+                      TypeParameters = typeParameters
                       IsExported = isExported
                       Parameters = p
                       ReturnType = t
@@ -932,14 +1010,16 @@ module Parser =
         pipe3
             getPosition
             (keyword "record"
-             >>. pipe2
+             >>. pipe3
                  name
+                 typeParameterList
                  (between (symbol "{") (symbol "}") (sepEndBy (name .>> symbol ":" .>>. typeRef) (symbol ";")))
-                 (fun n fields -> n, fields))
+                 (fun n typeParameters fields -> n, typeParameters, fields))
             getPosition
-            (fun start (n, fields) finish ->
+            (fun start (n, typeParameters, fields) finish ->
                 Record
                     { Name = n
+                      TypeParameters = typeParameters
                       Fields = fields
                       Span = span start finish })
 
@@ -947,17 +1027,19 @@ module Parser =
         pipe3
             getPosition
             (keyword "error"
-             >>. pipe2
+             >>. pipe3
                  name
+                 typeParameterList
                  (between
                      (symbol "{")
                      (symbol "}")
                      (sepEndBy (name .>> symbol ":" .>>. typeRef) ((symbol ";") <|> (symbol ","))))
-                 (fun n fields -> n, fields))
+                 (fun n typeParameters fields -> n, typeParameters, fields))
             getPosition
-            (fun start (n, fields) finish ->
+            (fun start (n, typeParameters, fields) finish ->
                 TopLevel.ErrorDeclaration
                     { Name = n
+                      TypeParameters = typeParameters
                       Fields = fields
                       Span = span start finish })
 
@@ -965,14 +1047,16 @@ module Parser =
         pipe3
             getPosition
             (keyword "enum"
-             >>. pipe2
+             >>. pipe3
                  name
+                 typeParameterList
                  (between (symbol "{") (symbol "}") (sepEndBy1 name ((symbol ";") <|> (symbol ","))))
-                 (fun n cases -> n, cases))
+                 (fun n typeParameters cases -> n, typeParameters, cases))
             getPosition
-            (fun start (n, cases) finish ->
+            (fun start (n, typeParameters, cases) finish ->
                 Enum
                     { Name = n
+                      TypeParameters = typeParameters
                       Cases = cases
                       Span = span start finish })
 
@@ -994,14 +1078,16 @@ module Parser =
         pipe3
             getPosition
             (keyword "variant"
-             >>. pipe2
+             >>. pipe3
                  name
+                 typeParameterList
                  (between (symbol "{") (symbol "}") (sepEndBy1 variantCase ((symbol ",") <|> (symbol ";"))))
-                 (fun variantName cases -> variantName, cases))
+                 (fun variantName typeParameters cases -> variantName, typeParameters, cases))
             getPosition
-            (fun start (name, cases) finish ->
+            (fun start (name, typeParameters, cases) finish ->
                 Variant
                     { Name = name
+                      TypeParameters = typeParameters
                       Cases = cases
                       Span = span start finish })
 

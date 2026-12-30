@@ -102,6 +102,7 @@ module ScalarReplacement =
             | Boolean _
             | Null -> ()
             | Name name -> increment totalRefs name
+            | TypeApplication(target, _) -> walkExpr target
             | Member({ Kind = Name name }, fieldName) when sliceMode && ignoreCaseEquals fieldName "Length" ->
                 increment allowedRefs name
             | Member(receiver, _) -> walkExpr receiver
@@ -290,6 +291,7 @@ module ScalarReplacement =
             | Boolean _
             | Null -> ()
             | Name name -> increment unsafeRefs name
+            | TypeApplication(target, _) -> walkExpr target
             | Member({ Kind = Name name }, fieldName) when ignoreCaseEquals fieldName "Length" ->
                 increment allowedRefs name
             | Member(receiver, _) -> walkExpr receiver

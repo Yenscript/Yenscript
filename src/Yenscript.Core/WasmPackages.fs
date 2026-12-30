@@ -99,7 +99,15 @@ module WasmPackages =
                              (pipe2 typ (symbol "," >>. typ) (fun okType errorType -> okType, errorType))
                      |>> ResultType)
             ))
-            <|> (sepBy1 identifier (symbol ".") |>> NamedType)
+            <|> (nested (
+                pipe2
+                    (sepBy1 identifier (symbol "."))
+                    (opt (between (symbol "<") (symbol ">") (sepBy1 typ (symbol ","))))
+                    (fun path arguments ->
+                        match arguments with
+                        | Some arguments -> AppliedType(path, arguments)
+                        | None -> NamedType path)
+            ))
 
     let private parameter = pipe2 (identifier .>> symbol ":") typ (fun n t -> n, t)
 

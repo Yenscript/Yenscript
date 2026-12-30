@@ -232,6 +232,7 @@ module StrictAnalysis =
             | Boolean _
             | Null -> ()
             | Name name -> readName name expr.Span
+            | TypeApplication(target, _) -> walkExpr target
             | Member(receiver, _) -> walkExpr receiver
             | Call(callee, arguments) ->
                 walkExpr callee
@@ -328,6 +329,9 @@ module StrictAnalysis =
         let rec addTypeRef (typeRef: TypeRef) =
             match typeRef with
             | NamedType path -> path |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | AppliedType(path, arguments) ->
+                path |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+                arguments |> List.iter addTypeRef
             | TableType element -> addTypeRef element
             | MapType(key, value) ->
                 addTypeRef key
@@ -348,6 +352,7 @@ module StrictAnalysis =
             | Boolean _
             | Null -> ()
             | Name name -> identifiers.Add(name) |> ignore
+            | TypeApplication(target, _) -> addExpr target
             | Member(receiver, name) ->
                 addExpr receiver
                 identifiers.Add(name) |> ignore

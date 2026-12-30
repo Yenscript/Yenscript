@@ -147,8 +147,10 @@ native function create(): Counter @host "host" "counter_create";
   imported like other package declarations; after importing `Point`, the type can
   be used as `Point` or `alias.Point` and record literals use
   `Point { x: ..., y: ... }`.
-  Opaque type declarations may have empty bodies. User-defined classes or generic
-  package types are not implemented. Built-in generic types are `table<T>`,
+  Records and functions in package code may declare type parameters and are
+  monomorphized like source declarations. Generic variants and enums are not
+  supported. Opaque type declarations may have empty bodies; user-defined
+  classes are not implemented. Built-in generic types are `table<T>`,
   `map<K, V>`, `set<T>`, `option<T>`, and `result<T, E>`.
 - `@managed` marks a native type whose values are managed by the compiler in
   `@AutomaticOwnershipManagment` mode. The package must also declare

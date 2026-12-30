@@ -77,6 +77,53 @@ fn main() {
             "fn main() { const values: table<int> = {1}; const mapped: table<int> = map(values, \\x: int => 1.0); }"
 
     [<Fact>]
+    let ``generic functions and records monomorphize`` () =
+        compileOk
+            """
+record Box<T> { value: T; }
+record Pair<A, B> { first: A; second: B; }
+record Node<T> { value: T; next: option<Node<T>>; }
+
+fn identity<T>(value: T): T { return value; }
+fn makeBox<T>(value: T): Box<T> { return Box<T> { value: value }; }
+fn get<T>(box: Box<T>): T { return box.value; }
+fn wrap<T>(value: T): option<T> { return some(value); }
+fn pairBox<T>(box: Box<T>): Pair<T, Box<T>> {
+    return Pair<T, Box<T>> { first: get::<T>(box); second: box };
+}
+
+fn main() {
+    const box: Box<int> = makeBox::<int>(7);
+    const text: Box<string> = makeBox::<string>("text");
+    const pair: Pair<string, Box<int>> =
+        Pair<string, Box<int>> { first: identity::<string>(text.value); second: box };
+    const maybe: option<int> = wrap::<int>(pair.second.value);
+    const node: Node<int> = Node<int> { value: 1; next: none() };
+    const boxes: table<Box<int>> = { box, makeBox::<int>(8) };
+    const another: int = get::<int>(boxes[0]);
+}
+"""
+        |> ignore
+
+        expectCode "E110" "fn identity<T>(value: T): T { return value; } fn main() { const x: int = identity(7); }"
+
+        expectCode
+            "E110"
+            "fn identity<T>(value: T): T { return value; } fn main() { const x: int = identity::<int, string>(7); }"
+
+        expectCode
+            "E110"
+            "record Box<T> { value: T; } fn main() { const x: Box<int, string> = Box<int, string> { value: 1 }; }"
+
+        expectCode "E112" "fn bad<T, T>(value: T): T { return value; } fn main() {}"
+
+        expectCode "E207" "export fn identity<T>(value: T): T { return value; } fn main() {}"
+
+        expectCode "E204" "enum Tag<T> { A; B; } fn main() {}"
+
+        expectCode "E204" "variant Maybe<T> { None, Some { value: T; } } fn main() {}"
+
+    [<Fact>]
     let ``filter predicate type is checked`` () =
         expectCode
             "E105"
