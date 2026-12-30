@@ -301,8 +301,18 @@ module Parser =
 
     let private suffix: Parser<Expr -> Expr, ParserState> =
         choice
-            [ pipe2 (attempt (symbol "." >>. name)) getPosition (fun n finish receiver ->
+            [ pipe2 (attempt (symbol ".?" >>. name)) getPosition (fun n finish receiver ->
+                  { Kind = OptionalMember(receiver, n)
+                    Span =
+                      { Start = receiver.Span.Start
+                        End = position finish } })
+              pipe2 (attempt (symbol "." >>. name)) getPosition (fun n finish receiver ->
                   { Kind = Member(receiver, n)
+                    Span =
+                      { Start = receiver.Span.Start
+                        End = position finish } })
+              pipe3 (attempt (symbol ":?" >>. identifier)) arguments getPosition (fun n args finish receiver ->
+                  { Kind = OptionalColonCall(receiver, n, args)
                     Span =
                       { Start = receiver.Span.Start
                         End = position finish } })

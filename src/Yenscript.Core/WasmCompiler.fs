@@ -50,6 +50,20 @@ module WasmCompiler =
           ElementType: Ty
           CheckGeneration: bool }
 
+    /// A scalarized optional-chain result: tag and payload live in Wasm locals
+    /// until a consumer transfers them into its own result or materializes the
+    /// final option value.
+    type private OptionalChainValue =
+        {
+            TagLocal: WasmLocal
+            ValueLocal: WasmLocal
+            PayloadType: Ty
+            /// True when `ValueLocal` owns a managed payload reference for the
+            /// `some` path and must transfer or release it.
+            ValueOwned: bool
+            SetupCode: WasmInstruction list
+        }
+
     type private DaoResolvedEntry =
         { Aspect: DaoAspect
           OperationFilter: Set<DaoOperation> option
@@ -105,12 +119,23 @@ module WasmCompiler =
         | Ty.Unit(_, baseType, _) -> storageType baseType
         | _ -> ValType.I32
 
+    let private zeroValue (ty: Ty) =
+        match storageType ty with
+        | ValType.F32 -> [ Constant(WasmConstant.F32 0.0f) ]
+        | ValType.I32 -> [ i32 0 ]
+
     let private format = Ty.format
     let private compatible = Ty.compatible
     let private runtimeReference = "__runtime"
 
     let private ignoreCaseEquals (left: string) (right: string) =
         System.String.Equals(left, right, System.StringComparison.OrdinalIgnoreCase)
+
+    let private isOptionalChainExpr (expr: Expr) =
+        match expr.Kind with
+        | OptionalMember _
+        | OptionalColonCall _ -> true
+        | _ -> false
 
     /// Finds a package signature by exact name, falling back to a case-insensitive
     /// match for embedded built-in packages. User package declarations stay exact.
@@ -2656,8 +2681,10 @@ module WasmCompiler =
                     || (startIndex |> Option.exists expressionBreaksOut)
                     || (endIndex |> Option.exists expressionBreaksOut)
                 | Member(receiver, _) -> expressionBreaksOut receiver
+                | OptionalMember(receiver, _) -> expressionBreaksOut receiver
                 | Call(callee, arguments) -> expressionBreaksOut callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionBreaksOut receiver || any arguments
+                | OptionalColonCall(receiver, _, arguments) -> expressionBreaksOut receiver || any arguments
                 | Table elements -> any elements
                 | Binary(_, left, right) -> expressionBreaksOut left || expressionBreaksOut right
                 | Unary(_, operand) -> expressionBreaksOut operand
@@ -2702,8 +2729,11 @@ module WasmCompiler =
                         ->
                         Some value.Span.Start
                     | Member(receiver, _) -> expr receiver
+                    | OptionalMember(receiver, _) -> expr receiver
                     | Call(callee, args) -> expr callee |> Option.orElseWith (fun () -> args |> List.tryPick expr)
                     | ColonCall(receiver, _, args) ->
+                        expr receiver |> Option.orElseWith (fun () -> args |> List.tryPick expr)
+                    | OptionalColonCall(receiver, _, args) ->
                         expr receiver |> Option.orElseWith (fun () -> args |> List.tryPick expr)
                     | Table elements -> elements |> List.tryPick expr
                     | Binary(_, left, right) -> expr left |> Option.orElseWith (fun () -> expr right)
@@ -2815,8 +2845,11 @@ module WasmCompiler =
                     match expr.Kind with
                     | Name name -> name = target
                     | Member(receiver, _) -> usesName target receiver
+                    | OptionalMember(receiver, _) -> usesName target receiver
                     | Call(callee, args) -> usesName target callee || args |> List.exists (usesName target)
                     | ColonCall(receiver, _, args) -> usesName target receiver || args |> List.exists (usesName target)
+                    | OptionalColonCall(receiver, _, args) ->
+                        usesName target receiver || args |> List.exists (usesName target)
                     | Table elements -> elements |> List.exists (usesName target)
                     | Binary(_, left, right) -> usesName target left || usesName target right
                     | Unary(_, operand) -> usesName target operand
@@ -2850,10 +2883,14 @@ module WasmCompiler =
                     | Member({ Kind = Name name }, _) when name = target -> true
                     | Name name -> name <> target
                     | Member(receiver, _) -> exprOnlyFieldReads target receiver
+                    | OptionalMember(receiver, _) -> exprOnlyFieldReads target receiver
                     | Call(callee, args) ->
                         exprOnlyFieldReads target callee
                         && args |> List.forall (exprOnlyFieldReads target)
                     | ColonCall(receiver, _, args) ->
+                        exprOnlyFieldReads target receiver
+                        && args |> List.forall (exprOnlyFieldReads target)
+                    | OptionalColonCall(receiver, _, args) ->
                         exprOnlyFieldReads target receiver
                         && args |> List.forall (exprOnlyFieldReads target)
                     | Table elements -> elements |> List.forall (exprOnlyFieldReads target)
@@ -3116,6 +3153,9 @@ module WasmCompiler =
                     | ColonCall(receiver, _, args) ->
                         expressionHasReturn receiver || List.exists expressionHasReturn args
                     | Member(receiver, _) -> expressionHasReturn receiver
+                    | OptionalMember(receiver, _) -> expressionHasReturn receiver
+                    | OptionalColonCall(receiver, _, args) ->
+                        expressionHasReturn receiver || List.exists expressionHasReturn args
                     | Table elements -> List.exists expressionHasReturn elements
                     | Binary(_, left, right) -> expressionHasReturn left || expressionHasReturn right
                     | Unary(_, operand) -> expressionHasReturn operand
@@ -3227,6 +3267,10 @@ module WasmCompiler =
                         walkExpression receiver
                         args |> List.iter walkExpression
                     | Member(receiver, _) -> walkExpression receiver
+                    | OptionalMember(receiver, _) -> walkExpression receiver
+                    | OptionalColonCall(receiver, _, args) ->
+                        walkExpression receiver
+                        args |> List.iter walkExpression
                     | Table elements ->
                         markAllocation expr.Span.Start
                         elements |> List.iter walkExpression
@@ -3351,6 +3395,10 @@ module WasmCompiler =
                         expr receiver
                         args |> List.iter expr
                     | Member(receiver, _) -> expr receiver
+                    | OptionalMember(receiver, _) -> expr receiver
+                    | OptionalColonCall(receiver, _, args) ->
+                        expr receiver
+                        args |> List.iter expr
                     | Table elements -> elements |> List.iter expr
                     | Binary(_, left, right) ->
                         expr left
@@ -3452,6 +3500,7 @@ module WasmCompiler =
                     | Intrinsic _
                     | PipeVariant _ -> true
                     | Member(receiver, _) -> check allowPropagation receiver
+                    | OptionalMember(receiver, _) -> check allowPropagation receiver
                     | Call({ Kind = Name _ }, args) -> args |> List.forall (check allowPropagation)
                     | Call(callee, args) ->
                         check allowPropagation callee && (args |> List.forall (check allowPropagation))
@@ -3461,6 +3510,9 @@ module WasmCompiler =
                                 allowPropagation && not (ignoreCaseEquals methodName "__FilterBy")
 
                             args |> List.forall (check argumentPropagation))
+                    | OptionalColonCall(receiver, _, args) ->
+                        check allowPropagation receiver
+                        && (args |> List.forall (check allowPropagation))
                     | Table elements -> elements |> List.forall (check allowPropagation)
                     | Binary(_, left, right) -> check allowPropagation left && check allowPropagation right
                     | Unary(_, operand) -> check allowPropagation operand
@@ -3505,8 +3557,11 @@ module WasmCompiler =
                 match expr.Kind with
                 | ErrorPropagation _ -> true
                 | Member(receiver, _) -> expressionContainsErrorPropagation receiver
+                | OptionalMember(receiver, _) -> expressionContainsErrorPropagation receiver
                 | Call(callee, arguments) -> expressionContainsErrorPropagation callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionContainsErrorPropagation receiver || any arguments
+                | OptionalColonCall(receiver, _, arguments) ->
+                    expressionContainsErrorPropagation receiver || any arguments
                 | Table elements -> any elements
                 | Binary(_, left, right) ->
                     expressionContainsErrorPropagation left
@@ -3603,8 +3658,11 @@ module WasmCompiler =
                     arguments |> List.exists expressionRequiresInlineControlTarget
                 | ErrorPropagation _ -> true
                 | Member(receiver, _) -> expressionRequiresInlineControlTarget receiver
+                | OptionalMember(receiver, _) -> expressionRequiresInlineControlTarget receiver
                 | Call(callee, arguments) -> expressionRequiresInlineControlTarget callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionRequiresInlineControlTarget receiver || any arguments
+                | OptionalColonCall(receiver, _, arguments) ->
+                    expressionRequiresInlineControlTarget receiver || any arguments
                 | Table elements -> any elements
                 | Binary(_, left, right) ->
                     expressionRequiresInlineControlTarget left
@@ -3764,6 +3822,10 @@ module WasmCompiler =
                     daoGuaranteedProceedExpression receiver
                     || args |> List.exists daoGuaranteedProceedExpression
                 | Member(receiver, _) -> daoGuaranteedProceedExpression receiver
+                | OptionalMember(receiver, _) -> daoGuaranteedProceedExpression receiver
+                | OptionalColonCall(receiver, _, args) ->
+                    daoGuaranteedProceedExpression receiver
+                    || args |> List.exists daoGuaranteedProceedExpression
                 | Table elements -> elements |> List.exists daoGuaranteedProceedExpression
                 | Binary(_, left, right) -> daoGuaranteedProceedExpression left || daoGuaranteedProceedExpression right
                 | Unary(_, operand) -> daoGuaranteedProceedExpression operand
@@ -4264,6 +4326,8 @@ module WasmCompiler =
                 | Coalesce _ -> compileCoalesce locals expr
                 | OrElseControl _ -> compileOrElseControl locals expr
                 | RangeSlice _ -> compileRangeSlice locals expr
+                | OptionalMember _
+                | OptionalColonCall _ -> compileOptionalChainMaterialized locals expr
 
                 | Null -> Ty.Null, [ i32 0 ]
                 | Text text -> Ty.String, [ i32 (stringLiteral text) ]
@@ -5750,6 +5814,15 @@ module WasmCompiler =
                             rewritten (
                                 ColonCall(rewriteFieldNames inner, methodName, arguments |> List.map rewriteFieldNames)
                             )
+                        | OptionalMember(inner, field) -> rewritten (OptionalMember(rewriteFieldNames inner, field))
+                        | OptionalColonCall(inner, methodName, arguments) ->
+                            rewritten (
+                                OptionalColonCall(
+                                    rewriteFieldNames inner,
+                                    methodName,
+                                    arguments |> List.map rewriteFieldNames
+                                )
+                            )
                         | Table elements -> rewritten (Table(elements |> List.map rewriteFieldNames))
                         | Binary(operator, left, right) ->
                             rewritten (Binary(operator, rewriteFieldNames left, rewriteFieldNames right))
@@ -6012,6 +6085,10 @@ module WasmCompiler =
                         tag
                         @ [ Numeric(ValType.I32, NumericOp.IsZero); IfBlock([ Unreachable ], []) ]
                         @ [ LocalGet info.ValueLocal ]
+                        @ (if automatic && isManaged info.SuccessType then
+                               managedRetainCode info.SuccessType expr.Span.Start
+                           else
+                               [])
                     | Some _, name when ignoreCaseEquals name "IsOk" -> Ty.Bool, tag
                     | Some _, name when ignoreCaseEquals name "IsErr" ->
                         Ty.Bool, tag @ [ Numeric(ValType.I32, NumericOp.IsZero) ]
@@ -7953,6 +8030,33 @@ module WasmCompiler =
                         rawCode
 
                 match expr.Kind with
+                | ErrorPropagation(inner) when isOptionalChainExpr inner ->
+                    match effectiveReturnType with
+                    | Ty.Option _ -> ()
+                    | _ ->
+                        abort
+                            "E105"
+                            ("`?` on "
+                             + format (Ty.Option Ty.Unknown)
+                             + " requires an option-returning function, got "
+                             + format effectiveReturnType)
+                            expr.Span.Start
+
+                    let chain = compileOptionalChainValue locals inner
+                    let payloadType = chain.PayloadType
+                    let resultLocal = allocateLocal (storageType payloadType)
+
+                    let successBranch =
+                        ownedOptionalPayload chain expr.Span.Start @ [ LocalSet resultLocal ]
+
+                    let failureBranch = emitFailureValue (makeTaggedRecord 0 Ty.Int [ i32 0 ])
+
+                    payloadType,
+                    chain.SetupCode
+                    @ [ LocalGet chain.TagLocal
+                        Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(failureBranch, successBranch) ]
+                    @ [ LocalGet resultLocal ]
                 | ErrorPropagation({ Kind = Call({ Kind = Name ctor }, [ arg ]) }) when
                     ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
                     ->
@@ -8209,6 +8313,33 @@ module WasmCompiler =
                             expression locals fallback)
 
                 match expr.Kind with
+                | Coalesce(left, fallback) when isOptionalChainExpr left ->
+                    let chain = compileOptionalChainValue locals left
+                    let payloadType = chain.PayloadType
+                    let fallbackType, fallbackCode = compileFallback fallback payloadType
+
+                    if not (compatible payloadType fallbackType) then
+                        abort
+                            "E105"
+                            ("`??` fallback must have type "
+                             + format payloadType
+                             + ", got "
+                             + format fallbackType)
+                            fallback.Span.Start
+
+                    let resultLocal = allocateLocal (storageType payloadType)
+
+                    let successBranch =
+                        ownedOptionalPayload chain expr.Span.Start @ [ LocalSet resultLocal ]
+
+                    let failureBranch = fallbackCode @ [ LocalSet resultLocal ]
+
+                    payloadType,
+                    chain.SetupCode
+                    @ [ LocalGet chain.TagLocal
+                        Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(failureBranch, successBranch) ]
+                    @ [ LocalGet resultLocal ]
                 | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when
                     ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
                     ->
@@ -8403,6 +8534,21 @@ module WasmCompiler =
                     actual, discardCode
 
                 match expr.Kind with
+                | OrElseControl(left, body) when isOptionalChainExpr left ->
+                    let chain = compileOptionalChainValue locals left
+                    let payloadType = chain.PayloadType
+                    let fallbackCode = compileOrElseFallback locals body expr.Span.Start
+                    let resultLocal = allocateLocal (storageType payloadType)
+
+                    let successBranch =
+                        ownedOptionalPayload chain expr.Span.Start @ [ LocalSet resultLocal ]
+
+                    payloadType,
+                    chain.SetupCode
+                    @ [ LocalGet chain.TagLocal
+                        Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(fallbackCode, successBranch) ]
+                    @ [ LocalGet resultLocal ]
                 | OrElseControl({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, body) when
                     ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
                     ->
@@ -8610,6 +8756,356 @@ module WasmCompiler =
                          else
                              SliceCreateManual elementSize) ]
                 | _ -> abort "E204" "Range slice lowering expects a RangeSlice expression" expr.Span.Start
+
+            and releaseOptionalChainInput (input: OptionalChainValue) (position: Position) =
+                if input.ValueOwned && automatic && isManaged input.PayloadType then
+                    [ LocalGet input.ValueLocal ] @ managedReleaseCode input.PayloadType position
+                else
+                    []
+
+            and ownedOptionalPayload (chain: OptionalChainValue) (position: Position) =
+                [ LocalGet chain.ValueLocal ]
+                @ (if automatic && isManaged chain.PayloadType && not chain.ValueOwned then
+                       managedRetainCode chain.PayloadType position
+                   else
+                       [])
+
+            and compileOptionalChainValue locals (expr: Expr) : OptionalChainValue =
+                match expr.Kind with
+                | OptionalMember(receiver, fieldName) ->
+                    compileOptionalFieldStep locals expr (compileOptionalChainValue locals receiver) fieldName
+                | OptionalColonCall(receiver, methodName, arguments) ->
+                    compileOptionalMethodStep
+                        locals
+                        expr
+                        (compileOptionalChainValue locals receiver)
+                        methodName
+                        arguments
+                | _ -> compileOptionalBaseValue locals expr
+
+            and compileOptionalBaseValue locals (expr: Expr) : OptionalChainValue =
+                match expr.Kind with
+                | Name n when Map.containsKey n locals ->
+                    let local, ty = Map.find n locals
+
+                    match ty with
+                    | Ty.Option payload when payload <> Ty.Unknown ->
+                        match scalarizedValues.TryGetValue local.Index with
+                        | true, info when info.ErrorType.IsNone && info.SuccessType = payload ->
+                            { TagLocal = info.TagLocal
+                              ValueLocal = info.ValueLocal
+                              PayloadType = payload
+                              ValueOwned = false
+                              SetupCode = [] }
+                        | _ ->
+                            let tagLocal = allocateLocal ValType.I32
+                            let valueLocal = allocateLocal (storageType payload)
+
+                            { TagLocal = tagLocal
+                              ValueLocal = valueLocal
+                              PayloadType = payload
+                              ValueOwned = false
+                              SetupCode =
+                                [ LocalGet local; Load(ValType.I32, 0); LocalSet tagLocal ]
+                                @ [ LocalGet local; Load(storageType payload, 4); LocalSet valueLocal ] }
+                    | Ty.Option _ ->
+                        abort
+                            "E105"
+                            "Optional chaining requires a concrete option payload type; annotate the receiver"
+                            expr.Span.Start
+                    | _ ->
+                        abort
+                            "E105"
+                            ("Optional chaining requires an option receiver, got " + format ty)
+                            expr.Span.Start
+                | Call({ Kind = Name ctor }, [ arg ]) when ignoreCaseEquals ctor "some" ->
+                    let actual, rawCode = expression locals arg
+
+                    if actual = Ty.Void then
+                        abort "E104" "An option payload cannot have type void" arg.Span.Start
+
+                    let payloadCode = managedValueCode locals arg actual rawCode
+                    let tagLocal = allocateLocal ValType.I32
+                    let valueLocal = allocateLocal (storageType actual)
+
+                    { TagLocal = tagLocal
+                      ValueLocal = valueLocal
+                      PayloadType = actual
+                      ValueOwned = automatic && isManaged actual
+                      SetupCode = payloadCode @ [ LocalSet valueLocal; i32 1; LocalSet tagLocal ] }
+                | Call({ Kind = Name ctor }, []) when ignoreCaseEquals ctor "none" ->
+                    abort
+                        "E105"
+                        "Optional chaining requires a concrete option payload type; annotate the receiver"
+                        expr.Span.Start
+                | _ ->
+                    let ty, code = expression locals expr
+
+                    match ty with
+                    | Ty.Option payload when payload <> Ty.Unknown ->
+                        let receiverIsSimple =
+                            match expr.Kind with
+                            | Name n when Map.containsKey n locals -> true
+                            | Null -> true
+                            | _ -> false
+
+                        let receiverBorrowedChain =
+                            automatic && not receiverIsSimple && canBorrowTableChain locals expr
+
+                        let receiverIsBorrowedRecordField =
+                            recordFieldReads.Contains expr && not (ownedRecordFieldReads.Contains expr)
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let optionLocal = allocateLocal ValType.I32
+                        let tagLocal = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType payload)
+                        let payloadOwned = receiverNeedsOwnership && automatic && isManaged payload
+
+                        let payloadCode =
+                            [ LocalGet optionLocal; Load(storageType payload, 4) ]
+                            @ (if payloadOwned then
+                                   managedRetainCode payload expr.Span.Start
+                               else
+                                   [])
+                            @ [ LocalSet valueLocal ]
+
+                        let releaseCode =
+                            if receiverNeedsOwnership then
+                                [ LocalGet optionLocal ]
+                                @ managedReleaseCode (Ty.Option payload) expr.Span.Start
+                            else
+                                []
+
+                        { TagLocal = tagLocal
+                          ValueLocal = valueLocal
+                          PayloadType = payload
+                          ValueOwned = payloadOwned
+                          SetupCode =
+                            code
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet tagLocal ]
+                            @ payloadCode
+                            @ releaseCode }
+                    | Ty.Option _ ->
+                        abort
+                            "E105"
+                            "Optional chaining requires a concrete option payload type; annotate the receiver"
+                            expr.Span.Start
+                    | _ ->
+                        abort
+                            "E105"
+                            ("Optional chaining requires an option receiver, got " + format ty)
+                            expr.Span.Start
+
+            and compileOptionalFieldStep
+                locals
+                (expr: Expr)
+                (input: OptionalChainValue)
+                (fieldName: string)
+                : OptionalChainValue =
+                if input.PayloadType = Ty.Unknown then
+                    abort
+                        "E105"
+                        "Optional chaining requires a concrete option payload type; annotate the receiver"
+                        expr.Span.Start
+
+                let syntheticName = "$ys_optional_value"
+
+                let syntheticExpr: Expr =
+                    { Kind = Name syntheticName
+                      Span = expr.Span }
+
+                let fieldExpr: Expr =
+                    { Kind = Member(syntheticExpr, fieldName)
+                      Span = expr.Span }
+
+                let syntheticLocals =
+                    Map.add syntheticName (input.ValueLocal, input.PayloadType) locals
+
+                let fieldType, fieldCode = expression syntheticLocals fieldExpr
+
+                if fieldType = Ty.Void then
+                    abort "E105" "Optional chaining cannot access a void field" expr.Span.Start
+
+                let ownedFieldCode = managedValueCode syntheticLocals fieldExpr fieldType fieldCode
+                let releaseInput = releaseOptionalChainInput input expr.Span.Start
+                let outputTag = allocateLocal ValType.I32
+
+                let resultPayload, valueLocal, someBranch, outputOwned =
+                    match fieldType with
+                    | Ty.Option inner when inner <> Ty.Unknown ->
+                        let optionLocal = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType inner)
+
+                        let branch =
+                            ownedFieldCode
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet outputTag ]
+                            @ [ LocalGet optionLocal; Load(storageType inner, 4) ]
+                            @ (if automatic && isManaged inner then
+                                   managedRetainCode inner expr.Span.Start
+                               else
+                                   [])
+                            @ [ LocalSet valueLocal ]
+                            @ (if automatic then
+                                   [ LocalGet optionLocal ] @ managedReleaseCode fieldType expr.Span.Start
+                               else
+                                   [])
+                            @ releaseInput
+
+                        inner, valueLocal, branch, automatic && isManaged inner
+                    | Ty.Option _ -> abort "E105" "Optional chaining requires a concrete field type" expr.Span.Start
+                    | _ ->
+                        let valueLocal = allocateLocal (storageType fieldType)
+
+                        let branch =
+                            ownedFieldCode
+                            @ [ LocalSet valueLocal; i32 1; LocalSet outputTag ]
+                            @ releaseInput
+
+                        fieldType, valueLocal, branch, automatic && isManaged fieldType
+
+                let noneBranch =
+                    [ i32 0; LocalSet outputTag ]
+                    @ zeroValue resultPayload
+                    @ [ LocalSet valueLocal ]
+
+                { TagLocal = outputTag
+                  ValueLocal = valueLocal
+                  PayloadType = resultPayload
+                  ValueOwned = outputOwned
+                  SetupCode =
+                    input.SetupCode
+                    @ [ LocalGet input.TagLocal
+                        Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(noneBranch, someBranch) ] }
+
+            and compileOptionalMethodStep
+                locals
+                (expr: Expr)
+                (input: OptionalChainValue)
+                (methodName: string)
+                (arguments: Expr list)
+                : OptionalChainValue =
+                if input.PayloadType = Ty.Unknown then
+                    abort
+                        "E105"
+                        "Optional chaining requires a concrete option payload type; annotate the receiver"
+                        expr.Span.Start
+
+                let syntheticName = "$ys_optional_value"
+
+                let syntheticExpr: Expr =
+                    { Kind = Name syntheticName
+                      Span = expr.Span }
+
+                let callExpr: Expr =
+                    { Kind = ColonCall(syntheticExpr, methodName, arguments)
+                      Span = expr.Span }
+
+                let syntheticLocals =
+                    Map.add syntheticName (input.ValueLocal, input.PayloadType) locals
+
+                let retType, methodCode =
+                    withExpressionBlockDepth 1 (fun () -> expression syntheticLocals callExpr)
+
+                if retType = Ty.Void then
+                    abort "E105" "Optional method chaining cannot call a void method" expr.Span.Start
+
+                let ownedMethodCode =
+                    match retType with
+                    | Ty.Record _ when automatic && ignoreCaseEquals methodName "GetView" ->
+                        copyRecordValue syntheticLocals callExpr retType retType methodCode expr.Span.Start
+                    | _ -> managedValueCode syntheticLocals callExpr retType methodCode
+
+                let releaseInput = releaseOptionalChainInput input expr.Span.Start
+                let outputTag = allocateLocal ValType.I32
+
+                let resultPayload, valueLocal, someBranch, outputOwned =
+                    match retType with
+                    | Ty.Option inner when inner <> Ty.Unknown ->
+                        let optionLocal = allocateLocal ValType.I32
+                        let valueLocal = allocateLocal (storageType inner)
+
+                        let branch =
+                            ownedMethodCode
+                            @ [ LocalSet optionLocal
+                                LocalGet optionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet outputTag ]
+                            @ [ LocalGet optionLocal; Load(storageType inner, 4) ]
+                            @ (if automatic && isManaged inner then
+                                   managedRetainCode inner expr.Span.Start
+                               else
+                                   [])
+                            @ [ LocalSet valueLocal ]
+                            @ (if automatic then
+                                   [ LocalGet optionLocal ] @ managedReleaseCode retType expr.Span.Start
+                               else
+                                   [])
+                            @ releaseInput
+
+                        inner, valueLocal, branch, automatic && isManaged inner
+                    | Ty.Option _ ->
+                        abort "E105" "Optional chaining requires a concrete method result type" expr.Span.Start
+                    | _ ->
+                        let valueLocal = allocateLocal (storageType retType)
+
+                        let branch =
+                            ownedMethodCode
+                            @ [ LocalSet valueLocal; i32 1; LocalSet outputTag ]
+                            @ releaseInput
+
+                        retType, valueLocal, branch, automatic && isManaged retType
+
+                let noneBranch =
+                    [ i32 0; LocalSet outputTag ]
+                    @ zeroValue resultPayload
+                    @ [ LocalSet valueLocal ]
+
+                { TagLocal = outputTag
+                  ValueLocal = valueLocal
+                  PayloadType = resultPayload
+                  ValueOwned = outputOwned
+                  SetupCode =
+                    input.SetupCode
+                    @ [ LocalGet input.TagLocal
+                        Numeric(ValType.I32, NumericOp.IsZero)
+                        IfBlock(noneBranch, someBranch) ] }
+
+            and compileOptionalChainMaterialized locals (expr: Expr) =
+                let chain = compileOptionalChainValue locals expr
+                let resultType = Ty.Option chain.PayloadType
+
+                let payloadFieldCode =
+                    [ LocalGet chain.ValueLocal ]
+                    @ (if automatic && isManaged chain.PayloadType && not chain.ValueOwned then
+                           managedRetainCode chain.PayloadType expr.Span.Start
+                       else
+                           [])
+
+                let temp = allocateLocal ValType.I32
+
+                let fields =
+                    [ ValType.I32, [ LocalGet chain.TagLocal ]
+                      storageType chain.PayloadType, payloadFieldCode ]
+
+                let recordCode =
+                    if automatic then
+                        NewManagedRecord(temp, fields)
+                    else
+                        NewRecord(temp, fields)
+
+                resultType, chain.SetupCode @ [ recordCode ]
 
             and managedValueCode locals (expr: Expr) (actual: Ty) (code: WasmInstruction list) =
                 if automatic && isManaged actual then
@@ -9089,6 +9585,35 @@ module WasmCompiler =
                             | _ -> None
                         | _ -> None
                     | _ -> None
+                | Ty.Option payload, (OptionalMember _ | OptionalColonCall _) ->
+                    let chain = compileOptionalChainValue locals initial
+
+                    if not (compatible payload chain.PayloadType) then
+                        abort
+                            "E105"
+                            ("Expected " + format t + ", got " + format (Ty.Option chain.PayloadType))
+                            initial.Span.Start
+
+                    let tagLocal = allocateLocal ValType.I32
+                    let valueLocal = allocateLocal (storageType payload)
+
+                    scalarizedValues.[tagLocal.Index] <-
+                        { TagLocal = tagLocal
+                          ValueLocal = valueLocal
+                          ErrorLocal = None
+                          SuccessType = payload
+                          ErrorType = None }
+
+                    if automatic && isManaged payload then
+                        addManagedLocal valueLocal payload
+
+                    let setup =
+                        chain.SetupCode
+                        @ [ LocalGet chain.TagLocal; LocalSet tagLocal ]
+                        @ ownedOptionalPayload chain initial.Span.Start
+                        @ [ LocalSet valueLocal ]
+
+                    Some(Map.add n (tagLocal, t) locals, setup)
                 | _ -> None
 
             // Allocation is compilation-local; block scopes can reuse names, never indices.
@@ -9233,8 +9758,10 @@ module WasmCompiler =
                     || (startIndex |> Option.exists (expressionWritesName name))
                     || (endIndex |> Option.exists (expressionWritesName name))
                 | Member(receiver, _) -> expressionWritesName name receiver
+                | OptionalMember(receiver, _) -> expressionWritesName name receiver
                 | Call(callee, arguments) -> expressionWritesName name callee || any arguments
                 | ColonCall(receiver, _, arguments) -> expressionWritesName name receiver || any arguments
+                | OptionalColonCall(receiver, _, arguments) -> expressionWritesName name receiver || any arguments
                 | Table elements -> any elements
                 | Binary(_, left, right) -> expressionWritesName name left || expressionWritesName name right
                 | Unary(_, operand) -> expressionWritesName name operand
@@ -9286,10 +9813,14 @@ module WasmCompiler =
                 | Intrinsic _
                 | PipeVariant _ -> None
                 | Member(receiver, _) -> forbiddenDeferExpression receiver
+                | OptionalMember(receiver, _) -> forbiddenDeferExpression receiver
                 | Call(callee, arguments) ->
                     forbiddenDeferExpression callee
                     |> Option.orElseWith (fun () -> arguments |> List.tryPick forbiddenDeferExpression)
                 | ColonCall(receiver, _, arguments) ->
+                    forbiddenDeferExpression receiver
+                    |> Option.orElseWith (fun () -> arguments |> List.tryPick forbiddenDeferExpression)
+                | OptionalColonCall(receiver, _, arguments) ->
                     forbiddenDeferExpression receiver
                     |> Option.orElseWith (fun () -> arguments |> List.tryPick forbiddenDeferExpression)
                 | Table elements -> elements |> List.tryPick forbiddenDeferExpression
@@ -11580,8 +12111,10 @@ module WasmCompiler =
                         @ (startIndex |> Option.map assignedInExpr |> Option.defaultValue [])
                         @ (endIndex |> Option.map assignedInExpr |> Option.defaultValue [])
                     | Member(receiver, _) -> assignedInExpr receiver
+                    | OptionalMember(receiver, _) -> assignedInExpr receiver
                     | Call(callee, arguments) -> assignedInExpr callee @ any arguments
                     | ColonCall(receiver, _, arguments) -> assignedInExpr receiver @ any arguments
+                    | OptionalColonCall(receiver, _, arguments) -> assignedInExpr receiver @ any arguments
                     | Table elements -> any elements
                     | Binary(_, left, right) -> assignedInExpr left @ assignedInExpr right
                     | Unary(_, operand) -> assignedInExpr operand
@@ -11782,8 +12315,10 @@ module WasmCompiler =
             | Null -> false
             | Member(receiver, _)
             | Unary(_, receiver) -> check receiver
+            | OptionalMember(receiver, _) -> check receiver
             | Call(callee, arguments) -> check callee || List.exists check arguments
             | ColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
+            | OptionalColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
             | Table elements -> List.exists check elements
             | Binary(_, left, right) -> check left || check right
             | Interpolated parts ->

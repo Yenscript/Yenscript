@@ -33,6 +33,13 @@ compiler; see [roadmap.md](roadmap.md).
   plus compound assignments `&=`, `|=`, `^=`, `<<=`, and `>>=`. They lower
   directly to Wasm `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`;
   `>>` is arithmetic, and shift counts use Wasm's low-five-bit masking.
+- Optional-chaining postfix operators `.?field` and `:?Method(args)` for
+  `option<T>` receivers. They short-circuit on `none` (including lazy method
+  arguments), flatten nested optional field/method results, and lower chains
+  through scalarized tag/payload locals without intermediate heap `option`
+  records. `??`, `orelse`, `?`, and `const` option scalarization consume the
+  flat result directly; automatic ownership retains managed extracted values
+  and releases temporary parent options.
 - Compound assignment now also covers `float` and `unit` variables and
   properties with `+=`, `-=`, `*=`, and `/=`. Float operations use `f32`
   instructions; unit operations follow the existing dimension rules and

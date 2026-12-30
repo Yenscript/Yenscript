@@ -115,6 +115,18 @@ module ScalarReplacement =
                 | _ ->
                     walkExpr receiver
                     arguments |> List.iter walkExpr
+            | OptionalMember(receiver, _) ->
+                match receiver.Kind with
+                | Name name when not sliceMode -> increment allowedRefs name
+                | _ -> walkExpr receiver
+            | OptionalColonCall(receiver, _, arguments) ->
+                match receiver.Kind with
+                | Name name when not sliceMode ->
+                    increment allowedRefs name
+                    arguments |> List.iter walkExpr
+                | _ ->
+                    walkExpr receiver
+                    arguments |> List.iter walkExpr
             | RangeSlice(receiver, startIndex, endIndex, _) ->
                 walkExpr receiver
                 startIndex |> Option.iter walkExpr
@@ -290,6 +302,10 @@ module ScalarReplacement =
                 | _ ->
                     walkExpr receiver
                     arguments |> List.iter walkExpr
+            | OptionalMember(receiver, _) -> walkExpr receiver
+            | OptionalColonCall(receiver, _, arguments) ->
+                walkExpr receiver
+                arguments |> List.iter walkExpr
             | RangeSlice(receiver, startIndex, endIndex, _) ->
                 match receiver.Kind with
                 | Name name ->

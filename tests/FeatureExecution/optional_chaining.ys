@@ -1,0 +1,101 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+error Failure { code: int; }
+record Address { city: string; zip: int; }
+record User { name: string; address: option<Address>; }
+
+fn sideEffect(): int {
+    console:print("side-effect");
+    return 0;
+}
+
+fn maybeCity(user: option<User>): option<string> {
+    const city: string = user.?address.?city?;
+    return some(city);
+}
+
+fn cityOr(user: option<User>): result<string, Failure> {
+    const city: string = user.?address.?city orelse return err(Failure { code: 10 });
+    return ok(city);
+}
+
+fn oldStyle(user: option<User>): option<Address> {
+    return user?.address;
+}
+
+fn oldMethod(values: option<table<int>>): option<int> {
+    return some(values?:Get(0));
+}
+
+fn addressOf(user: option<User>): option<Address> {
+    return user.?address;
+}
+
+fn propagatedGet(values: option<table<int>>): option<int> {
+    const first: int = values:?Get(0)?;
+    return some(first);
+}
+
+fn getOr(values: option<table<int>>): result<int, Failure> {
+    const first: int = values:?Get(0) orelse return err(Failure { code: 21 });
+    return ok(first);
+}
+
+fn main() {
+    const good: option<User> =
+        some(User { name: "A"; address: some(Address { city: "Yerevan"; zip: 1; }) });
+    const missingAddress: option<Address> = none();
+    const bad: option<User> = some(User { name: "B"; address: missingAddress; });
+
+    console:print(good.?address.?city ?? "GUEST");
+    console:print(bad.?address.?city ?? "GUEST");
+
+    const a: option<string> = maybeCity(good);
+    if (a:IsSome()) { console:print(a:Unwrap()); }
+    const b: option<string> = maybeCity(bad);
+    if (b:IsNone()) { console:print("prop-none"); }
+
+    const c: result<string, Failure> = cityOr(good);
+    if (c:IsOk()) { console:print(c:Unwrap()); }
+    const d: result<string, Failure> = cityOr(bad);
+    if (d:IsErr()) { console:print(convert:intToString(d:UnwrapErr().code)); }
+
+    const noneValues: option<table<int>> = none();
+    const noneFirst: option<int> = noneValues:?Get(sideEffect());
+    console:print("after-none");
+    const values: table<int> = {7, 8, 9};
+    const someValues: option<table<int>> = some(values);
+    const first: option<int> = someValues:?Get(sideEffect());
+    console:print(convert:intToString(first ?? -1));
+    console:print(convert:intToString(someValues:?Get(0) ?? -1));
+    console:print(convert:intToString(noneValues:?Get(sideEffect()) ?? -1));
+    const p: option<int> = propagatedGet(someValues);
+    if (p:IsSome()) { console:print(convert:intToString(p:Unwrap())); }
+    const q: option<int> = propagatedGet(noneValues);
+    if (q:IsNone()) { console:print("get-prop-none"); }
+    const r: result<int, Failure> = getOr(someValues);
+    if (r:IsOk()) { console:print(convert:intToString(r:Unwrap())); }
+    const s: result<int, Failure> = getOr(noneValues);
+    if (s:IsErr()) { console:print(convert:intToString(s:UnwrapErr().code)); }
+
+    const oldA: option<Address> = oldStyle(bad);
+    if (oldA:IsNone()) { console:print("old-none"); }
+    const oldM: option<int> = oldMethod(noneValues);
+    if (oldM:IsNone()) { console:print("old-method-none"); }
+
+    var total: int = 0;
+    for (i in 0..20) {
+        const u: option<User> =
+            some(User { name: "n"; address: some(Address { city: "C"; zip: i; }) });
+        total += (u.?address.?city ?? "x").Length;
+        const maybeCity2: option<string> = u.?address.?city;
+        total += (maybeCity2 ?? "x").Length;
+        const missingUser: option<User> = none();
+        total += (missingUser.?address.?city ?? "z").Length;
+        const address: option<Address> = addressOf(u);
+        total += (address.?city ?? "y").Length;
+    }
+    console:print(convert:intToString(total));
+}

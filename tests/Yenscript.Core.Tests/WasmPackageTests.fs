@@ -199,6 +199,33 @@ module WasmPackageTests =
         | Ok _ -> ()
         | Error errors -> failwithf "%A" errors
 
+    [<Fact>]
+    let ``native properties and methods support optional chaining`` () =
+        let package =
+            "package helpers; version \"1.0.0\"; native type Box { method Maybe(): option<int> @host \"host\" \"maybe\"; method Touch(): void @host \"host\" \"touch\"; property Value: int @get \"host\" \"get_value\" @set \"host\" \"set_value\"; property MaybeValue: option<int> @get \"host\" \"get_maybe\" @set \"host\" \"set_maybe\"; }"
+
+        let source =
+            """
+using package helpers as h;
+from h import *;
+fn read(b: option<Box>): option<int> { return b.?Value; }
+fn readMaybe(b: option<Box>): option<int> { return b.?MaybeValue; }
+fn maybe(b: option<Box>): option<int> { return b:?Maybe(); }
+fn use(b: option<Box>): int { return b.?Value ?? 0; }
+fn main() {}
+"""
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "helpers", package ]) source with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+        let voidSource =
+            "using package helpers as h; from h import *; fn bad(b: option<Box>): int { return b:?Touch() ?? 0; } fn main() {}"
+
+        match WasmCompiler.compileWithPackages (Map.ofList [ "helpers", package ]) voidSource with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E105")
+        | Ok _ -> failwith "Expected a void optional method diagnostic"
+
     [<Theory>]
     [<InlineData("package p; version \"1\"; native enum E { A; A; }")>]
     [<InlineData("package p; version \"1\"; native object x {} native object x {}")>]

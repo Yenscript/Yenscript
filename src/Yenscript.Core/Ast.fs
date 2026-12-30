@@ -43,8 +43,12 @@ and ExprKind =
     | Null
     | Name of string
     | Member of receiver: Expr * name: string
+    /// `expr.?field`: optional field/property access on `option<T>`.
+    | OptionalMember of receiver: Expr * name: string
     | Call of callee: Expr * arguments: Expr list
     | ColonCall of receiver: Expr * name: string * arguments: Expr list
+    /// `expr:?Method(args)`: optional method call on `option<T>`.
+    | OptionalColonCall of receiver: Expr * name: string * arguments: Expr list
     /// `table[start..end]`, `table[start..=end]`, `table[..end]`, `table[..=end]`,
     /// `table[start..]`, and `table[..]`. A missing bound means the table edge.
     | RangeSlice of receiver: Expr * startIndex: Expr option * endIndex: Expr option * inclusive: bool

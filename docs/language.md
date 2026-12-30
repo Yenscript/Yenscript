@@ -362,7 +362,7 @@ Precedence from low to high:
 | 11 | `+`, `-` | left |
 | 12 | `*`, `/`, `%` | left |
 | 13 | unary `!`, `-`, `~` | prefix |
-| 14 | calls, `:` method calls, `.` member access | postfix |
+| 14 | calls, `:` method calls, `.` member access, `.?` optional field, `:?` optional method | postfix |
 
 Parentheses group expressions. `&&` and `||` require `bool` operands and short-circuit:
 the right operand is not evaluated when the result is already known (`false && ...`,
@@ -778,6 +778,35 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   `fetchNested()? orelse return err(...)` are unambiguous. Using either
   operator inspects its left `result`/`option` value, so such an expression
   satisfies the mandatory-result rule (`E225`).
+- `expr.?field` and `expr:?Method(args)` are postfix optional-chaining
+  operators for `option<T>` receivers (`E105` for non-`option` receivers,
+  including `result`). The field must exist on the unwrapped type (`E106`
+  otherwise), and the method must exist with a matching signature. Calling a
+  `void` method through `:?` is rejected with `E105`.
+  The receiver is evaluated once. If it is `none`, the field is not accessed,
+  method arguments are not evaluated, and the result is `none`; this is a
+  short-circuit, not an early `return` from the current function.
+  The result is an option: `.?field` yields `option<F>` for a field of type
+  `F`, and `:?Method` yields `option<R>` for a method result `R`. If `F`/`R`
+  is already `option<U>`, the result is flattened to `option<U>` rather than
+  `option<option<U>>`, so chains such as `user.?address.?city` compose
+  without nested option wrappers.
+
+  ```yenscript
+  const city: option<string> = user.?address.?city;
+  const cityText: string = user.?address.?city ?? "GUEST";
+  ```
+
+  `.?` and `:?` bind at the same postfix precedence as `.` and `:`. They are
+  distinct from the earlier `expr?.field` / `expr?:Method()` spelling, which
+  means `(expr?).field` and `(expr?):Method()`. Chains lower
+  to flat tag checks and extracted payload locals without intermediate heap
+  `option` records; `??`, `orelse`, `?`, and local `const` scalarization
+  consume this flat form directly. A `const` option local initialized from a
+  chain is kept in tag/payload locals even for managed payload types. Only a
+  chain result that escapes
+  materializes one final option record. Under automatic ownership, managed
+  extracted values are retained and temporary parent options are released.
 - Option/result values are always non-null; there is no way to write a language
   `null` literal. Under automatic ownership, their managed payloads are retained
   and released with the value.

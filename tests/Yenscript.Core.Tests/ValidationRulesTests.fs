@@ -279,6 +279,38 @@ fn main() {
         expectCode "E105" "unit Meter = float; fn main() { var x: Meter = Meter(1.0); x /= Meter(2.0); }"
 
     [<Fact>]
+    let ``optional chaining requires option receivers and known fields`` () =
+        compileOk
+            """
+record Address { city: string; zip: int; }
+record User { name: string; address: option<Address>; }
+fn main() {
+    const address: Address = Address { city: "x"; zip: 1; };
+    const maybeAddress: option<Address> = some(address);
+    const maybeCity: option<string> = maybeAddress.?city;
+    const zip: int = maybeAddress.?zip ?? 0;
+    const user: option<User> = some(User { name: "u"; address: maybeAddress; });
+    const city: option<string> = user.?address.?city;
+    const values: table<int> = {1, 2};
+    const maybeValues: option<table<int>> = some(values);
+    const first: option<int> = maybeValues:?Get(0);
+}
+"""
+        |> ignore
+
+        expectCode "E105" "record R { x: int; } fn main() { const r: R = R { x: 1 }; const x: int = r.?x ?? 0; }"
+
+        expectCode "E105" "fn main() { const r: result<int, string> = ok(1); const x: int = r.?Value ?? 0; }"
+
+        expectCode "E106" "record R { x: int; } fn main() { const r: option<R> = none(); const x: int = r.?y ?? 0; }"
+
+        expectCode
+            "E105"
+            "fn main() { const t: table<int> = {1}; const mt: option<table<int>> = some(t); const x: int = mt:?Set(0, 2) ?? 0; }"
+
+        expectCode "E105" "fn main() { const t: table<int> = {1}; const x: int = t:?Get(0) ?? 0; }"
+
+    [<Fact>]
     let ``E227 requires a prior non-zero divisor check`` () =
         expectCode "E227" "fn f(a: int, b: int): int { return a / b; } fn main() { }"
 

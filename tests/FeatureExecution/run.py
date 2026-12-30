@@ -68,6 +68,15 @@ CASES = [
         True,
     ),
     ("compound_float_unit.ys", ["2.5", "6", "3.5"], True),
+    (
+        "optional_chaining.ys",
+        [
+            "Yerevan", "GUEST", "Yerevan", "prop-none", "Yerevan", "10", "after-none",
+            "side-effect", "7", "7", "-1", "7", "get-prop-none", "7", "21", "old-none",
+            "old-method-none", "80",
+        ],
+        True,
+    ),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

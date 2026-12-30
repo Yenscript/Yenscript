@@ -1672,6 +1672,37 @@ fn main() {
         Assert.False(Regex.IsMatch(wat, @"call \$f\d+_choose\b"))
 
     [<Fact>]
+    let ``optional chaining avoids intermediate option allocations`` () =
+        let source =
+            """
+@AutomaticOwnershipManagment;
+record Address { city: string; }
+record User { address: option<Address>; }
+export fn city(user: option<User>): int {
+    return (user.?address.?city ?? "x").Length;
+}
+export fn cityLocal(user: option<User>): int {
+    const city: option<string> = user.?address.?city;
+    return (city ?? "x").Length;
+}
+export fn addressOnly(user: option<User>): option<Address> {
+    return user.?address;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+
+        for name in [ "city"; "cityLocal" ] do
+            let function' = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
+            Assert.True(function'.Success, name)
+            Assert.Equal(0, Regex.Matches(function'.Value, @"call \$managed_alloc\b").Count)
+
+        let addressOnly = Regex.Match(wat, @"(?s)\(func \$f\d+_addressOnly\b.*?\n  \)")
+        Assert.True(addressOnly.Success)
+        Assert.Equal(1, Regex.Matches(addressOnly.Value, @"call \$managed_alloc\b").Count)
+
+    [<Fact>]
     let ``functions containing error propagation are inlined`` () =
         let source =
             """

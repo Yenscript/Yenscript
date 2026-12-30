@@ -161,6 +161,17 @@ module DaoWeaver =
                                 methodName,
                                 arguments |> List.map (rewriteExpression bound)
                             ) }
+                | OptionalMember(receiver, fieldName) ->
+                    { expr with
+                        Kind = OptionalMember(rewriteExpression bound receiver, fieldName) }
+                | OptionalColonCall(receiver, methodName, arguments) ->
+                    { expr with
+                        Kind =
+                            OptionalColonCall(
+                                rewriteExpression bound receiver,
+                                methodName,
+                                arguments |> List.map (rewriteExpression bound)
+                            ) }
                 | RangeSlice({ Kind = Name tableName }, startIndex, endIndex, inclusive) when bound.Contains tableName ->
                     let rebuilt =
                         { expr with

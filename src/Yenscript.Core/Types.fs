@@ -74,6 +74,13 @@ type Ty =
     | Null
 
 module Ty =
+    /// Optional chaining flattens an already-optional field/method result
+    /// instead of producing nested `option<option<T>>` values.
+    let flattenOption (ty: Ty) =
+        match ty with
+        | Ty.Option _ -> ty
+        | _ -> Ty.Option ty
+
     let unitBinaryOperation (op: string) (left: Ty) (right: Ty) =
         match left, right with
         | Ty.Unit(leftName, leftBase, leftDimensions), Ty.Unit(_, rightBase, rightDimensions) when leftBase = rightBase ->
