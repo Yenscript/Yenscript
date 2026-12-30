@@ -9,7 +9,8 @@ module ForgeValueNumbering =
         | ConstantKey of WasmConstant
         | SsaKey of int
         | NumericKey of ValType * NumericOp * int list
-        | ReinterpretKey of int
+        | ReinterpretKey of ValType * ValType * int
+        | StringEqualKey of int * int
         | UniqueKey of int
 
     type Number =
@@ -27,7 +28,9 @@ module ForgeValueNumbering =
           Number: int
           BlockId: int
           InstructionIndex: int
-          OperandCount: int }
+          OperandCount: int
+          OperandTypes: ValType list
+          RemoveOperands: bool }
 
     let number (values: ForgeValues.Result) =
         let valueNumbers = System.Collections.Generic.Dictionary<int, int>()
@@ -65,19 +68,34 @@ module ForgeValueNumbering =
                         NumericKey(numericType, numericOp, operands)
                     else
                         UniqueKey value.Id
-                | ForgeValues.ReinterpretValue ->
+                | ForgeValues.ReinterpretValue(sourceType, targetType) ->
                     value.Operands
                     |> List.tryPick (fun operand ->
                         match operand with
                         | Some operandId ->
                             match valueNumbers.TryGetValue operandId with
-                            | true, number -> Some(ReinterpretKey number)
+                            | true, number -> Some(ReinterpretKey(sourceType, targetType, number))
                             | _ -> None
                         | None -> None)
                     |> Option.defaultValue (UniqueKey value.Id)
+                | ForgeValues.StringEqualResult ->
+                    let operands =
+                        value.Operands
+                        |> List.choose (fun operand ->
+                            match operand with
+                            | Some operandId ->
+                                match valueNumbers.TryGetValue operandId with
+                                | true, number -> Some number
+                                | _ -> None
+                            | None -> None)
+
+                    if operands.Length = 2 then
+                        StringEqualKey(operands.[0], operands.[1])
+                    else
+                        UniqueKey value.Id
                 | ForgeValues.CallResult
                 | ForgeValues.HostCallResult
-                | ForgeValues.StringEqualResult
+                | ForgeValues.StackPhi
                 | ForgeValues.UnknownValue -> UniqueKey value.Id
 
             match seen.TryGetValue key with
@@ -119,6 +137,23 @@ module ForgeValueNumbering =
             |> List.map (fun value -> struct (value.BlockId, value.InstructionIndex), value.Id)
             |> Map.ofList
 
+        let pureOperation (kind: ForgeValues.ValueKind) =
+            match kind with
+            | ForgeValues.Numeric(numericType, numericOp) when numericType = ValType.I32 || numericType = ValType.F32 ->
+                let operandCount =
+                    match numericOp with
+                    | NumericOp.IsZero
+                    | NumericOp.Negate -> 1
+                    | _ -> 2
+
+                Some(numericType, operandCount, List.replicate operandCount numericType)
+            | ForgeValues.ReinterpretValue(sourceType, targetType) when
+                sourceType = ValType.I32 || sourceType = ValType.F32
+                ->
+                Some(targetType, 1, [ sourceType ])
+            | ForgeValues.StringEqualResult -> Some(ValType.I32, 2, [ ValType.I32; ValType.I32 ])
+            | _ -> None
+
         let candidates = ResizeArray<EliminationCandidate>()
 
         for number in numbered.Numbers do
@@ -127,26 +162,27 @@ module ForgeValueNumbering =
             | Some firstValueId ->
                 match Map.tryFind firstValueId valueById, Map.tryFind number.ValueId valueById with
                 | Some firstValue, Some duplicateValue ->
-                    match firstValue.Kind, duplicateValue.Kind with
-                    | ForgeValues.Numeric(firstType, _), ForgeValues.Numeric(duplicateType, _) when
+                    match pureOperation firstValue.Kind, pureOperation duplicateValue.Kind with
+                    | Some(firstType, firstArity, firstTypes), Some(duplicateType, duplicateArity, duplicateTypes) when
                         firstType = duplicateType
-                        && (firstType = ValType.I32 || firstType = ValType.F32)
-                        && firstValue.Operands.Length = duplicateValue.Operands.Length
-                        && firstValue.Operands.Length >= 1
-                        && firstValue.Operands.Length <= 2
+                        && firstArity = duplicateArity
+                        && firstTypes = duplicateTypes
+                        && firstValue.Operands.Length = firstArity
+                        && duplicateValue.Operands.Length = duplicateArity
+                        && duplicateValue.Operands |> List.forall Option.isSome
                         && firstValue.Operands |> List.forall Option.isSome
                         && (dominators.[duplicateValue.BlockId] |> Set.contains firstValue.BlockId)
                         ->
                         match Map.tryFind duplicateValue.BlockId blocks with
                         | Some duplicateBlock ->
                             let operands = duplicateValue.Operands |> List.choose id
-                            let mutable valid = true
+                            let mutable immediateOperands = true
 
                             for operandIndex in 0 .. operands.Length - 1 do
                                 let instructionIndex = duplicateValue.InstructionIndex - 1 - operandIndex
 
                                 if instructionIndex < 0 || instructionIndex >= duplicateBlock.Instructions.Length then
-                                    valid <- false
+                                    immediateOperands <- false
                                 else
                                     match duplicateBlock.Instructions.[instructionIndex] with
                                     | LocalGet _
@@ -155,18 +191,19 @@ module ForgeValueNumbering =
                                             Map.tryFind (struct (duplicateValue.BlockId, instructionIndex)) valueAtSite
                                         with
                                         | Some valueId when valueId = operands.[operandIndex] -> ()
-                                        | _ -> valid <- false
-                                    | _ -> valid <- false
+                                        | _ -> immediateOperands <- false
+                                    | _ -> immediateOperands <- false
 
-                            if valid then
-                                candidates.Add(
-                                    { FirstValueId = firstValueId
-                                      DuplicateValueId = duplicateValue.Id
-                                      Number = number.Number
-                                      BlockId = duplicateValue.BlockId
-                                      InstructionIndex = duplicateValue.InstructionIndex
-                                      OperandCount = operands.Length }
-                                )
+                            candidates.Add(
+                                { FirstValueId = firstValueId
+                                  DuplicateValueId = duplicateValue.Id
+                                  Number = number.Number
+                                  BlockId = duplicateValue.BlockId
+                                  InstructionIndex = duplicateValue.InstructionIndex
+                                  OperandCount = operands.Length
+                                  OperandTypes = duplicateTypes
+                                  RemoveOperands = immediateOperands }
+                            )
                         | None -> ()
                     | _ -> ()
                 | _ -> ()

@@ -144,11 +144,13 @@ public static class WasmMetadata
                             if (marker.IsFile)
                             {
                                 var reference = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(marker.Value));
-                                activeFile = moduleIdentities != null && moduleIdentities.TryGetValue(reference, out var identity)
-                                    ? Path.GetFullPath(identity)
-                                    : Path.IsPathRooted(reference)
-                                        ? Path.GetFullPath(reference)
-                                        : Path.GetFullPath(Path.Combine(mainDirectory, reference));
+                                activeFile = reference == "\u0000main"
+                                    ? mainFile
+                                    : moduleIdentities != null && moduleIdentities.TryGetValue(reference, out var identity)
+                                        ? Path.GetFullPath(identity)
+                                        : Path.IsPathRooted(reference)
+                                            ? Path.GetFullPath(reference)
+                                            : Path.GetFullPath(Path.Combine(mainDirectory, reference));
                             }
                             else
                             {

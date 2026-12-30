@@ -32,6 +32,9 @@ compiler; see [roadmap.md](roadmap.md).
   invalidate stale proofs.
 - Automatic ownership rejects cyclic managed record/variant references with
   `E028`; manual ownership still permits them.
+- Corrected block-depth accounting for statement-level `if`, `while`, `for`,
+  and `switch` nesting so inline returns and error propagation inside those
+  constructs target the enclosing inline frame.
 
 ### Added
 
@@ -41,6 +44,17 @@ compiler; see [roadmap.md](roadmap.md).
   to raw Wasm arithmetic; saturating operations clamp with widened `i64`
   calculations and do not trap. Both forms constant-fold and are independent of
   `@UncheckedArithmetic;`.
+- YenForge now models stack values across CFG boundaries with merge and
+  loop-header PHIs, resolves local loop-carried PHIs, and expands GVN to
+  `reinterpret`, string-equality, and nested pure computations while keeping
+  calls and memory operations as effect barriers.
+- Added affine range analysis for table/slice bounds proofs, including
+  `index + 1 <= table.Length`, `2 * index < table.Length`, and counted loops
+  starting at a non-zero non-negative constant.
+- Named-function inlining now accepts loop and early-return bodies and skips
+  direct and mutually recursive SCCs for imported module functions.
+- Inlined module code emits source-file markers and restores the caller file, so
+  generated debug metadata retains mappings for inlined module sources.
 - YenForge GVN now covers `i32` and `f32` numeric operations, including
   same-block duplicates. The default `O3` budget rises to 2048 instructions /
   16 changes; conservative `O2` uses 512 instructions / 8 changes.

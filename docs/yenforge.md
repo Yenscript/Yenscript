@@ -63,54 +63,80 @@ compiler also has value-level analyses with their own metrics described below.
 
 ### `ForgeSsa`
 
-`ForgeSsa.fs` builds a minimal local-variable SSA:
+`ForgeSsa.fs` builds local-variable SSA:
 
 - parameters and local writes become `Definition`s;
-- merge blocks with a single definition per predecessor receive a `Phi` with
-  incoming `(predecessor, valueId)` pairs;
-- matching `LocalGet` uses are rewritten to the PHI value;
-- unresolved ambiguous uses (for example loop back-edges) are counted in
-  `UnresolvedUses`.
+- every block/local pair whose entry reaching-definition set contains more than
+  one definition receives a `Phi`, including loop headers and cascaded merge
+  points;
+- PHI incoming values are linked from predecessor exit SSA values, and a
+  simplification pass removes PHIs whose only distinct incoming value is one
+  non-self value (this collapses copy chains and unchanged loop-carried values);
+- matching `LocalGet` uses are rewritten to the PHI value or the single reaching
+  definition;
+- unresolved uses are counted in `UnresolvedUses`.
 
-This is a local-variable SSA layer, not yet full stack-value SSA.
+### `ForgeRanges`
+
+`ForgeRanges.fs` is the shared range analysis used by bounds proofs:
+
+- integer expressions are normalized to linear forms over independent variables
+  and `table.Length` atoms (`i`, `i + 1`, `2 * i`, `table.Length - 1`, ...);
+- comparisons are normalized to non-negative linear forms and combined only
+  when their conjunction proves both `index >= 0` and
+  `index < table.Length`;
+- `tableBounds`, `tableUpperBounds`, `nonNegativeVariables` and `constantInt`
+  expose the facts to the compiler;
+- disjunctions, effectful expressions and unsupported arithmetic are ignored
+  rather than approximated unsafely.
 
 ### `ForgeValues`
 
-`ForgeValues.fs` symbolically executes the stack inside each CFG block:
+`ForgeValues.fs` symbolically executes the stack across the CFG:
 
-- constants, local reads, numeric operations, reinterpret casts, calls and
-  comparisons receive stable `ValueId`s;
+- block-entry stack values are propagated along CFG edges; merge points receive
+  stack PHIs and loop headers merge preheader/backedge stack values;
+- constants, local reads, numeric operations, reinterpret casts, string
+  equality, calls, memory operations and managed helpers receive stable
+  `ValueId`s with their real stack effects;
 - values record operand value ids and `Consumed` records consuming operations
   without a result;
 - `analyzeWithSsa` links every `LocalRead` to a `ForgeSsa` definition/PHI via
   `SsaValue`;
-- missing cross-block stack operands are counted in `UnresolvedOperands`;
-  unsupported instructions are counted in `UnsupportedInstructions`.
+- if a stack shape cannot be established consistently (for example an
+  unsupported instruction sequence or mismatched merge heights), the analysis
+  falls back to the conservative block-local model; unresolved operands and
+  unsupported instructions remain visible in the metrics.
 
 ### `ForgeValueNumbering`
 
 `ForgeValueNumbering.number` groups equivalent pure values across CFG blocks:
 constants, SSA-linked local reads, numeric operations with already-numbered
-operands and reinterpret casts. Calls, memory operations and unknown values
-stay unique because their effects are not modeled as pure. The result contains
+operands, reinterpret casts (including source/target types), string equality
+and stack PHIs. Calls, memory operations and unknown effectful values stay
+unique because their effects are not modeled as pure. The result contains
 `FirstValue` and the `Redundant` count.
 
 `eliminationCandidates function values numbered` filters redundant values to
 safe candidates:
 
-- both values are `i32` numeric operations;
+- both values are pure computed stack values: `i32`/`f32` numeric operations,
+  reinterprets, or string equality;
 - the first block dominates the duplicate block;
-- operand instructions are immediately preceding simple `LocalGet` / `Constant`
-  instructions with matching value ids;
-- candidates are limited to one or two operands.
+- all operands are resolved;
+- adjacent `LocalGet`/`Constant` operand instructions can be folded into the
+  duplicate edit; for non-adjacent operands the root instruction is replaced
+  with `drop` operations plus the scratch-local read.
 
 ### `ForgeGvn`
 
-`ForgeGvn.eliminate function` is the first real value-numbering transform:
+`ForgeGvn.eliminate function` applies value-numbering transforms:
 
-- allocates a fresh `i32` scratch local;
+- allocates a scratch local with the value's result type;
 - inserts `LocalTee scratch` after the first dominating computation;
-- replaces the duplicate operand/instruction sequence with `LocalGet scratch`;
+- replaces the duplicate operand/instruction sequence with `LocalGet scratch`,
+  or replaces the root with `drop` plus `LocalGet scratch` when operands are not
+  adjacent leaf instructions;
 - updates the original structured instruction tree through `ListPath`
   (nested paths are edited from deepest to shallowest so parent insertions do
   not shift child paths);
@@ -127,24 +153,28 @@ per-function report.
 
 ## Current optimizer limits and follow-up work
 
-- CSE/GVN covers `i32` and `f32` numeric operations, including duplicates in the
-  same block, and is not yet global SSA GVN
-  over all values.
-- Stack values are resolved inside a single CFG block; cross-block stack values
-  and loop PHIs are not fully modeled.
+- GVN is a budgeted conservative transform: effectful calls and memory
+  operations remain unique, and very large functions are skipped by the SSA GVN
+  phase.
+- Stack SSA models reachable CFG stacks, including merge and loop-header PHIs;
+  unusual stack shapes fall back to block-local analysis and remain visible in
+  the unresolved/unsupported metrics.
 - The SSA GVN phase is enabled in default `O3` (2048 instructions / 16 changes)
-  and conservative `O2` (512 instructions / 8 changes); larger functions are
-  skipped by this first budget-based GVN.
-- Full inter-module LTO with loops/recursion is not present; the compiler has
-  conservative function inlining and reachability pruning.
-- Range-based bounds-check elision covers the recognized
-  `for (var i = 0; i < length; i += 1)` pattern, not arbitrary range analysis.
+  and conservative `O2` (512 instructions / 8 changes).
+- Inter-module inlining covers imported module function declarations, including
+  loop/early-return bodies and recursion-aware SCC skipping. Local functions
+  keep the previous conservative inliner; package-scoped functions keep their
+  special inlining paths. There is no whole-program LTO or dead-code pass beyond
+  reachability pruning.
+- Range analysis is linear and conservative; disjunctions and non-affine
+  arithmetic are not used to prove bounds. Range facts feed table/slice bounds
+  proofs rather than a general redundant-check elimination pass.
 
 DAOP contracts and owned values are optimization barriers/effects: inlining,
 release elimination and allocation checks must preserve them.
 
 ## Planned backend
 
-The next stages are full stack-value SSA with cross-block PHI construction,
-value-numbering-based replacement of structured CSE in the default pipeline,
-loop/range/escape analyses, and broader inter-module LTO.
+Remaining directions are broader package-scoped LTO, escape analysis, range-based
+elimination of redundant checked arithmetic, and using the SSA value graph more
+aggressively to replace structured CSE in the default pipeline.

@@ -66,13 +66,18 @@ infrastructure.
 
 ### Follow-up optimization work
 
-- [ ] Expand GVN from numeric values to all eligible stack values.
-- [ ] Full stack-value SSA across CFG boundaries and loop PHI resolution.
-- [ ] Global SSA CSE/value numbering over all stack values, not only the
-      conservative numeric subset.
-- [ ] Broader inter-module LTO, including loop/early-return functions and
-      recursion-aware call graph/SCC handling.
-- [ ] General range analysis beyond the recognized counted-loop pattern.
+- [x] Expand GVN from numeric values to all eligible pure computed stack values
+      (`reinterpret`, string equality, and nested pure expressions). Calls and
+      memory operations remain effect barriers.
+- [x] Full stack-value SSA across CFG boundaries and loop PHI resolution, with a
+      conservative block-local fallback when a stack shape cannot be modeled.
+- [x] Global SSA CSE/value numbering over all stack values: constants, SSA local
+      reads, numeric operations, reinterprets, string equality and stack PHIs.
+- [x] Broader inter-module LTO for imported module functions, including
+      loop/early-return bodies and recursion-aware call graph/SCC handling.
+- [x] General range analysis beyond the recognized counted-loop pattern:
+      affine comparisons prove table/slice bounds and allow non-zero
+      non-negative loop starts.
 
 ## M1 - ordered milestones
 

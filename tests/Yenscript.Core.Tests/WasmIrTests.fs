@@ -488,6 +488,120 @@ module WasmIrTests =
         Assert.True(transformed.Locals |> List.exists (fun local -> local.Type = ValType.F32))
 
     [<Fact>]
+    let ``YenForge GVN covers reinterpret and string equality values`` () =
+        let local index valueType = { Index = index; Type = valueType }
+
+        let reinterpretFunction =
+            { Index = 0
+              Name = "reinterpret_duplicate"
+              Signature =
+                { Parameters = [ ValType.I32 ]
+                  Results = [ ValType.I32 ] }
+              Body =
+                [ LocalGet(local 0 ValType.I32)
+                  Reinterpret(ValType.I32, ValType.F32)
+                  Drop ValType.F32
+                  LocalGet(local 0 ValType.I32)
+                  Reinterpret(ValType.I32, ValType.F32)
+                  Drop ValType.F32
+                  LocalGet(local 0 ValType.I32)
+                  FunctionReturn(Some ValType.I32) ]
+              Locals = [] }
+
+        let transformedReinterpret, reinterpretChanges =
+            ForgeGvn.eliminate reinterpretFunction
+
+        Assert.True(reinterpretChanges >= 1)
+
+        Assert.True(
+            transformedReinterpret.Locals
+            |> List.exists (fun local -> local.Type = ValType.F32)
+        )
+
+        let stringEqualFunction =
+            { Index = 0
+              Name = "string_equal_duplicate"
+              Signature =
+                { Parameters = [ ValType.I32; ValType.I32 ]
+                  Results = [ ValType.I32 ] }
+              Body =
+                [ LocalGet(local 0 ValType.I32)
+                  LocalGet(local 1 ValType.I32)
+                  StringEqual
+                  Drop ValType.I32
+                  LocalGet(local 0 ValType.I32)
+                  LocalGet(local 1 ValType.I32)
+                  StringEqual
+                  Drop ValType.I32
+                  LocalGet(local 0 ValType.I32)
+                  FunctionReturn(Some ValType.I32) ]
+              Locals = [] }
+
+        let transformedString, stringChanges = ForgeGvn.eliminate stringEqualFunction
+        Assert.True(stringChanges >= 1)
+        Assert.True(transformedString.Locals |> List.exists (fun local -> local.Type = ValType.I32))
+
+    [<Fact>]
+    let ``ForgeSsa resolves loop-carried PHIs and ForgeValues models CFG stacks`` () =
+        let ir =
+            WasmCompiler.lower
+                "export fn sum(n: int): int { var total: int = 0; var i: int = 0; while (i < n) { if (i % 2 == 0) { total += i; } else { total += i + 1; } i += 1; } return total; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let function' = ir.Functions |> List.find (fun function' -> function'.Name = "sum")
+        let ssa = function' |> ForgeUseDef.analyze |> ForgeSsa.build
+
+        Assert.Equal(0, ssa.UnresolvedUses)
+
+        Assert.True(
+            ssa.Phis
+            |> List.exists (fun phi ->
+                match phi.Incoming with
+                | Some incoming -> incoming.Length >= 2
+                | None -> false)
+        )
+
+        let values = ForgeValues.analyzeWithSsa function' ssa
+        Assert.Equal(0, values.UnresolvedOperands)
+        Assert.Equal(0, values.UnsupportedInstructions)
+
+    [<Fact>]
+    let ``ForgeValues creates stack PHIs at IfValue merges`` () =
+        let function' =
+            { Index = 0
+              Name = "if_value"
+              Signature =
+                { Parameters = []
+                  Results = [ ValType.I32 ] }
+              Body =
+                [ WasmInstruction.Constant(WasmConstant.I32 0)
+                  IfValue(
+                      ValType.I32,
+                      [ WasmInstruction.Constant(WasmConstant.I32 1) ],
+                      [ WasmInstruction.Constant(WasmConstant.I32 2) ]
+                  )
+                  FunctionReturn(Some ValType.I32) ]
+              Locals = [] }
+
+        let ssa = function' |> ForgeUseDef.analyze |> ForgeSsa.build
+        let values = ForgeValues.analyzeWithSsa function' ssa
+
+        let stackPhis =
+            values.Values
+            |> List.filter (fun value ->
+                match value.Kind with
+                | ForgeValues.StackPhi -> true
+                | _ -> false)
+
+        Assert.True(stackPhis.Length >= 1)
+        Assert.Equal(0, values.UnresolvedOperands)
+        Assert.Equal(0, values.UnsupportedInstructions)
+
+        for phi in stackPhis do
+            Assert.True(phi.Operands.Length >= 2)
+            Assert.True(phi.Operands |> List.forall Option.isSome)
+
+    [<Fact>]
     let ``ForgeCfg builds blocks and dominators for structured control flow`` () =
         let ir =
             WasmCompiler.lower

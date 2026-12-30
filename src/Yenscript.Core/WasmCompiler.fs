@@ -2873,36 +2873,11 @@ module WasmCompiler =
                 | _ -> ()
 
             let provenTableBounds (locals: Map<string, WasmLocal * Ty>) (condition: Expr) =
-                let lowerBounds =
-                    System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
-
-                let upperBounds = ResizeArray<string * string>()
-
-                let rec collect (expr: Expr) =
-                    match expr.Kind with
-                    | Binary("&&", left, right) ->
-                        collect left
-                        collect right
-                    | Binary(">=", { Kind = Name index }, { Kind = Integer 0 })
-                    | Binary("<=", { Kind = Integer 0 }, { Kind = Name index })
-                    | Binary(">", { Kind = Name index }, { Kind = Integer -1 }) -> lowerBounds.Add index |> ignore
-                    | Binary("<", { Kind = Name index }, { Kind = Member({ Kind = Name table }, "Length") })
-                    | Binary(">", { Kind = Member({ Kind = Name table }, "Length") }, { Kind = Name index }) ->
-                        upperBounds.Add((index, table))
-                    | Binary("<=",
-                             { Kind = Name index },
-                             { Kind = Binary("-",
-                                             { Kind = Member({ Kind = Name table }, "Length") },
-                                             { Kind = Integer 1 }) }) -> upperBounds.Add((index, table))
-                    | _ -> ()
-
-                collect condition
-
-                [ for index, table in upperBounds do
-                      if lowerBounds.Contains index then
-                          match Map.tryFind index locals, Map.tryFind table locals with
-                          | Some(_, Ty.Int), Some(tableLocal, Ty.Table _) -> yield tableLocal.Index, index
-                          | _ -> () ]
+                ForgeRanges.tableBounds condition
+                |> List.choose (fun (indexName, tableName) ->
+                    match Map.tryFind indexName locals, Map.tryFind tableName locals with
+                    | Some(_, Ty.Int), Some(tableLocal, Ty.Table _) -> Some(tableLocal.Index, indexName)
+                    | _ -> None)
 
             let mutable inlineDepth = 0
 
@@ -2935,6 +2910,45 @@ module WasmCompiler =
                         |> List.choose (function
                             | Function functionDecl when importHasName imported reference functionDecl.Name ->
                                 Some(functionDecl.Name, functionDecl)
+                            | _ -> None)
+                    | None -> [])
+                |> List.groupBy fst
+                |> List.choose (fun (name, group) ->
+                    if group.Length = 1 then
+                        Some(name, snd group.Head)
+                    else
+                        None)
+                |> Map.ofList
+
+            let moduleFunctionReferences =
+                packages
+                |> Map.toList
+                |> List.collect (fun (reference, package) ->
+                    match package.Module with
+                    | Some moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Function functionDecl when importHasName imported reference functionDecl.Name ->
+                                Some(functionDecl.Name, reference)
+                            | _ -> None)
+                    | None -> [])
+                |> List.groupBy fst
+                |> List.choose (fun (name, group) ->
+                    if group.Length = 1 then
+                        Some(name, snd group.Head)
+                    else
+                        None)
+                |> Map.ofList
+
+            let allModuleFunctionDeclarations =
+                packages
+                |> Map.toList
+                |> List.collect (fun (_, package) ->
+                    match package.Module with
+                    | Some moduleInfo ->
+                        moduleInfo.Syntax.Members
+                        |> List.choose (function
+                            | Function functionDecl -> Some(functionDecl.Name, functionDecl)
                             | _ -> None)
                     | None -> [])
                 |> List.groupBy fst
@@ -3837,6 +3851,51 @@ module WasmCompiler =
 
                 statements' statements
                 calls |> Seq.toList
+
+            let recursiveFunctionNames (declarations: Map<string, FunctionDeclaration>) =
+                let callsByName =
+                    declarations
+                    |> Map.map (fun _ declaration -> collectFunctionCalls declaration.Body)
+
+                let declaredNames = declarations |> Map.keys |> Set.ofSeq
+
+                let reaches itself start =
+                    let visited =
+                        System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+                    let pending = System.Collections.Generic.Stack<string>()
+
+                    for callee in callsByName.[start] do
+                        if declaredNames.Contains callee then
+                            pending.Push callee
+
+                    let mutable found = false
+
+                    while pending.Count > 0 && not found do
+                        let current = pending.Pop()
+
+                        if current = itself then
+                            found <- true
+                        elif visited.Add current then
+                            for callee in callsByName.[current] do
+                                if declaredNames.Contains callee && not (visited.Contains callee) then
+                                    pending.Push callee
+
+                    found
+
+                declarations
+                |> Map.toList
+                |> List.choose (fun (name, _) -> if reaches name name then Some name else None)
+                |> Set.ofList
+
+            let localRecursiveNames = recursiveFunctionNames functionDeclarations
+
+            let moduleRecursiveNames = recursiveFunctionNames allModuleFunctionDeclarations
+
+            let packageRecursiveNames =
+                allPackageFunctionDeclarations
+                |> Map.map (fun _ (_, declaration) -> declaration)
+                |> recursiveFunctionNames
 
             let expressionUsesOnlyParameters allowErrorPropagation (parameterNames: Set<string>) (expr: Expr) =
                 let rec check allowPropagation (value: Expr) =
@@ -5950,10 +6009,13 @@ module WasmCompiler =
                                     ()
                                 | _ -> ())
 
-                            let inlineCandidate =
+                            let inlineCandidate, allowControlFlowInlining =
                                 match Map.tryFind name functionDeclarations with
-                                | Some declaration -> Some declaration
-                                | None -> Map.tryFind name moduleFunctionDeclarations
+                                | Some declaration -> Some declaration, false
+                                | None ->
+                                    match Map.tryFind name moduleFunctionDeclarations with
+                                    | Some declaration -> Some declaration, true
+                                    | None -> None, false
 
                             let inlineSelection =
                                 match inlineCandidate with
@@ -5962,6 +6024,70 @@ module WasmCompiler =
                                         declaration.Parameters
                                         |> List.map (fun parameter -> parameter.Name)
                                         |> Set.ofList
+
+                                    let declaredName (statement: Statement) =
+                                        match statement.Kind with
+                                        | Variable(name, _, _)
+                                        | StatementKind.Constant(name, _, _) -> Some name
+                                        | _ -> None
+
+                                    let rec statementUsesAllowed allowed (statement: Statement) =
+                                        let expressionOk (value: Expr) =
+                                            expressionUsesOnlyParameters true allowed value
+
+                                        let statementsOk environment (items: Statement list) =
+                                            items |> List.forall (statementUsesAllowed environment)
+
+                                        match statement.Kind with
+                                        | Variable(_, typeRef, initial) ->
+                                            (initial |> Option.forall expressionOk)
+                                            && not (isManaged (primitive statement.Span.Start typeRef))
+                                        | StatementKind.Constant(_, typeRef, initial) ->
+                                            expressionOk initial
+                                            && not (isManaged (primitive statement.Span.Start typeRef))
+                                        | Assignment(target, value)
+                                        | CompoundAssignment(target, _, value) ->
+                                            expressionOk target && expressionOk value
+                                        | ExpressionStatement value -> expressionOk value
+                                        | Return(Some value) -> expressionOk value
+                                        | Return None -> false
+                                        | If(condition, yes, no) ->
+                                            expressionOk condition
+                                            && statementsOk allowed yes
+                                            && statementsOk allowed no
+                                        | While(condition, body) -> expressionOk condition && statementsOk allowed body
+                                        | For(initial, condition, increment, body) ->
+                                            let loopEnvironment =
+                                                match declaredName initial with
+                                                | Some name -> Set.add name allowed
+                                                | None -> allowed
+
+                                            statementUsesAllowed allowed initial
+                                            && expressionUsesOnlyParameters true loopEnvironment condition
+                                            && statementUsesAllowed loopEnvironment increment
+                                            && statementsOk loopEnvironment body
+                                        | ForIn(itemName, itemType, collection, body) ->
+                                            expressionOk collection
+                                            && not (isManaged (primitive statement.Span.Start itemType))
+                                            && statementsOk (Set.add itemName allowed) body
+                                        | ForRange(name, startValue, finishValue, _, body) ->
+                                            expressionOk startValue
+                                            && expressionOk finishValue
+                                            && statementsOk (Set.add name allowed) body
+                                        | Switch(discriminant, cases, defaultBody) ->
+                                            expressionOk discriminant
+                                            && (cases
+                                                |> List.forall (fun case ->
+                                                    List.forall expressionOk case.Values
+                                                    && statementsOk allowed case.Arm))
+                                            && (defaultBody |> Option.forall (statementsOk allowed))
+                                        | Labeled(_, inner)
+                                        | DaoWrapped(_, _, inner) -> statementUsesAllowed allowed inner
+                                        | BreakLabel(_, value) -> value |> Option.forall expressionOk
+                                        | Break
+                                        | Continue
+                                        | ContinueLabel _ -> true
+                                        | Defer _ -> false
 
                                     let rec selectStatements allowed statements =
                                         match statements with
@@ -5980,6 +6106,11 @@ module WasmCompiler =
                                             && not (isManaged (primitive expr.Span.Start typeRef))
                                             ->
                                             selectStatements (Set.add name allowed) rest
+                                            |> Option.map (fun (remaining, body) -> statement :: remaining, body)
+                                        | statement :: rest when
+                                            allowControlFlowInlining && statementUsesAllowed allowed statement
+                                            ->
+                                            selectStatements allowed rest
                                             |> Option.map (fun (remaining, body) -> statement :: remaining, body)
                                         | _ -> None
 
@@ -6001,12 +6132,23 @@ module WasmCompiler =
                                             | _ -> None
                                         | _ -> None
 
+                                    let recursive =
+                                        if Map.containsKey name functionDeclarations then
+                                            localRecursiveNames.Contains name
+                                        elif Map.containsKey name moduleFunctionDeclarations then
+                                            moduleRecursiveNames.Contains name
+                                        elif Map.containsKey name allPackageFunctionDeclarations then
+                                            packageRecursiveNames.Contains name
+                                        else
+                                            false
+
                                     if
                                         inlineDepth < 4
                                         && not (
                                             declaration.Parameters
                                             |> List.exists (fun parameter -> parameter.Dao.IsSome)
                                         )
+                                        && not recursive
                                     then
                                         match
                                             (if Map.containsKey name functionDeclarations then
@@ -6053,8 +6195,12 @@ module WasmCompiler =
                                             Map.add parameterName binding current)
                                         locals
 
+                                let earlyReturn =
+                                    statements.Length > 1
+                                    && daoContainsReturn (statements |> List.take (statements.Length - 1))
+
                                 let inlineResultTarget =
-                                    if List.exists statementRequiresInlineControlTarget statements then
+                                    if List.exists statementRequiresInlineControlTarget statements || earlyReturn then
                                         let resultLocal = allocateLocal (storageType ret)
                                         let flagLocal = allocateLocal ValType.I32
 
@@ -6118,7 +6264,12 @@ module WasmCompiler =
                                                 let local = allocateLocal (storageType declared)
                                                 declarationCode.AddRange(initialCode @ [ LocalSet local ])
                                                 inlineLocals <- Map.add name (local, declared) inlineLocals
-                                        | _ -> ()
+                                        | _ ->
+                                            let compiledLocals, _, statementCode, _ =
+                                                statementCompile (inlineLocals, 0, []) [] statement
+
+                                            declarationCode.AddRange statementCode
+                                            inlineLocals <- compiledLocals
 
                                     let compiledType, compiledCode = expression inlineLocals body
                                     bodyType <- compiledType
@@ -6138,11 +6289,22 @@ module WasmCompiler =
                                         expr.Span.Start
 
                                 let bodyCode =
-                                    if automatic && isManaged bodyType then
-                                        List.ofSeq declarationCode
-                                        @ managedValueCode inlineLocals body bodyType rawBodyCode
+                                    if automatic && isManaged ret then
+                                        List.ofSeq declarationCode @ managedValueCode inlineLocals body ret rawBodyCode
                                     else
                                         List.ofSeq declarationCode @ rawBodyCode
+
+                                let inlineSourceReference =
+                                    if allowControlFlowInlining then
+                                        Map.tryFind name moduleFunctionReferences
+                                    else
+                                        None
+
+                                let bodyCode =
+                                    match inlineSourceReference with
+                                    | Some reference when emitSourcePoints && owner <> Some reference ->
+                                        [ SourceFile reference ] @ bodyCode
+                                    | _ -> bodyCode
 
                                 let bodyCode =
                                     match inlineResultTarget with
@@ -6156,17 +6318,28 @@ module WasmCompiler =
                                         @ [ LocalGet target.ResultLocal ]
                                     | None -> bodyCode
 
+                                let bodyCode =
+                                    match inlineSourceReference with
+                                    | Some reference when emitSourcePoints && owner <> Some reference ->
+                                        let restoreSource =
+                                            match owner with
+                                            | Some ownerReference -> SourceFile ownerReference
+                                            | None -> SourceFile "\u0000main"
+
+                                        bodyCode @ [ restoreSource ]
+                                    | _ -> bodyCode
+
                                 let cleanup = parts |> List.map (fun (_, _, _, c) -> c) |> List.rev |> List.concat
                                 let argumentCode = parts |> List.collect (fun (_, _, code, _) -> code)
 
-                                if bodyType = Ty.Void then
+                                if ret = Ty.Void then
                                     Ty.Void, argumentCode @ bodyCode @ cleanup
                                 elif cleanup.IsEmpty then
-                                    bodyType, argumentCode @ bodyCode
+                                    ret, argumentCode @ bodyCode
                                 else
-                                    let resultLocal = allocateLocal (storageType bodyType)
+                                    let resultLocal = allocateLocal (storageType ret)
 
-                                    bodyType,
+                                    ret,
                                     argumentCode
                                     @ bodyCode
                                     @ [ LocalSet resultLocal ]
@@ -10647,7 +10820,7 @@ module WasmCompiler =
 
             // Allocation is compilation-local; block scopes can reuse names, never indices.
 
-            let checkDuplicates statements =
+            and checkDuplicates statements =
                 let declarations =
                     statements
                     |> List.choose (fun s ->
@@ -10665,17 +10838,17 @@ module WasmCompiler =
                         None)
                 |> abortAll
 
-            let isLocalString (locals: Map<string, WasmLocal * Ty>) name =
+            and isLocalString (locals: Map<string, WasmLocal * Ty>) name =
                 match Map.tryFind name locals with
                 | Some(_, Ty.String) -> true
                 | _ -> false
 
-            let stringAppendCall (position: Position) =
+            and stringAppendCall (position: Position) =
                 findSignature hostSignatures runtimeReference "strings._append"
                 |> Option.map (fun (call, _, _) -> call)
                 |> Option.defaultWith (fun () -> abort "E204" "Missing built-in function: strings._append" position)
 
-            let tryRecordTableFieldTarget (locals: Map<string, WasmLocal * Ty>) (target: Expr) =
+            and tryRecordTableFieldTarget (locals: Map<string, WasmLocal * Ty>) (target: Expr) =
                 let rec fieldPath (current: Expr) =
                     match current.Kind with
                     | Member(inner, fieldName) ->
@@ -10727,7 +10900,7 @@ module WasmCompiler =
                     | _ -> None
                 | _ -> None
 
-            let rec statementWritesName (name: string) (statement: Statement) =
+            and statementWritesName (name: string) (statement: Statement) =
                 let rec targetWrites (target: Expr) =
                     match target.Kind with
                     | Name n -> n = name
@@ -10820,21 +10993,21 @@ module WasmCompiler =
                 | Intrinsic _
                 | PipeVariant _ -> false
 
-            let shiftLoopsBy amount (loops: LoopTarget list) =
+            and shiftLoopsBy amount (loops: LoopTarget list) =
                 loops
                 |> List.map (fun target ->
                     { target with
                         BreakDepth = target.BreakDepth + amount
                         ContinueDepth = target.ContinueDepth |> Option.map (fun depth -> depth + amount) })
 
-            let shiftLoops loops = shiftLoopsBy 1 loops
+            and shiftLoops loops = shiftLoopsBy 1 loops
 
-            let findLoopTarget label (loops: LoopTarget list) =
+            and findLoopTarget label (loops: LoopTarget list) =
                 match label with
                 | None -> List.tryHead loops
                 | Some name -> loops |> List.tryFind (fun target -> target.Label = Some name)
 
-            let rec forbiddenDeferExpression (expr: Expr) =
+            and forbiddenDeferExpression (expr: Expr) =
                 match expr.Kind with
                 | Integer _
                 | UnsignedInteger _
@@ -10945,7 +11118,7 @@ module WasmCompiler =
             and forbiddenDeferStatementList (statements: Statement list) =
                 statements |> List.tryPick forbiddenDeferStatement
 
-            let resolveCompound (statement: Statement) (rhs: Expr) (targetType: Ty) (rhsType: Ty) =
+            and resolveCompound (statement: Statement) (rhs: Expr) (targetType: Ty) (rhsType: Ty) =
                 let operator =
                     match statement.Kind with
                     | CompoundAssignment(_, operator, _) -> operator
@@ -11152,7 +11325,7 @@ module WasmCompiler =
                 | _ ->
                     abort "E105" ("Compound assignment is not supported for " + format targetType) statement.Span.Start
 
-            let rec statementCompile (locals, offset, data) loops (statement: Statement) =
+            and statementCompile (locals, offset, data) loops (statement: Statement) =
                 match statement.Kind with
                 | Defer body ->
                     match forbiddenDeferStatementList body with
@@ -11328,13 +11501,15 @@ module WasmCompiler =
                                [ Drop(storageType actual) ]),
                         data
                 | If(condition, yes, no) ->
-                    let t, conditionCode = expression locals condition
+                    let t, conditionCode =
+                        withExpressionBlockDepth 2 (fun () -> expression locals condition)
 
                     if t <> Ty.Bool then
                         abort "E105" "if condition must be bool" condition.Span.Start
 
                     let constantCondition = tryConstEval condition
                     let nestedLoops = shiftLoops loops
+                    let branchBlockDepth = if constantCondition.IsSome then 0 else 1
 
                     let yesLoops =
                         match constantCondition with
@@ -11390,12 +11565,15 @@ module WasmCompiler =
 
                     let yesResult =
                         try
-                            block locals offset data yesLoops yes
+                            withExpressionBlockDepth branchBlockDepth (fun () -> block locals offset data yesLoops yes)
                         finally
                             restoreGuardNames ()
 
                     let _, nextOffset, yesCode, yesData = yesResult
-                    let _, finalOffset, noCode, finalData = block locals nextOffset yesData noLoops no
+
+                    let _, finalOffset, noCode, finalData =
+                        withExpressionBlockDepth branchBlockDepth (fun () ->
+                            block locals nextOffset yesData noLoops no)
 
                     let branchCode =
                         match constantCondition with
@@ -11435,33 +11613,37 @@ module WasmCompiler =
                             | _ -> locals
                         | _ -> locals
 
-                    let rec chain loops offset data arms =
+                    let rec chain loops offset data depth arms =
                         let inner = shiftLoops loops
 
                         match arms with
                         | [] ->
                             match defaultBody with
                             | Some body ->
-                                let _, o, c, d = block locals offset data inner body
+                                let _, o, c, d =
+                                    withExpressionBlockDepth depth (fun () -> block locals offset data inner body)
+
                                 o, c, d
                             | None -> offset, [], data
                         | [ _, case, body ] when omitLastMatch ->
                             let _, bodyOffset, bodyCode, bodyData =
-                                block (narrowVariantLocals case) offset data loops body
+                                withExpressionBlockDepth depth (fun () ->
+                                    block (narrowVariantLocals case) offset data loops body)
 
                             bodyOffset, bodyCode, bodyData
                         | (matchCode, case, body) :: rest ->
                             let _, yesOffset, yesCode, yesData =
-                                block (narrowVariantLocals case) offset data inner body
+                                withExpressionBlockDepth (depth + 1) (fun () ->
+                                    block (narrowVariantLocals case) offset data inner body)
 
-                            let noOffset, noCode, noData = chain inner yesOffset yesData rest
+                            let noOffset, noCode, noData = chain inner yesOffset yesData (depth + 1) rest
                             noOffset, matchCode @ [ IfBlock(yesCode, noCode) ], noData
 
                     let arms =
                         List.zip matchCodes cases
                         |> List.map (fun (matchCode, case) -> matchCode, case, case.Arm)
 
-                    let finalOffset, chainCode, finalData = chain loops offset data arms
+                    let finalOffset, chainCode, finalData = chain loops offset data 0 arms
 
                     let tagInitialization =
                         match variantTagLocal with
@@ -11508,7 +11690,8 @@ module WasmCompiler =
                     let loopLocals, initialOffset, initialCode, initialData =
                         statementCompile (locals, offset, data) loops initial
 
-                    let t, conditionCode = expression loopLocals condition
+                    let t, conditionCode =
+                        withExpressionBlockDepth 2 (fun () -> expression loopLocals condition)
 
                     if t <> Ty.Bool then
                         abort "E105" "for condition must be bool" condition.Span.Start
@@ -11530,31 +11713,37 @@ module WasmCompiler =
                         body |> List.exists (statementWritesName indexName)
 
                     let provenBoundsTarget =
-                        match initial.Kind, condition.Kind, increment.Kind with
-                        | Variable(counter, _, Some { Kind = Integer 0 }),
-                          Binary("<",
-                                 { Kind = Name conditionCounter },
-                                 { Kind = Member({ Kind = Name sliceName }, "Length") }),
+                        match initial.Kind, increment.Kind with
+                        | Variable(counter, _, Some startValue),
                           CompoundAssignment({ Kind = Name incrementCounter }, "+", { Kind = Integer 1 }) when
-                            counter = conditionCounter
-                            && counter = incrementCounter
+                            counter = incrementCounter
+                            && not (constNames.Contains counter)
                             && not (body |> List.exists (statementWritesName counter))
                             ->
-                            match Map.tryFind sliceName loopLocals with
-                            | Some((sliceLocal: WasmLocal), _) when
-                                scalarizedSlices.ContainsKey sliceLocal.Index
-                                && (match Map.tryFind counter loopLocals with
-                                    | Some(_, Ty.Int) -> true
-                                    | _ -> false)
-                                ->
-                                Some(true, sliceLocal.Index, counter)
-                            | Some((tableLocal: WasmLocal), Ty.Table _) when
-                                (match Map.tryFind counter loopLocals with
-                                 | Some(_, Ty.Int) -> true
-                                 | _ -> false)
-                                ->
-                                Some(false, tableLocal.Index, counter)
-                            | _ -> None
+                            let startIsNonNegative =
+                                match ForgeRanges.constantInt startValue with
+                                | Some start -> start >= 0L && start <= int64 System.Int32.MaxValue
+                                | None -> false
+
+                            let counterIsInt =
+                                match Map.tryFind counter loopLocals with
+                                | Some(_, Ty.Int) -> true
+                                | _ -> false
+
+                            if startIsNonNegative && counterIsInt then
+                                ForgeRanges.tableUpperBounds condition
+                                |> List.filter (fun (indexName, _) -> indexName = counter)
+                                |> List.tryPick (fun (_, tableName) ->
+                                    match Map.tryFind tableName loopLocals with
+                                    | Some((sliceLocal: WasmLocal), _) when
+                                        scalarizedSlices.ContainsKey sliceLocal.Index
+                                        ->
+                                        Some(true, sliceLocal.Index, counter)
+                                    | Some((tableLocal: WasmLocal), Ty.Table _) ->
+                                        Some(false, tableLocal.Index, counter)
+                                    | _ -> None)
+                            else
+                                None
                         | _ -> None
 
                     provenBoundsTarget
@@ -11566,7 +11755,8 @@ module WasmCompiler =
 
                     let _, bodyOffset, bodyCode, bodyData =
                         try
-                            block loopLocals initialOffset initialData (forTarget :: shiftLoopsBy 3 loops) body
+                            withExpressionBlockDepth 3 (fun () ->
+                                block loopLocals initialOffset initialData (forTarget :: shiftLoopsBy 3 loops) body)
                         finally
                             safeSliceBounds.Clear()
                             safeSliceBounds.UnionWith(savedSafeSliceBounds)
@@ -11602,7 +11792,8 @@ module WasmCompiler =
                             bodyData
                         | None ->
                             let _, finalOffset, stepCode, finalData =
-                                statementCompile (loopLocals, bodyOffset, bodyData) loops increment
+                                withExpressionBlockDepth 2 (fun () ->
+                                    statementCompile (loopLocals, bodyOffset, bodyData) loops increment)
 
                             finalOffset, stepCode, finalData
 
@@ -11710,7 +11901,8 @@ module WasmCompiler =
                     let bodyCode, bodyOffset, bodyData =
                         try
                             let _, bodyOffset, bodyCode, bodyData =
-                                block loopLocals offset data (rangeTarget :: shiftLoopsBy 3 loops) body
+                                withExpressionBlockDepth 3 (fun () ->
+                                    block loopLocals offset data (rangeTarget :: shiftLoopsBy 3 loops) body)
 
                             bodyCode, bodyOffset, bodyData
                         finally
@@ -11829,7 +12021,8 @@ module WasmCompiler =
 
                     let _, nextOffset, bodyCode, nextData =
                         try
-                            block locals offset data (whileTarget :: shiftLoopsBy 2 loops) body
+                            withExpressionBlockDepth 2 (fun () ->
+                                block locals offset data (whileTarget :: shiftLoopsBy 2 loops) body)
                         finally
                             safeTableBounds.Clear()
 

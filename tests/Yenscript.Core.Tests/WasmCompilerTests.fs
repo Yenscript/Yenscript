@@ -10,6 +10,11 @@ module WasmCompilerTests =
         | Ok wat -> wat
         | Error errors -> failwithf "%A" errors
 
+    let private compileWatWithModules modules source =
+        match WasmCompiler.lowerWithPackagesAndModules Map.empty (Map.ofList modules) source with
+        | Ok ir -> WasmEmitter.emit ir
+        | Error errors -> failwithf "%A" errors
+
     let private normalizedWat (wat: string) =
         wat.Replace("\r\n", "\n")
         |> fun text -> Regex.Replace(text, @"(?m)^[ \t]*nop ;; ys:\d+:\d+[ \t]*\n?", "")
@@ -915,6 +920,125 @@ fn main() {
     }
 }
 """
+
+    [<Fact>]
+    let ``named-function inliner handles loops and early returns`` () =
+        let flowSource =
+            """
+fn find(n: int): int {
+    var i: int = 0;
+    while (i < n) {
+        if (i == 5) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+"""
+
+        let sumSource =
+            """
+fn sumTo(n: int): int {
+    var total: int = 0;
+    for (var i: int = 0; i < n; i += 1) { total += i; }
+    return total;
+}
+"""
+
+        let wat =
+            compileWatWithModules
+                [ "flow.ys", flowSource; "sums.ys", sumSource ]
+                """
+using module "flow.ys" as flow;
+using module "sums.ys" as sums;
+from flow import find;
+from sums import sumTo;
+export fn findCall(n: int): int { return find(n); }
+export fn sumCall(n: int): int { return sumTo(n); }
+fn main() { }
+"""
+            |> normalizedWat
+
+        let findCall = Regex.Match(wat, @"(?s)\(func \$f\d+_findCall\b.*?\n  \)")
+        Assert.True(findCall.Success)
+        Assert.Contains("loop", findCall.Value)
+        Assert.Contains("br ", findCall.Value)
+        Assert.DoesNotContain("call $f", findCall.Value)
+
+        let sumCall = Regex.Match(wat, @"(?s)\(func \$f\d+_sumCall\b.*?\n  \)")
+        Assert.True(sumCall.Success)
+        Assert.Contains("loop", sumCall.Value)
+        Assert.DoesNotContain("call $f", sumCall.Value)
+
+    [<Fact>]
+    let ``named-function inliner skips recursive SCCs`` () =
+        let recursiveSource =
+            """
+fn fact(n: int): int {
+    if (n <= 1) { return 1; }
+    return n * fact(n - 1);
+}
+fn ping(n: int): int {
+    if (n <= 0) { return 0; }
+    return pong(n - 1);
+}
+fn pong(n: int): int { return ping(n); }
+"""
+
+        let wat =
+            compileWatWithModules
+                [ "recursive.ys", recursiveSource ]
+                """
+using module "recursive.ys" as recursive;
+from recursive import fact;
+from recursive import ping;
+export fn factCall(n: int): int { return fact(n); }
+export fn pingCall(n: int): int { return ping(n); }
+fn main() { }
+"""
+            |> normalizedWat
+
+        let factCall = Regex.Match(wat, @"(?s)\(func \$f\d+_factCall\b.*?\n  \)")
+        Assert.True(factCall.Success)
+        Assert.Matches(@"call \$f\d+_fact\b", factCall.Value)
+        Assert.DoesNotContain("i32.const 1", factCall.Value)
+
+        let pingCall = Regex.Match(wat, @"(?s)\(func \$f\d+_pingCall\b.*?\n  \)")
+        Assert.True(pingCall.Success)
+        Assert.Matches(@"call \$f\d+_ping\b", pingCall.Value)
+        Assert.DoesNotContain("i32.const 0", pingCall.Value)
+
+    [<Fact>]
+    let ``range analysis proves affine table bounds and non-zero loop starts`` () =
+        let proven =
+            """
+fn main() {
+    const t: table<int> = {1, 2, 3};
+    var i: int = 0;
+    if (i >= 0 && i + 1 <= t.Length) { const a: int = t:GetUnchecked(i); }
+    if (i > -1 && 2 * i < t.Length) { const b: int = t:GetUnchecked(i); }
+    if (i >= 0 && i <= t.Length - 1) { const c: int = t:GetUnchecked(i); }
+    i += 1;
+    for (var j: int = 1; j < t.Length; j += 1) { const d: int = t:GetUnchecked(j); }
+    for (var k: int = 0; k + 1 <= t.Length; k += 1) { const e: int = t:GetUnchecked(k); }
+}
+"""
+
+        match WasmCompiler.compile proven with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+        let insufficient =
+            """
+fn main() {
+    const t: table<int> = {1, 2, 3};
+    var i: int = 0;
+    if (i >= 0 && i <= t.Length) { const x: int = t:GetUnchecked(i); }
+}
+"""
+
+        match WasmCompiler.compile insufficient with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E227")
+        | Ok _ -> failwith "Expected E227 when the upper bound is not strict"
 
     [<Fact>]
     let ``manual ownership GetView is a borrow`` () =

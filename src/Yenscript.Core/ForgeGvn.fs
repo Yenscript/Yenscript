@@ -64,6 +64,8 @@ module ForgeGvn =
                 let scratchType =
                     match firstValue.Kind with
                     | ForgeValues.Numeric(numericType, _) -> numericType
+                    | ForgeValues.ReinterpretValue(_, targetType) -> targetType
+                    | ForgeValues.StringEqualResult -> ValType.I32
                     | _ -> ValType.I32
 
                 let scratchLocal =
@@ -85,12 +87,20 @@ module ForgeGvn =
                     firstBlock.ListPath
                     (firstBlock.StartIndex + firstValue.InstructionIndex + 1, 0, [ LocalTee scratchLocal ])
 
-                addEdit
-                    duplicateBlock.ListPath
-                    (duplicateBlock.StartIndex + duplicateValue.InstructionIndex
-                     - candidate.OperandCount,
-                     candidate.OperandCount + 1,
-                     [ LocalGet scratchLocal ])
+                if candidate.RemoveOperands then
+                    addEdit
+                        duplicateBlock.ListPath
+                        (duplicateBlock.StartIndex + duplicateValue.InstructionIndex
+                         - candidate.OperandCount,
+                         candidate.OperandCount + 1,
+                         [ LocalGet scratchLocal ])
+                else
+                    addEdit
+                        duplicateBlock.ListPath
+                        (duplicateBlock.StartIndex + duplicateValue.InstructionIndex,
+                         1,
+                         [ for operandType in candidate.OperandTypes -> Drop operandType ]
+                         @ [ LocalGet scratchLocal ])
 
                 let mutable body = function'.Body
 

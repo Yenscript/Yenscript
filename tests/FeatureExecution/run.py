@@ -68,6 +68,11 @@ CASES = [
         True,
     ),
     (
+        "inlining_control_flow.ys",
+        ["5", "-1", "15", "2"],
+        True,
+    ),
+    (
         "optimizations.ys",
         [
             "2",

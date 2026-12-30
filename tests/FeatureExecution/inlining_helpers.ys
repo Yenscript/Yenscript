@@ -1,0 +1,21 @@
+fn find(n: int): int {
+    var i: int = 0;
+    while (i < n) {
+        if (i == 5) { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn sumTo(n: int): int {
+    var total: int = 0;
+    for (var i: int = 0; i < n; i += 1) { total += i; }
+    return total;
+}
+
+fn firstEven(n: int): int {
+    for (var i: int = 0; i < n; i += 1) {
+        if (i % 2 == 0 && i > 0) { return i; }
+    }
+    return -1;
+}

@@ -1,0 +1,13 @@
+using package system;
+from system import *;
+using module "inlining_helpers.ys" as helpers;
+from helpers import find;
+from helpers import sumTo;
+from helpers import firstEven;
+
+fn main() {
+    console:print(convert:intToString(find(10)));
+    console:print(convert:intToString(find(3)));
+    console:print(convert:intToString(sumTo(6)));
+    console:print(convert:intToString(firstEven(9)));
+}
