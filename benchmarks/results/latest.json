@@ -2,14 +2,14 @@
   "repeats": 3,
   "warmups": 1,
   "environment": {
-    "timestamp_utc": "2026-12-23T16:18:55.050236+00:00",
+    "timestamp_utc": "2026-12-30T12:31:33.931700+00:00",
     "platform": "Windows-10-10.0.19045-SP0",
     "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
     "processor_count": 12,
-    "compiler": "E:\\Repos\\Yenscript\\dist\\yenscriptc.exe",
-    "compiler_sha256": "b74dac71ca3d910fecf5ec08d7ba4104709e11145c4b1b218ff027b27d7b6f4a",
+    "compiler": "dotnet E:\\Repos\\Yenscript\\src\\Yenscript.Cli\\bin\\Release\\net9.0\\yenscriptc.dll",
+    "compiler_sha256": "634c36917ef7f68ee8acb83d0dcebfa84b29db4dab6505f4f6fa3afbd81d2bc8",
     "yenrun": "E:\\Repos\\Yenscript\\dist\\yenrun.exe",
-    "yenrun_sha256": "72c33c478388ceb1f4faeb998220f4817882a65ca586c3dafb620e860a096068",
+    "yenrun_sha256": "e32874fc749cdd4c87abc53588aa1410c07bf64db020e750d408d57b0a1c29a5",
     "dotnet_version": "10.0.402",
     "fuel": 100000000000,
     "max_memory_mib": 512
@@ -18,146 +18,146 @@
     {
       "name": "arith",
       "checksum": "745000007",
-      "yenscript_seconds": 0.23047499999665888,
-      "csharp_seconds": 0.07843879999927594,
-      "csharp_to_yenscript": 0.34033539429618415,
+      "yenscript_seconds": 0.24835890000031213,
+      "csharp_seconds": 0.08622830000058457,
+      "csharp_to_yenscript": 0.3471923091963936,
       "yenscript_runs": [
-        0.22823179999977583,
-        0.23399769999741693,
-        0.23047499999665888
+        0.24835890000031213,
+        0.25456670000130543,
+        0.2426895999997214
       ],
       "csharp_runs": [
-        0.07862569999997504,
-        0.07843879999927594,
-        0.07711569999810308
+        0.08846730000004754,
+        0.08622830000058457,
+        0.08094419999906677
       ],
-      "yenscript_compile_seconds": 0.26217650000035064
+      "yenscript_compile_seconds": 1.659285899999304
     },
     {
       "name": "fib",
       "checksum": "63245986",
-      "yenscript_seconds": 0.5599293000013859,
-      "csharp_seconds": 0.30963030000202707,
-      "csharp_to_yenscript": 0.5529810638615638,
+      "yenscript_seconds": 0.5994649000003847,
+      "csharp_seconds": 0.3098355000001902,
+      "csharp_to_yenscript": 0.5168534471325867,
       "yenscript_runs": [
-        0.5865574000017659,
-        0.5563905999988492,
-        0.5599293000013859
+        0.6499205000000075,
+        0.5994649000003847,
+        0.5908194000003277
       ],
       "csharp_runs": [
-        0.30963030000202707,
-        0.3217021999989811,
-        0.30383940000319853
+        0.3098355000001902,
+        0.32416190000003553,
+        0.30824829999983194
       ],
-      "yenscript_compile_seconds": 0.3257411000013235
+      "yenscript_compile_seconds": 1.4915826000014931
     },
     {
       "name": "sort",
       "checksum": "498314096",
-      "yenscript_seconds": 0.16619670000000042,
-      "csharp_seconds": 0.04283459999714978,
-      "csharp_to_yenscript": 0.2577343593293349,
+      "yenscript_seconds": 0.1565983000000415,
+      "csharp_seconds": 0.04233409999869764,
+      "csharp_to_yenscript": 0.27033562943331074,
       "yenscript_runs": [
-        0.165237100001832,
-        0.16619670000000042,
-        0.1693691000000399
+        0.1565983000000415,
+        0.1542822999999771,
+        0.15854479999870819
       ],
       "csharp_runs": [
-        0.04283459999714978,
-        0.0440221000026213,
-        0.04270929999984219
+        0.04186990000016522,
+        0.04296450000038021,
+        0.04233409999869764
       ],
-      "yenscript_compile_seconds": 0.351723600000696
+      "yenscript_compile_seconds": 1.4306699999997363
     },
     {
       "name": "map_int",
       "checksum": "999046507",
-      "yenscript_seconds": 0.22241980000035255,
-      "csharp_seconds": 0.04360330000054091,
-      "csharp_to_yenscript": 0.19604055034880796,
+      "yenscript_seconds": 0.1668061000000307,
+      "csharp_seconds": 0.05118670000047132,
+      "csharp_to_yenscript": 0.3068634780170623,
       "yenscript_runs": [
-        0.22904790000029607,
-        0.22108599999774015,
-        0.22241980000035255
+        0.1664708000007522,
+        0.16941709999991872,
+        0.1668061000000307
       ],
       "csharp_runs": [
-        0.04597559999820078,
-        0.04347599999891827,
-        0.04360330000054091
+        0.05118670000047132,
+        0.044669699998848955,
+        0.05635930000062217
       ],
-      "yenscript_compile_seconds": 0.3216236999978719
+      "yenscript_compile_seconds": 1.4553534000006039
     },
     {
       "name": "map_string",
       "checksum": "999899867",
-      "yenscript_seconds": 0.20187580000128946,
-      "csharp_seconds": 0.11012230000051204,
-      "csharp_to_yenscript": 0.5454952995842426,
+      "yenscript_seconds": 0.2369444999985717,
+      "csharp_seconds": 0.11390620000020135,
+      "csharp_to_yenscript": 0.4807294535255639,
       "yenscript_runs": [
-        0.23484319999988656,
-        0.19784920000165584,
-        0.20187580000128946
+        0.33973190000142495,
+        0.2369444999985717,
+        0.19502320000174223
       ],
       "csharp_runs": [
-        0.11012230000051204,
-        0.11622239999996964,
-        0.10952480000196374
+        0.1324830000012298,
+        0.1088779000001523,
+        0.11390620000020135
       ],
-      "yenscript_compile_seconds": 0.30397240000093007
+      "yenscript_compile_seconds": 2.4892098999989685
     },
     {
       "name": "set_int",
       "checksum": "142858",
-      "yenscript_seconds": 0.3184846000003745,
-      "csharp_seconds": 0.056720900000073016,
-      "csharp_to_yenscript": 0.1780962093614772,
+      "yenscript_seconds": 0.29862540000067384,
+      "csharp_seconds": 0.06955159999961325,
+      "csharp_to_yenscript": 0.2329058412293673,
       "yenscript_runs": [
-        0.3184846000003745,
-        0.30275470000196947,
-        0.31868150000082096
+        0.29862540000067384,
+        0.3194278999999369,
+        0.2939371000011306
       ],
       "csharp_runs": [
-        0.055186900000990136,
-        0.05907130000196048,
-        0.056720900000073016
+        0.06430150000051071,
+        0.07320079999954032,
+        0.06955159999961325
       ],
-      "yenscript_compile_seconds": 0.3606060999991314
+      "yenscript_compile_seconds": 1.5463761000009981
     },
     {
       "name": "string_builder",
       "checksum": "126097000",
-      "yenscript_seconds": 0.15514679999978398,
-      "csharp_seconds": 0.07809220000126516,
-      "csharp_to_yenscript": 0.5033439297579705,
+      "yenscript_seconds": 0.16481999999996333,
+      "csharp_seconds": 0.07580310000048485,
+      "csharp_to_yenscript": 0.45991445213263993,
       "yenscript_runs": [
-        0.15668830000140588,
-        0.15460330000132672,
-        0.15514679999978398
+        0.16481999999996333,
+        0.16194379999978992,
+        0.18303080000077898
       ],
       "csharp_runs": [
-        0.07576999999946565,
-        0.07861770000090473,
-        0.07809220000126516
+        0.07551380000040808,
+        0.09572619999926246,
+        0.07580310000048485
       ],
-      "yenscript_compile_seconds": 0.19640240000080667
+      "yenscript_compile_seconds": 2.431680799998503
     },
     {
       "name": "allocations",
       "checksum": "9780000",
-      "yenscript_seconds": 0.20853790000182926,
-      "csharp_seconds": 0.05386709999947925,
-      "csharp_to_yenscript": 0.25830844177008944,
+      "yenscript_seconds": 0.2009765000002517,
+      "csharp_seconds": 0.0574694000006275,
+      "csharp_to_yenscript": 0.28595084500205514,
       "yenscript_runs": [
-        0.20853790000182926,
-        0.21301559999847086,
-        0.20068040000114706
+        0.23693110000021989,
+        0.2009765000002517,
+        0.20042900000044028
       ],
       "csharp_runs": [
-        0.051367000000027474,
-        0.05669100000159233,
-        0.05386709999947925
+        0.05705360000138171,
+        0.05781800000113435,
+        0.0574694000006275
       ],
-      "yenscript_compile_seconds": 0.8990665000019362
+      "yenscript_compile_seconds": 2.5998459000002185
     }
   ]
 }

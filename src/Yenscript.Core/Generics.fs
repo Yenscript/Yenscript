@@ -357,20 +357,29 @@ module Generics =
             nextSpecialization <- nextSpecialization + 1
             name
 
+        let typeKeyCache = Dictionary<TypeRef, string>(HashIdentity.Structural)
+
         let rec typeKey (typeRef: TypeRef) =
-            match typeRef with
-            | NamedType path -> String.concat "." path
-            | AppliedType(path, arguments) ->
-                String.concat "." path
-                + "<"
-                + (arguments |> List.map typeKey |> String.concat ",")
-                + ">"
-            | TableType element -> "table<" + typeKey element + ">"
-            | MapType(key, value) -> "map<" + typeKey key + "," + typeKey value + ">"
-            | SetType element -> "set<" + typeKey element + ">"
-            | OptionType element -> "option<" + typeKey element + ">"
-            | SliceType element -> "slice<" + typeKey element + ">"
-            | ResultType(ok, error) -> "result<" + typeKey ok + "," + typeKey error + ">"
+            match typeKeyCache.TryGetValue typeRef with
+            | true, key -> key
+            | _ ->
+                let key =
+                    match typeRef with
+                    | NamedType path -> String.concat "." path
+                    | AppliedType(path, arguments) ->
+                        String.concat "." path
+                        + "<"
+                        + (arguments |> List.map typeKey |> String.concat ",")
+                        + ">"
+                    | TableType element -> "table<" + typeKey element + ">"
+                    | MapType(key, value) -> "map<" + typeKey key + "," + typeKey value + ">"
+                    | SetType element -> "set<" + typeKey element + ">"
+                    | OptionType element -> "option<" + typeKey element + ">"
+                    | SliceType element -> "slice<" + typeKey element + ">"
+                    | ResultType(ok, error) -> "result<" + typeKey ok + "," + typeKey error + ">"
+
+                typeKeyCache.[typeRef] <- key
+                key
 
         let unitOf key =
             match units.TryGetValue key with

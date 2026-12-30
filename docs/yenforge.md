@@ -27,9 +27,9 @@ The compiler uses `YenForge.defaultOptions` (`O3`).
 | `ssa-value-numbering` | apply safe GVN candidates with scratch-local materialization |  | yes | yes |
 
 `O0` bypasses optimization. `O3` is the compiler default and runs the SSA GVN
-phase for functions up to 512 instructions with at most 8 transformations per
-function. `O2` is the conservative fallback with a 128-instruction GVN budget
-and at most 4 transformations per function. `O1` runs only CSE and peephole.
+phase for functions up to 2048 instructions with at most 16 transformations per
+function. `O2` is the conservative fallback with a 512-instruction GVN budget
+and at most 8 transformations per function. `O1` runs only CSE and peephole.
 
 Every Wasm IR phase reports `OptimizationPhaseMetrics` with instruction counts
 before and after. `WasmOptimizer.optimizeFunctionWithMetrics` and
@@ -114,8 +114,8 @@ safe candidates:
 - updates the original structured instruction tree through `ListPath`
   (nested paths are edited from deepest to shallowest so parent insertions do
   not shift child paths);
-- iterates while safe candidates remain, bounded by the selected budget (4 for
-  `O2`, 8 for `O3`);
+- iterates while safe candidates remain, bounded by the selected budget (8 for
+  `O2`, 16 for `O3`);
 - returns the transformed function and applied-change count.
 
 ### Analysis metrics
@@ -127,12 +127,13 @@ per-function report.
 
 ## Current limitations
 
-- CSE/GVN works on a conservative numeric subset and is not yet global SSA GVN
+- CSE/GVN covers `i32` and `f32` numeric operations, including duplicates in the
+  same block, and is not yet global SSA GVN
   over all values.
 - Stack values are resolved inside a single CFG block; cross-block stack values
   and loop PHIs are not fully modeled.
-- The SSA GVN phase is enabled in default `O3` (512 instructions / 8 changes)
-  and conservative `O2` (128 instructions / 4 changes); larger functions are
+- The SSA GVN phase is enabled in default `O3` (2048 instructions / 16 changes)
+  and conservative `O2` (512 instructions / 8 changes); larger functions are
   skipped by this first budget-based GVN.
 - Full inter-module LTO with loops/recursion is not present; the compiler has
   conservative function inlining and reachability pruning.

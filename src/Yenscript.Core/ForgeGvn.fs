@@ -61,9 +61,14 @@ module ForgeGvn =
             | Some firstBlock, Some duplicateBlock ->
                 let scratchIndex = function'.Signature.Parameters.Length + function'.Locals.Length
 
+                let scratchType =
+                    match firstValue.Kind with
+                    | ForgeValues.Numeric(numericType, _) -> numericType
+                    | _ -> ValType.I32
+
                 let scratchLocal =
                     { Index = scratchIndex
-                      Type = ValType.I32 }
+                      Type = scratchType }
 
                 let edits =
                     System.Collections.Generic.Dictionary<int list, ResizeArray<int * int * WasmInstruction list>>()

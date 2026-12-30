@@ -64,8 +64,8 @@ module YenForge =
 
             let instructionLimit, maxChanges =
                 match options.Level with
-                | OptimizationLevel.O2 -> 128, 4
-                | OptimizationLevel.O3 -> 512, 8
+                | OptimizationLevel.O2 -> 512, 8
+                | OptimizationLevel.O3 -> 2048, 16
                 | _ -> 0, 0
 
             let transformed, after =

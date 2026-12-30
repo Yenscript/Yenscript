@@ -128,12 +128,13 @@ module ForgeValueNumbering =
                 match Map.tryFind firstValueId valueById, Map.tryFind number.ValueId valueById with
                 | Some firstValue, Some duplicateValue ->
                     match firstValue.Kind, duplicateValue.Kind with
-                    | ForgeValues.Numeric(ValType.I32, _), ForgeValues.Numeric(ValType.I32, _) when
-                        firstValue.Operands.Length = duplicateValue.Operands.Length
+                    | ForgeValues.Numeric(firstType, _), ForgeValues.Numeric(duplicateType, _) when
+                        firstType = duplicateType
+                        && (firstType = ValType.I32 || firstType = ValType.F32)
+                        && firstValue.Operands.Length = duplicateValue.Operands.Length
                         && firstValue.Operands.Length >= 1
                         && firstValue.Operands.Length <= 2
                         && firstValue.Operands |> List.forall Option.isSome
-                        && duplicateValue.BlockId <> firstValue.BlockId
                         && (dominators.[duplicateValue.BlockId] |> Set.contains firstValue.BlockId)
                         ->
                         match Map.tryFind duplicateValue.BlockId blocks with

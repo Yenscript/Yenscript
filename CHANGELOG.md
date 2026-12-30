@@ -35,6 +35,15 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- YenForge GVN now covers `i32` and `f32` numeric operations, including
+  same-block duplicates. The default `O3` budget rises to 2048 instructions /
+  16 changes; conservative `O2` uses 512 instructions / 8 changes.
+- Generic specialization memoizes type-key strings per compilation, reducing
+  repeated key construction in generic-heavy code; monomorphization still emits
+  ordinary declarations with no runtime generic metadata or dispatch.
+- Integer map/set hashing computes its multiplicative mix once per operation.
+  The `map_string` benchmark now uses automatic ownership so the complete
+  benchmark suite can run on the current compiler.
 - Pipeline operator `|>` (left-associative, lowest precedence) that forwards
   its left operand as the first argument of the next stage.
 - Inline short lambdas (`\x: int => expression`) with mandatory parameter
@@ -165,9 +174,9 @@ compiler; see [roadmap.md](roadmap.md).
   `LocalGet`, preserving structured Wasm IR paths.
 - JSON runtime helpers are now emitted only when the IR actually references a
   JSON host symbol; importing `system` no longer links the JSON parser into WAT.
-  `ssa-value-numbering` is now enabled at default `O3` with a 512-instruction
-  function budget and eight transformations per function; `O2` keeps the
-  conservative 128-instruction / four-change fallback. `WasmCompiler.lowerWithOptions`
+  `ssa-value-numbering` is now enabled at default `O3` with a 2048-instruction
+  function budget and sixteen transformations per function; `O2` keeps the
+  conservative 512-instruction / eight-change fallback. `WasmCompiler.lowerWithOptions`
   exposes explicit optimization levels.
 - Refreshed the README, YenForge reference, roadmap, v0.2 checklist, language
   and package notes, and benchmark documentation for the current optimizer,

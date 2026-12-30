@@ -9,8 +9,8 @@ WABT `wat2wasm` binary embedded in it.
 
 Optimization is organized through the [YenForge](docs/yenforge.md) pipeline. `O3` is the
 default (`structured-cse`, `peephole`, `dead-write-elimination`, and
-`ssa-value-numbering` for functions up to 512 instructions). `O2` is the conservative
-fallback with a 128-instruction GVN budget. The SSA phase is built on `ForgeCfg`,
+`ssa-value-numbering` for functions up to 2048 instructions). `O2` is the conservative
+fallback with a 512-instruction GVN budget. The SSA phase is built on `ForgeCfg`,
 `ForgeUseDef`, `ForgeSsa`, `ForgeValues`, `ForgeValueNumbering` and `ForgeGvn`.
 `O0` bypasses optimization. `WasmCompiler.lowerWithOptions` lets embedders choose a
 `YenForge` level explicitly.

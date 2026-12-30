@@ -309,7 +309,7 @@ def main() -> int:
         "processor": platform.processor(),
         "processor_count": os.cpu_count(),
         "compiler": " ".join(compiler_command),
-        "compiler_sha256": sha256(compiler) if args.compiler_dll is None else "",
+        "compiler_sha256": sha256(args.compiler_dll if args.compiler_dll is not None else compiler),
         "yenrun": str(yenrun),
         "yenrun_sha256": sha256(yenrun),
         "dotnet_version": dotnet_version,

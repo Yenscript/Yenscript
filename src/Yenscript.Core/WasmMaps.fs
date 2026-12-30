@@ -76,11 +76,20 @@ let functions =
     (local $start i32)
     (local $state i32)
     (local $storedKey i32)
+    (local $h i32)
     (if (i32.eqz (local.get $m)) (then (return (i32.const -1))))
     (local.set $cap (i32.load offset=4 (local.get $m)))
     (local.set $slots (i32.load offset=8 (local.get $m)))
     (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
-    (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $cap)))
+    (if (i32.eqz (local.get $kind))
+      (then
+        (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
+        (local.set $index
+          (i32.and
+            (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16)))
+            (i32.sub (local.get $cap) (i32.const 1)))))
+      (else
+        (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $cap)))))
     (local.set $start (local.get $index))
     (block $done
       (loop $loop
@@ -144,6 +153,7 @@ let functions =
     (local $key i32)
     (local $value i32)
     (local $index i32)
+    (local $h i32)
     (local.set $oldCap (i32.load offset=4 (local.get $m)))
     (local.set $oldSlots (i32.load offset=8 (local.get $m)))
     (local.set $oldKeys (i32.add (local.get $oldSlots) (i32.mul (local.get $oldCap) (i32.const 4))))
@@ -163,7 +173,16 @@ let functions =
               (i32.load (i32.add (local.get $oldKeys) (i32.mul (local.get $i) (i32.const 4)))))
             (local.set $value
               (i32.load (i32.add (local.get $oldValues) (i32.mul (local.get $i) (i32.const 4)))))
-            (local.set $index (call $map_hash_key (local.get $kind) (local.get $key) (local.get $newCap)))
+            (if (i32.eqz (local.get $kind))
+              (then
+                (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
+                (local.set $index
+                  (i32.and
+                    (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16)))
+                    (i32.sub (local.get $newCap) (i32.const 1)))))
+              (else
+                (local.set $index
+                  (call $map_hash_key (local.get $kind) (local.get $key) (local.get $newCap)))))
             (block $found
               (loop $findLoop
                 (br_if $found
@@ -565,8 +584,8 @@ let functions =
     (local $firstTomb i32)
     (local $state i32)
     (local $storedKey i32)
+    (local $h i32)
     (if (i32.eqz (local.get $m)) (then unreachable))
-    (i32.store offset=20 (local.get $m) (i32.const 0))
     (i32.store offset=16 (local.get $m) (local.get $retain))
     (local.set $cap (i32.load offset=4 (local.get $m)))
     (local.set $used (i32.load offset=12 (local.get $m)))
@@ -578,11 +597,10 @@ let functions =
     (local.set $slots (i32.load offset=8 (local.get $m)))
     (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
     (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
     (local.set $index
       (i32.and
-        (i32.xor
-          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
-          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16)))
         (i32.sub (local.get $cap) (i32.const 1))))
     (local.set $start (local.get $index))
     (local.set $firstTomb (i32.const -1))
@@ -664,16 +682,16 @@ let functions =
     (local $start i32)
     (local $state i32)
     (local $storedKey i32)
+    (local $h i32)
     (if (i32.eqz (local.get $m)) (then unreachable))
     (local.set $cap (i32.load offset=4 (local.get $m)))
     (local.set $slots (i32.load offset=8 (local.get $m)))
     (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
     (local.set $values (i32.add (local.get $keys) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
     (local.set $index
       (i32.and
-        (i32.xor
-          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
-          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16)))
         (i32.sub (local.get $cap) (i32.const 1))))
     (local.set $start (local.get $index))
     (block $done
@@ -712,15 +730,15 @@ let functions =
     (local $start i32)
     (local $state i32)
     (local $storedKey i32)
+    (local $h i32)
     (if (i32.eqz (local.get $m)) (then (return (i32.const 0))))
     (local.set $cap (i32.load offset=4 (local.get $m)))
     (local.set $slots (i32.load offset=8 (local.get $m)))
     (local.set $keys (i32.add (local.get $slots) (i32.mul (local.get $cap) (i32.const 4))))
+    (local.set $h (i32.mul (local.get $key) (i32.const 0x9e3779b1)))
     (local.set $index
       (i32.and
-        (i32.xor
-          (i32.mul (local.get $key) (i32.const 0x9e3779b1))
-          (i32.shr_u (i32.mul (local.get $key) (i32.const 0x9e3779b1)) (i32.const 16)))
+        (i32.xor (local.get $h) (i32.shr_u (local.get $h) (i32.const 16)))
         (i32.sub (local.get $cap) (i32.const 1))))
     (local.set $start (local.get $index))
     (block $done

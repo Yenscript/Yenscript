@@ -462,6 +462,32 @@ module WasmIrTests =
         )
 
     [<Fact>]
+    let ``YenForge GVN covers f32 values and same-block duplicates`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "export fn calc(a: float, b: float): float { const x: float = a + b; const y: float = a + b; return x + y; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let calc = ir.Functions |> List.find (fun function' -> function'.Name = "calc")
+        let ssa = calc |> ForgeUseDef.analyze |> ForgeSsa.build
+        let values = ForgeValues.analyzeWithSsa calc ssa
+        let numbered = ForgeValueNumbering.number values
+
+        Assert.True(numbered.Redundant >= 1)
+
+        Assert.True(
+            ForgeValueNumbering.eliminationCandidates calc values numbered
+            |> List.isEmpty
+            |> not
+        )
+
+        let transformed, changes = ForgeGvn.eliminateWithLimit 4 calc
+        Assert.True(changes >= 1)
+        Assert.True(transformed.Locals |> List.exists (fun local -> local.Type = ValType.F32))
+
+    [<Fact>]
     let ``ForgeCfg builds blocks and dominators for structured control flow`` () =
         let ir =
             WasmCompiler.lower
