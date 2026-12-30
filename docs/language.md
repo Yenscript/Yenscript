@@ -1130,8 +1130,11 @@ function or record with no runtime type metadata, boxing, or generic Wasm ABI.
 Recursive instantiations reuse the same specialization. Generic declarations
 may appear in source files, `.ys` modules, and `.ysp` package code; generated
 specializations are emitted into the defining module/package and can be called
-through normal imports. The total number of specializations is bounded
-(`E206`), and a wrong type-argument count is `E110`.
+through normal imports. Import the generic base name (`identity`, `Box`) before
+using `identity::<int>` or `Box<int>`; generated specializations count as usage
+of that imported name, and package-qualified calls such as
+`pkg:identity::<int>(...)` require the same explicit import. The total number of
+specializations is bounded (`E206`), and a wrong type-argument count is `E110`.
 
 Generic variants and enums are not supported and report `E204`. Exported
 generic functions are rejected (`E207`); export a concrete non-generic wrapper

@@ -326,11 +326,29 @@ module StrictAnalysis =
     let private collectIdentifiers (syntax: CompilationUnit) =
         let identifiers = HashSet<string>(StringComparer.OrdinalIgnoreCase)
 
+        let genericBaseName (name: string) =
+            if name.StartsWith("$g$", StringComparison.Ordinal) then
+                let rest = name.Substring(3)
+
+                match rest.IndexOf('$') with
+                | -1 when rest.Length > 0 -> Some rest
+                | index when index > 0 -> Some(rest.Substring(0, index))
+                | _ -> None
+            else
+                None
+
+        let addIdentifier (name: string) =
+            identifiers.Add(name) |> ignore
+
+            match genericBaseName name with
+            | Some baseName -> identifiers.Add(baseName) |> ignore
+            | None -> ()
+
         let rec addTypeRef (typeRef: TypeRef) =
             match typeRef with
-            | NamedType path -> path |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+            | NamedType path -> path |> List.iter addIdentifier
             | AppliedType(path, arguments) ->
-                path |> List.iter (fun name -> identifiers.Add(name) |> ignore)
+                path |> List.iter addIdentifier
                 arguments |> List.iter addTypeRef
             | TableType element -> addTypeRef element
             | MapType(key, value) ->
@@ -351,7 +369,7 @@ module StrictAnalysis =
             | Text _
             | Boolean _
             | Null -> ()
-            | Name name -> identifiers.Add(name) |> ignore
+            | Name name -> addIdentifier name
             | TypeApplication(target, _) -> addExpr target
             | Member(receiver, name) ->
                 addExpr receiver
@@ -361,6 +379,7 @@ module StrictAnalysis =
                 arguments |> List.iter addExpr
             | ColonCall(receiver, name, arguments) ->
                 addExpr receiver
+                addIdentifier name
                 arguments |> List.iter addExpr
             | OptionalMember(receiver, _) -> addExpr receiver
             | OptionalColonCall(receiver, _, arguments) ->
@@ -393,7 +412,7 @@ module StrictAnalysis =
 
                 defaultArm |> Option.iter addExpr
             | RecordLiteral(name, fields) ->
-                identifiers.Add(name) |> ignore
+                addIdentifier name
                 fields |> List.iter (fun (_, value) -> addExpr value)
             | Lambda(parameters, body) ->
                 for (name, typeRef) in parameters do

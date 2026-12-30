@@ -41,6 +41,13 @@ compiler; see [roadmap.md](roadmap.md).
 - DAOP now weaves direct `table:GetUnchecked` / `table:SetUnchecked` calls as
   `Read` / `Write`; `afterThrowing` on these deliberately precheck-free join
   points is rejected with `E238`.
+- Date/time arithmetic (`addSeconds`, `addDays`, `addDuration`, and offset
+  conversion) now uses split day/second fields and works beyond 2038; the
+  i32-epoch APIs remain explicitly bounded and the negative-day epoch
+  calculation no longer overflows its intermediate multiplication.
+- Imported generic functions/records and qualified `alias:function` calls now
+  count as used for `E222`, so generic imports from modules and packages no
+  longer produce false unused-import warnings.
 
 ### Added
 

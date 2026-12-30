@@ -1,0 +1,14 @@
+using package system;
+from system import *;
+using module "generic_import_module.ys" as gm;
+using package "generic_import_pkg" as gp;
+from gm import mIdentity, makeMBox, MBox;
+from gp import pIdentity, makePBox, PBox;
+
+fn main() {
+    const a: int = gm:mIdentity::<int>(3);
+    const mb: MBox<int> = makeMBox::<int>(4);
+    const b: int = pIdentity::<int>(5);
+    const pb: PBox<int> = makePBox::<int>(6);
+    console:print(convert:intToString(a + mb.value + b + pb.value));
+}

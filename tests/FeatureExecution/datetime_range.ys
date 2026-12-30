@@ -1,0 +1,34 @@
+using package system;
+from system import *;
+using package operating_system as os;
+from os import *;
+
+fn dateTimeOf(value: result<DateTime, InvalidDateTime>): DateTime {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return DateTime { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
+}
+
+fn main() {
+    const epochMax: DateTime = dateTimeFromEpochSeconds(2147483647);
+    const epochMin: DateTime = dateTimeFromEpochSeconds(-2147483648);
+    console:print(formatIso(epochMax));
+    console:print(formatIso(epochMin));
+    console:print(convert:intToString(epochSecondsFromDateTime(epochMax)));
+    console:print(convert:intToString(epochSecondsFromDateTime(epochMin)));
+
+    const future: DateTime = dateTimeOf(parseIso("2100-03-01T12:00:00Z"));
+    console:print(formatIso(addDays(future, 365)));
+    console:print(formatIso(addSeconds(future, 60)));
+
+    const crossing: DateTime = dateTimeOf(parseIso("2038-01-19T03:14:07Z"));
+    console:print(formatIso(addSeconds(crossing, 1)));
+
+    const beforeDst: DateTime = dateTimeOf(parseIso("2040-03-11T01:30:00Z"));
+    const afterDst: DateTime = dateTimeOf(parseIso("2040-03-11T03:30:00Z"));
+    const beforeOffset: DateTimeOffset = toDateTimeOffset(beforeDst, -18000);
+    const afterOffset: DateTimeOffset = toDateTimeOffset(afterDst, -14400);
+    console:print(formatIso(toUtcDateTime(beforeOffset)));
+    console:print(formatIso(toUtcDateTime(afterOffset)));
+}

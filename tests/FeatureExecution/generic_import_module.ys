@@ -1,0 +1,9 @@
+record MBox<T> { value: T; }
+
+fn mIdentity<T>(value: T): T {
+    return value;
+}
+
+fn makeMBox<T>(value: T): MBox<T> {
+    return MBox<T> { value: value };
+}

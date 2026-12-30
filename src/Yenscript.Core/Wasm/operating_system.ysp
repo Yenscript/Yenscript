@@ -219,23 +219,63 @@ fn dateTimeFromEpochSeconds(seconds: int): DateTime {
 
 fn epochSecondsFromDateTime(value: DateTime): int {
     const days: int = _daysFromCivil(value.year, value.month, value.day);
-    return days * 86400 + value.hour * 3600 + value.minute * 60 + value.second;
+    const daySecond: int = _secondOfDay(value);
+    if (days < 0) {
+        return (days + 1) * 86400 + (daySecond - 86400);
+    }
+    return days * 86400 + daySecond;
 }
 
 fn nowUtc(): DateTime {
     return dateTimeFromEpochSeconds(nowSeconds());
 }
 
-fn nowLocal(offsetSeconds: int): DateTime {
-    return dateTimeFromEpochSeconds(nowSeconds() + offsetSeconds);
+fn _secondOfDay(value: DateTime): int {
+    return value.hour * 3600 + value.minute * 60 + value.second;
+}
+
+fn _dateTimeFromDayAndSecond(days: int, daySecond: int): DateTime {
+    var normalizedDays: int = days;
+    var normalizedSecond: int = daySecond;
+    while (normalizedSecond < 0) {
+        normalizedSecond = normalizedSecond + 86400;
+        normalizedDays = normalizedDays - 1;
+    }
+    while (normalizedSecond >= 86400) {
+        normalizedSecond = normalizedSecond - 86400;
+        normalizedDays = normalizedDays + 1;
+    }
+    const date: Date = _civilFromDays(normalizedDays);
+    return DateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: normalizedSecond / 3600,
+        minute: (normalizedSecond % 3600) / 60,
+        second: normalizedSecond % 60
+    };
 }
 
 fn addSeconds(value: DateTime, seconds: int): DateTime {
-    return dateTimeFromEpochSeconds(epochSecondsFromDateTime(value) + seconds);
+    var dayDelta: int = seconds / 86400;
+    var secondDelta: int = seconds % 86400;
+    if (secondDelta < 0) {
+        dayDelta = dayDelta - 1;
+        secondDelta = secondDelta + 86400;
+    }
+    const days: int = _daysFromCivil(value.year, value.month, value.day) + dayDelta;
+    return _dateTimeFromDayAndSecond(days, _secondOfDay(value) + secondDelta);
 }
 
 fn addDays(value: DateTime, days: int): DateTime {
-    return addSeconds(value, days * 86400);
+    return _dateTimeFromDayAndSecond(
+        _daysFromCivil(value.year, value.month, value.day) + days,
+        _secondOfDay(value)
+    );
+}
+
+fn nowLocal(offsetSeconds: int): DateTime {
+    return addSeconds(nowUtc(), offsetSeconds);
 }
 
 fn addDuration(value: DateTime, duration: Duration): DateTime {

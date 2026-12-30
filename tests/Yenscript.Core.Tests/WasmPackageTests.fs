@@ -1,5 +1,6 @@
 namespace Yenscript.Core.Tests
 
+open System
 open System.Text.RegularExpressions
 open Xunit
 open Yenscript.Core
@@ -625,3 +626,67 @@ fn square(value: int): int { return value * value; }
         let calc = Regex.Match(wat, @"(?s)\(func \$f\d+_calc\b.*?\n  \)")
         Assert.True(calc.Success)
         Assert.Contains("_square", calc.Value)
+
+    [<Fact>]
+    let ``generic functions and records can be imported from modules`` () =
+        let moduleSource =
+            """
+record Box<T> { value: T; }
+fn identity<T>(value: T): T { return value; }
+fn makeBox<T>(value: T): Box<T> { return Box<T> { value: value }; }
+"""
+
+        let source =
+            """
+using module "generic.ys" as g;
+from g import identity, makeBox, Box;
+export fn test(): int {
+    const first: int = identity::<int>(7);
+    const second: int = g:identity::<int>(8);
+    const box: Box<int> = makeBox::<int>(9);
+    return first + second + box.value;
+}
+fn main() { }
+"""
+
+        let ir =
+            WasmCompiler.lowerWithPackagesAndModules Map.empty (Map.ofList [ "generic.ys", moduleSource ]) source
+            |> TestHelpers.unwrap
+
+        Assert.DoesNotContain(ir.Warnings, fun diagnostic -> diagnostic.Code = "E222")
+        Assert.Contains(ir.Functions, fun function' -> function'.Name = "test")
+
+        Assert.Contains(ir.Functions, fun function' -> function'.Name.StartsWith("$g$", StringComparison.Ordinal))
+
+    [<Fact>]
+    let ``generic functions and records can be imported from packages`` () =
+        let package =
+            """
+package genericpkg;
+version "1.0.0";
+record Box<T> { value: T; }
+fn identity<T>(value: T): T { return value; }
+fn makeBox<T>(value: T): Box<T> { return Box<T> { value: value }; }
+"""
+
+        let source =
+            """
+using package genericpkg as g;
+from g import identity, makeBox, Box;
+export fn test(): int {
+    const first: int = identity::<int>(7);
+    const second: int = g:identity::<int>(8);
+    const box: Box<int> = makeBox::<int>(9);
+    return first + second + box.value;
+}
+fn main() { }
+"""
+
+        let ir =
+            WasmCompiler.lowerWithPackages (Map.ofList [ "genericpkg", package ]) source
+            |> TestHelpers.unwrap
+
+        Assert.DoesNotContain(ir.Warnings, fun diagnostic -> diagnostic.Code = "E222")
+        Assert.Contains(ir.Functions, fun function' -> function'.Name = "test")
+
+        Assert.Contains(ir.Functions, fun function' -> function'.Name.StartsWith("$g$", StringComparison.Ordinal))

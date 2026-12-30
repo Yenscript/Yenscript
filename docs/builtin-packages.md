@@ -733,8 +733,19 @@ Calendar conversion is implemented in Yenscript with the civil-date algorithm;
 the host only supplies `nowSeconds`. There is no automatic timezone database in
 the package: local time uses an explicit offset, and invalid ISO input returns
 `InvalidDateTime { text }`.
-`nowSeconds` is i32 epoch seconds, so the full represented range is bounded by
-the 32-bit epoch.
+
+`DateTime` stores split civil fields, and `addSeconds`, `addDays`,
+`addDuration`, and offset conversion use day counts plus second-of-day. Those
+operations therefore work for dates after 2038 within the civil-date field
+range without going through i32 epoch seconds. The epoch APIs
+(`nowSeconds`, `dateTimeFromEpochSeconds`, `epochSecondsFromDateTime`) remain
+i32-based and are limited to `1901-12-13T20:45:52Z` through
+`2038-01-19T03:14:07Z`; `nowUtc` and `nowLocal` inherit that host-clock limit.
+`Duration.seconds` and `DateTimeOffset.offsetSeconds` are i32 seconds and
+duration arithmetic is checked, trapping on overflow. DST transitions are
+represented by explicit `DateTimeOffset` offsets, not an automatic timezone
+database. This version has no microsecond-precision `DateTime`/`Duration`
+fields; `sleepMicros` remains an optional follow-up.
 
 ### Argument parsing
 

@@ -1,0 +1,12 @@
+package generic_import_pkg;
+version "1.0.0";
+
+record PBox<T> { value: T; }
+
+fn pIdentity<T>(value: T): T {
+    return value;
+}
+
+fn makePBox<T>(value: T): PBox<T> {
+    return PBox<T> { value: value };
+}
