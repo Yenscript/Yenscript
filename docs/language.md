@@ -336,7 +336,8 @@ fn main() {
   code or locals. `if`/`while` with constant conditions eliminate the dead branch
   (its statements keep source markers for diagnostics). Expressions that would trap
   (checked `int`/`uint` overflow, division by zero, `-(-2147483648)`) are never
-  folded — they still trap at runtime. Float folding follows IEEE-754 f32,
+  folded — they still trap at runtime. Wrapping and saturating operators never
+  trap and therefore fold safely. Float folding follows IEEE-754 f32,
   including NaN/Infinity.
 - An omitted initializer uses the default in the table above.
 - Blocks introduce lexical scopes. An inner block may shadow an outer variable;
@@ -347,19 +348,25 @@ fn main() {
   target type.
 - For `int` variables and properties, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
   `|=`, `^=`, `<<=`, `>>=`, and `>>>=` are supported; the right-hand side must be an
-  `int`.
+  `int`. The wrapping forms `+%=`, `-%=`, `*%=` and the saturating forms `+|=`,
+  `-|=`, `*|=` are also supported with the semantics described under arithmetic
+  operators.
 - For `uint` variables and properties, the same compound operators are supported.
   The right-hand side must be `uint`; mixing an `int` reports `E105`. `+=`, `-=`,
   and `*=` are checked and trap on overflow unless `@UncheckedArithmetic;` is
   active, in which case they wrap modulo 2^32; `/=` and `%=` use unsigned division
-  and remainder; `>>=` and `>>>=` both perform a logical right shift.
+  and remainder; `>>=` and `>>>=` both perform a logical right shift. The
+  per-expression `+%=`, `-%=`, `*%=` and `+|=`, `-|=`, `*|=` forms are also
+  available.
 - For `float` variables and properties, `+=`, `-=`, `*=`, and `/=` are
   supported with a `float` right-hand side. `%=` and bitwise compound
   assignments are not supported for `float`.
 - For `unit` variables and properties, `+=`, `-=`, `*=`, and `/=` use the same
   unit rules as the corresponding binary operators. `+=` and `-=` require an
   identical unit; `*=` and `/=` must produce a result unit compatible with the
-  target, otherwise `E105` is reported. Unit construction and explicit unwraps
+  target, otherwise `E105` is reported. `+%=`, `-%=`, `*%=` and `+|=`, `-|=`,
+  `*|=` are also available for `int`/`uint`-based units; float-based units report
+  `E105`. Unit construction and explicit unwraps
   remain zero-cost. A property getter and setter are each invoked once for a
   compound assignment.
 - `++` and `--` are statement-level shorthand for adding or subtracting `1` from an
@@ -391,8 +398,8 @@ Precedence from low to high:
 | 8 | `==`, `!=` | left |
 | 9 | `<`, `>`, `<=`, `>=`, `within`, `!within` | left |
 | 10 | `<<`, `>>`, `>>>`, `..`, `..=` | left |
-| 11 | `+`, `-` | left |
-| 12 | `*`, `/`, `%` | left |
+| 11 | `+`, `-`, `+%`, `-%`, `+|`, `-|` | left |
+| 12 | `*`, `/`, `%`, `*%`, `*|` | left |
 | 13 | unary `!`, `-`, `~` | prefix |
 | 14 | calls, `:` method calls, `.` member access, `.?` optional field, `:?` optional method | postfix |
 
@@ -425,6 +432,18 @@ the right operand is not evaluated when the result is already known (`false && .
 - `+`, `-`, `*`, `/` require numeric operands of the same type. `int`, `uint`,
   and `float` do not mix (`E105`); use an explicit conversion.
 - `%` requires `int` or `uint` operands. `%` on floats is rejected.
+- Wrapping `+%`, `-%`, `*%` and saturating `+|`, `-|`, `*|` are available for
+  `int`, `uint`, and `int`/`uint`-based units; they follow the same unit dimension
+  rules as `+`, `-`, and `*` and report `E105` for float/string/bool operands,
+  float-based units, mixed `int`/`uint`, or incompatible unit dimensions.
+  `+%`, `-%`, and `*%` always wrap modulo 2^32 and lower to raw Wasm `i32`
+  arithmetic. `+|`, `-|`, and `*|` clamp to the signed range
+  `[-2147483648, 2147483647]` or the unsigned range `[0, 4294967295]` and never
+  trap; multiplication is clamped after a widened product. These operators are
+  independent of `@UncheckedArithmetic;`. For example, `2147483647 +% 1` is
+  `-2147483648`, `2147483647 +| 1` is `2147483647`, and
+  `4294967295 +% uint(1)` is `uint(0)`. Compound forms `+%=`, `-%=`, `*%=`,
+  `+|=`, `-|=`, and `*|=` use the same per-expression semantics.
 - Unary `-` accepts `int`, `uint`, or `float`. Unsigned negation is checked and
   traps for nonzero values unless `@UncheckedArithmetic;` is active, in which
   case it wraps modulo 2^32. Unary `!` accepts `bool`. Unary `~` accepts `int`
@@ -458,7 +477,8 @@ the right operand is not evaluated when the result is already known (`false && .
 - A top-level `@UncheckedArithmetic;` directive opts a compilation unit into
   two's-complement wrapping for `int` and `uint` `+`, `-`, `*`, unary `-`, compound
   assignment, and constant arithmetic. Division/remainder by zero still traps,
-  and shift counts are still range-checked. Use it only when the program has
+  and shift counts are still range-checked. The explicit wrapping/saturating
+  operators are independent of this directive. Use it only when the program has
   independently established that overflow cannot occur or wrapping is intended;
   the default checked mode remains recommended.
 - Float arithmetic is IEEE-754 f32: division by zero yields infinity or NaN and NaN

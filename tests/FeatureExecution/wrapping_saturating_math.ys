@@ -1,0 +1,72 @@
+using package system;
+from system import *;
+
+unit Meter = int;
+unit UMeter = uint;
+unit MeterSquared = Meter * Meter;
+
+const WRAP_ADD: int = 2147483647 +% 1;
+const SAT_ADD: int = 2147483647 +| 1;
+const WRAP_MUL: uint = 4294967295 *% uint(2);
+
+fn main() {
+    console:print(convert:intToString(2147483647 +% 1));
+    console:print(convert:intToString(2147483647 +| 1));
+    console:print(convert:intToString(-2147483648 -% 1));
+    console:print(convert:intToString(-2147483648 -| 1));
+    console:print(convert:intToString(2147483647 *% 2));
+    console:print(convert:intToString(2147483647 *| 2));
+    console:print(convert:intToString(-2147483648 *% 2));
+    console:print(convert:intToString(-2147483648 *| 2));
+    console:print(convert:intToString(WRAP_ADD));
+    console:print(convert:intToString(SAT_ADD));
+    console:print(convert:uintToString(4294967295 +% uint(1)));
+    console:print(convert:uintToString(4294967295 +| uint(1)));
+    console:print(convert:uintToString(uint(0) -% uint(1)));
+    console:print(convert:uintToString(uint(0) -| uint(1)));
+    console:print(convert:uintToString(4294967295 *| uint(2)));
+    console:print(convert:uintToString(WRAP_MUL));
+
+    const m: Meter = Meter(5);
+    const wrapM: Meter = m +% Meter(3);
+    const satM: Meter = Meter(2147483647) +| Meter(1);
+    const m2: MeterSquared = m *% Meter(3);
+    const satM2: MeterSquared = Meter(2147483647) *| Meter(2);
+    console:print(convert:intToString(int(wrapM)));
+    console:print(convert:intToString(int(satM)));
+    console:print(convert:intToString(int(m2)));
+    console:print(convert:intToString(int(satM2)));
+
+    const um: UMeter = UMeter(uint(5));
+    const wrappedU: UMeter = um -% UMeter(uint(10));
+    const saturatedU: UMeter = UMeter(4294967295) +| UMeter(uint(1));
+    console:print(convert:uintToString(uint(wrappedU)));
+    console:print(convert:uintToString(uint(saturatedU)));
+
+    var x: int = 2147483647;
+    x +%= 1;
+    console:print(convert:intToString(x));
+    var y: int = -2147483648;
+    y -|= 1;
+    console:print(convert:intToString(y));
+    var z: int = 100000;
+    z *|= 100000;
+    console:print(convert:intToString(z));
+
+    var u: uint = 4294967295;
+    u +%= uint(1);
+    console:print(convert:uintToString(u));
+    var v: uint = uint(0);
+    v -|= uint(1);
+    console:print(convert:uintToString(v));
+    var w: uint = 4294967295;
+    w *|= uint(2);
+    console:print(convert:uintToString(w));
+
+    var cm: Meter = Meter(5);
+    cm +%= Meter(3);
+    console:print(convert:intToString(int(cm)));
+    var cs: Meter = Meter(5);
+    cs -|= Meter(10);
+    console:print(convert:intToString(int(cs)));
+}

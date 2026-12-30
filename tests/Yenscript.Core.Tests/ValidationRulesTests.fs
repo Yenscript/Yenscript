@@ -271,6 +271,62 @@ fn main() {
         expectCode "E105" "fn main() { var x: float = 1.0; x >>>= 1; }"
 
     [<Fact>]
+    let ``wrapping and saturating operators accept int, uint, and unit operands`` () =
+        compileOk
+            """
+unit Meter = int;
+unit UMeter = uint;
+unit MeterSquared = Meter * Meter;
+
+const WRAP_ADD: int = 2147483647 +% 1;
+const SAT_ADD: int = 2147483647 +| 1;
+const WRAP_MUL: uint = 4294967295 *% uint(2);
+const SAT_SUB: uint = uint(0) -| uint(1);
+
+fn main() {
+    const m: Meter = Meter(5);
+    const wrappedM: Meter = m +% Meter(3);
+    const saturatedM: Meter = m -| Meter(3);
+    const squared: MeterSquared = m *| Meter(2);
+    const um: UMeter = UMeter(uint(5));
+    const wrappedU: UMeter = um -% UMeter(uint(10));
+    const saturatedU: UMeter = um +| UMeter(uint(10));
+
+    var x: int = 2147483647;
+    x +%= 1;
+    x -|= 1;
+    x *|= 2;
+    var u: uint = uint(0);
+    u +%= uint(1);
+    u -|= uint(1);
+    u *|= uint(2);
+    var cm: Meter = Meter(1);
+    cm +%= Meter(2);
+    cm -|= Meter(2);
+}
+"""
+        |> ignore
+
+        compileOk "fn main() { const x: int = 2147483647 +% 1; const y: uint = 4294967295 *| uint(2); }"
+        |> ignore
+
+    [<Fact>]
+    let ``wrapping and saturating operators reject unsupported and mixed types`` () =
+        for op in [ "+%"; "-%"; "*%"; "+|"; "-|"; "*|" ] do
+            expectCode "E105" ("fn main() { const x: float = 1.0 " + op + " 2.0; }")
+            expectCode "E105" ("fn main() { const x: uint = uint(1) " + op + " 2; }")
+            expectCode "E105" ("fn main() { const x: int = 1 " + op + " uint(2); }")
+
+        expectCode "E105" "fn main() { const x: bool = true +% false; }"
+        expectCode "E105" "fn main() { const x: string = \"a\" +| \"b\"; }"
+        expectCode "E105" "fn main() { var x: float = 1.0; x +%= 1.0; }"
+        expectCode "E105" "fn main() { var x: float = 1.0; x *|= 1.0; }"
+
+        expectCode "E105" "unit F = float; fn main() { const x: F = F(1.0) +% F(2.0); }"
+
+        expectCode "E105" "unit A = int; unit B = int; fn main() { const x: A = A(1) +% B(2); }"
+
+    [<Fact>]
     let ``within ranges require matching int, uint, or unit operands`` () =
         compileOk
             """

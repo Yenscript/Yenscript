@@ -96,6 +96,33 @@ fn main() {
         | Error [ diagnostic ] -> Assert.Equal("E020", diagnostic.Code)
         | _ -> failwith "Expected within to be reserved"
 
+    [<Fact>]
+    let ``wrapping and saturating operators parse beside bitwise and pipeline tokens`` () =
+        let source =
+            """
+fn twice(x: int): int { return x * 2; }
+fn main() {
+    const a: int = 5 +% 2 -% 1;
+    const b: int = 5 +| 2 -| 1;
+    const c: int = 5 *% 2 + 1;
+    const d: int = 5 *| 2 + 1;
+    const e: int = 5 % 2;
+    const f: int = 5 | 2;
+    const g: int = 5 |> twice();
+    var x: int = 0;
+    x +%= 1;
+    x -%= 1;
+    x *%= 2;
+    x +|= 1;
+    x -|= 1;
+    x *|= 2;
+    x %= 2;
+    x |= 1;
+}
+"""
+
+        Assert.True(Parser.parse source |> Result.isOk)
+
     [<Theory>]
     [<InlineData("record R { x: int; } fn main() { const r: option<R> = none(); const x: option<int> = r?.x; }")>]
     [<InlineData("fn main() { const t: table<int> = {1}; const mt: option<table<int>> = some(t); const x: option<int> = mt?:Get(0); }")>]

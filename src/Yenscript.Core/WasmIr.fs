@@ -36,6 +36,12 @@ type NumericOp =
     | CheckedUnsignedAdd
     | CheckedUnsignedSubtract
     | CheckedUnsignedMultiply
+    | SaturatingAddSigned
+    | SaturatingSubtractSigned
+    | SaturatingMultiplySigned
+    | SaturatingAddUnsigned
+    | SaturatingSubtractUnsigned
+    | SaturatingMultiplyUnsigned
     | Divide
     | Remainder
     | UnsignedDivide

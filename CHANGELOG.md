@@ -35,6 +35,12 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
+  integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
+  compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers
+  to raw Wasm arithmetic; saturating operations clamp with widened `i64`
+  calculations and do not trap. Both forms constant-fold and are independent of
+  `@UncheckedArithmetic;`.
 - YenForge GVN now covers `i32` and `f32` numeric operations, including
   same-block duplicates. The default `O3` budget rises to 2048 instructions /
   16 changes; conservative `O2` uses 512 instructions / 8 changes.

@@ -1719,6 +1719,31 @@ fn main() {}
         Assert.Contains("i32.eqz", outside.Value)
 
     [<Fact>]
+    let ``wrapping and saturating arithmetic lower to raw and clamped wasm sequences`` () =
+        let source =
+            """
+export fn wrapAdd(a: int, b: int): int { return a +% b; }
+export fn satAdd(a: int, b: int): int { return a +| b; }
+export fn satMulU(a: uint, b: uint): uint { return a *| b; }
+fn main() {}
+"""
+
+        let wat = (compileWat source).Replace("\r\n", "\n")
+
+        let wrapAdd = Regex.Match(wat, @"(?s)\(func \$f\d+_wrapAdd\b.*?\n  \)")
+        Assert.True(wrapAdd.Success)
+        Assert.Contains("i32.add", wrapAdd.Value)
+        Assert.DoesNotContain("checked_add", wrapAdd.Value)
+
+        Assert.Contains("call $saturating_add_s", wat)
+        Assert.Contains("call $saturating_mul_u", wat)
+        Assert.Contains("i64.extend_i32_s", wat)
+        Assert.Contains("i64.extend_i32_u", wat)
+        Assert.Contains("i64.gt_u", wat)
+        Assert.Contains("select", wat)
+        Assert.Contains("i32.wrap_i64", wat)
+
+    [<Fact>]
     let ``uint operations lower to unsigned wasm instructions`` () =
         let source =
             """

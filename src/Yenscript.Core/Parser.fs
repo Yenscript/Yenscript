@@ -527,8 +527,14 @@ module Parser =
               ">>", 10
               "<", 9
               ">", 9
+              "+%", 11
+              "-%", 11
+              "+|", 11
+              "-|", 11
               "+", 11
               "-", 11
+              "*%", 12
+              "*|", 12
               "*", 12
               "/", 12
               "%", 12 ] do
@@ -638,7 +644,13 @@ module Parser =
 
     let private compoundOperator: Parser<string, ParserState> =
         choice
-            [ symbol "+=" >>% "+"
+            [ symbol "+%=" >>% "+%"
+              symbol "-%=" >>% "-%"
+              symbol "*%=" >>% "*%"
+              symbol "+|=" >>% "+|"
+              symbol "-|=" >>% "-|"
+              symbol "*|=" >>% "*|"
+              symbol "+=" >>% "+"
               symbol "-=" >>% "-"
               symbol "*=" >>% "*"
               symbol "/=" >>% "/"

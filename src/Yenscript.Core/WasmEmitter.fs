@@ -162,6 +162,9 @@ module WasmEmitter =
                     || containsInstruction predicate step
                 | NewTable(_, _, elements)
                 | NewManagedTable(_, _, elements) -> elements |> List.exists (containsInstruction predicate)
+                | NewRecord(_, fields)
+                | NewManagedRecord(_, fields) ->
+                    fields |> List.exists (fun (_, body) -> containsInstruction predicate body)
                 | NewRecordTable(_, _, elements)
                 | NewManagedRecordTable(_, _, elements) ->
                     elements
@@ -191,6 +194,62 @@ module WasmEmitter =
             usesInstruction (function
                 | SliceRelease _ -> true
                 | _ -> false)
+
+        let needsSaturatingArithmetic =
+            usesInstruction (function
+                | Numeric(ValType.I32, NumericOp.SaturatingAddSigned)
+                | Numeric(ValType.I32, NumericOp.SaturatingSubtractSigned)
+                | Numeric(ValType.I32, NumericOp.SaturatingMultiplySigned)
+                | Numeric(ValType.I32, NumericOp.SaturatingAddUnsigned)
+                | Numeric(ValType.I32, NumericOp.SaturatingSubtractUnsigned)
+                | Numeric(ValType.I32, NumericOp.SaturatingMultiplyUnsigned) -> true
+                | _ -> false)
+
+        let saturatingHelpers =
+            """
+  (func $saturating_add_s (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.add (i64.extend_i32_s (local.get $a)) (i64.extend_i32_s (local.get $b))))
+    (local.set $r (select (i64.const 2147483647) (local.get $r)
+      (i64.gt_s (local.get $r) (i64.const 2147483647))))
+    (local.set $r (select (i64.const -2147483648) (local.get $r)
+      (i64.lt_s (local.get $r) (i64.const -2147483648))))
+    (i32.wrap_i64 (local.get $r)))
+  (func $saturating_sub_s (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.sub (i64.extend_i32_s (local.get $a)) (i64.extend_i32_s (local.get $b))))
+    (local.set $r (select (i64.const 2147483647) (local.get $r)
+      (i64.gt_s (local.get $r) (i64.const 2147483647))))
+    (local.set $r (select (i64.const -2147483648) (local.get $r)
+      (i64.lt_s (local.get $r) (i64.const -2147483648))))
+    (i32.wrap_i64 (local.get $r)))
+  (func $saturating_mul_s (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.mul (i64.extend_i32_s (local.get $a)) (i64.extend_i32_s (local.get $b))))
+    (local.set $r (select (i64.const 2147483647) (local.get $r)
+      (i64.gt_s (local.get $r) (i64.const 2147483647))))
+    (local.set $r (select (i64.const -2147483648) (local.get $r)
+      (i64.lt_s (local.get $r) (i64.const -2147483648))))
+    (i32.wrap_i64 (local.get $r)))
+  (func $saturating_add_u (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.add (i64.extend_i32_u (local.get $a)) (i64.extend_i32_u (local.get $b))))
+    (local.set $r (select (i64.const 4294967295) (local.get $r)
+      (i64.gt_u (local.get $r) (i64.const 4294967295))))
+    (i32.wrap_i64 (local.get $r)))
+  (func $saturating_sub_u (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.sub (i64.extend_i32_u (local.get $a)) (i64.extend_i32_u (local.get $b))))
+    (local.set $r (select (i64.const 0) (local.get $r)
+      (i64.gt_u (local.get $r) (i64.const 4294967295))))
+    (i32.wrap_i64 (local.get $r)))
+  (func $saturating_mul_u (param $a i32) (param $b i32) (result i32)
+    (local $r i64)
+    (local.set $r (i64.mul (i64.extend_i32_u (local.get $a)) (i64.extend_i32_u (local.get $b))))
+    (local.set $r (select (i64.const 4294967295) (local.get $r)
+      (i64.gt_u (local.get $r) (i64.const 4294967295))))
+    (i32.wrap_i64 (local.get $r)))
+"""
 
         let checkedScratchBase = ref -1
 
@@ -307,6 +366,12 @@ module WasmEmitter =
                 | Numeric(ValType.I32, NumericOp.CheckedUnsignedAdd) -> "    call $checked_uint_add"
                 | Numeric(ValType.I32, NumericOp.CheckedUnsignedSubtract) -> "    call $checked_uint_sub"
                 | Numeric(ValType.I32, NumericOp.CheckedUnsignedMultiply) -> "    call $checked_uint_mul"
+                | Numeric(ValType.I32, NumericOp.SaturatingAddSigned) -> "    call $saturating_add_s"
+                | Numeric(ValType.I32, NumericOp.SaturatingSubtractSigned) -> "    call $saturating_sub_s"
+                | Numeric(ValType.I32, NumericOp.SaturatingMultiplySigned) -> "    call $saturating_mul_s"
+                | Numeric(ValType.I32, NumericOp.SaturatingAddUnsigned) -> "    call $saturating_add_u"
+                | Numeric(ValType.I32, NumericOp.SaturatingSubtractUnsigned) -> "    call $saturating_sub_u"
+                | Numeric(ValType.I32, NumericOp.SaturatingMultiplyUnsigned) -> "    call $saturating_mul_u"
                 | Numeric(ValType.I32, NumericOp.ShiftLeft) -> "    call $checked_shl"
                 | Numeric(ValType.I32, NumericOp.ShiftRight) -> "    call $checked_shr_s"
                 | Numeric(ValType.I32, NumericOp.UnsignedShiftRight) -> "    call $checked_shr_u"
@@ -815,6 +880,7 @@ module WasmEmitter =
                    + "    local.get $a\n    local.get $b\n    i32.shr_u)\n"
                else
                    "")
+            + (if needsSaturatingArithmetic then saturatingHelpers else "")
 
         let exportedFunctions =
             ir.Exports

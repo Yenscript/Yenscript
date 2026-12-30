@@ -65,6 +65,24 @@ module WasmCompiler =
                     Some(CVUInt(uint32 result))
                 else
                     None
+        | "+%" -> Some(CVUInt(x + y))
+        | "-%" -> Some(CVUInt(x - y))
+        | "*%" -> Some(CVUInt(x * y))
+        | "+|" ->
+            let result = uint64 x + uint64 y
+
+            if result > uint64 System.UInt32.MaxValue then
+                Some(CVUInt System.UInt32.MaxValue)
+            else
+                Some(CVUInt(uint32 result))
+        | "-|" -> if x < y then Some(CVUInt 0u) else Some(CVUInt(x - y))
+        | "*|" ->
+            let result = uint64 x * uint64 y
+
+            if result > uint64 System.UInt32.MaxValue then
+                Some(CVUInt System.UInt32.MaxValue)
+            else
+                Some(CVUInt(uint32 result))
         | "/" -> if y = 0u then None else Some(CVUInt(x / y))
         | "%" -> if y = 0u then None else Some(CVUInt(x % y))
         | "&" -> Some(CVUInt(x &&& y))
@@ -79,6 +97,28 @@ module WasmCompiler =
         | ">" -> Some(CVBool(x > y))
         | "<=" -> Some(CVBool(x <= y))
         | ">=" -> Some(CVBool(x >= y))
+        | _ -> None
+
+    let private wrappingIntBinary op (x: int) (y: int) =
+        match op with
+        | "+%" -> Some(CVInt(int (uint32 x + uint32 y)))
+        | "-%" -> Some(CVInt(int (uint32 x - uint32 y)))
+        | "*%" -> Some(CVInt(int (uint32 x * uint32 y)))
+        | _ -> None
+
+    let private saturatingIntBinary op (x: int) (y: int) =
+        let clamp (value: int64) =
+            if value > int64 System.Int32.MaxValue then
+                System.Int32.MaxValue
+            elif value < int64 System.Int32.MinValue then
+                System.Int32.MinValue
+            else
+                int value
+
+        match op with
+        | "+|" -> Some(CVInt(clamp (int64 x + int64 y)))
+        | "-|" -> Some(CVInt(clamp (int64 x - int64 y)))
+        | "*|" -> Some(CVInt(clamp (int64 x * int64 y)))
         | _ -> None
 
     /// A local option/result whose tag and payload live in Wasm locals instead
@@ -264,6 +304,12 @@ module WasmCompiler =
                 else
                     NumericOp.CheckedMultiply
             )
+        | "+%" -> Some NumericOp.Add
+        | "-%" -> Some NumericOp.Subtract
+        | "*%" -> Some NumericOp.Multiply
+        | "+|" -> Some NumericOp.SaturatingAddSigned
+        | "-|" -> Some NumericOp.SaturatingSubtractSigned
+        | "*|" -> Some NumericOp.SaturatingMultiplySigned
         | "/" -> Some NumericOp.Divide
         | "%" -> Some NumericOp.Remainder
         | "&" -> Some NumericOp.BitwiseAnd
@@ -788,6 +834,12 @@ module WasmCompiler =
                 | "+" -> checkedInt (int64 x + int64 y)
                 | "-" -> checkedInt (int64 x - int64 y)
                 | "*" -> checkedInt (int64 x * int64 y)
+                | "+%"
+                | "-%"
+                | "*%" -> wrappingIntBinary op x y
+                | "+|"
+                | "-|"
+                | "*|" -> saturatingIntBinary op x y
                 | "/" ->
                     if y = 0 || (x = System.Int32.MinValue && y = -1) then
                         None
@@ -2713,6 +2765,12 @@ module WasmCompiler =
                         | "+" -> checkedInt (int64 x + int64 y)
                         | "-" -> checkedInt (int64 x - int64 y)
                         | "*" -> checkedInt (int64 x * int64 y)
+                        | "+%"
+                        | "-%"
+                        | "*%" -> wrappingIntBinary op x y
+                        | "+|"
+                        | "-|"
+                        | "*|" -> saturatingIntBinary op x y
                         | "/" ->
                             if y = 0 || (x = System.Int32.MinValue && y = -1) then
                                 None
@@ -8457,7 +8515,7 @@ module WasmCompiler =
                     if
                         not (
                             match lt, rt with
-                            | Ty.Unit _, Ty.Unit _ when op = "*" || op = "/" -> true
+                            | Ty.Unit _, Ty.Unit _ when op = "*" || op = "/" || op = "*%" || op = "*|" -> true
                             | _ -> false
                         )
                     then
@@ -8748,6 +8806,79 @@ module WasmCompiler =
                                             "E105"
                                             "Unit multiplication/division requires compatible units"
                                             expr.Span.Start
+                                | "+%"
+                                | "-%"
+                                | "*%" ->
+                                    let baseOp =
+                                        if op = "+%" then "+"
+                                        elif op = "-%" then "-"
+                                        else "*"
+
+                                    match Ty.unitBinaryOperation baseOp lt rt with
+                                    | Some result when
+                                        match lt with
+                                        | Ty.Unit(_, Ty.Int, _)
+                                        | Ty.Unit(_, Ty.UInt, _) -> true
+                                        | _ -> false
+                                        ->
+                                        let numeric =
+                                            if baseOp = "+" then NumericOp.Add
+                                            elif baseOp = "-" then NumericOp.Subtract
+                                            else NumericOp.Multiply
+
+                                        result, numeric
+                                    | Some _ ->
+                                        abort
+                                            "E105"
+                                            "Wrapping unit operators require an int or uint base"
+                                            expr.Span.Start
+                                    | None ->
+                                        abort
+                                            "E105"
+                                            "Wrapping unit operators require identical units for +%/-% and compatible units for *%"
+                                            expr.Span.Start
+                                | "+|"
+                                | "-|"
+                                | "*|" ->
+                                    let baseOp =
+                                        if op = "+|" then "+"
+                                        elif op = "-|" then "-"
+                                        else "*"
+
+                                    match Ty.unitBinaryOperation baseOp lt rt with
+                                    | Some result when
+                                        match lt with
+                                        | Ty.Unit(_, Ty.Int, _)
+                                        | Ty.Unit(_, Ty.UInt, _) -> true
+                                        | _ -> false
+                                        ->
+                                        let numeric =
+                                            if baseOp = "+" then
+                                                if unsigned then
+                                                    NumericOp.SaturatingAddUnsigned
+                                                else
+                                                    NumericOp.SaturatingAddSigned
+                                            elif baseOp = "-" then
+                                                if unsigned then
+                                                    NumericOp.SaturatingSubtractUnsigned
+                                                else
+                                                    NumericOp.SaturatingSubtractSigned
+                                            else if unsigned then
+                                                NumericOp.SaturatingMultiplyUnsigned
+                                            else
+                                                NumericOp.SaturatingMultiplySigned
+
+                                        result, numeric
+                                    | Some _ ->
+                                        abort
+                                            "E105"
+                                            "Saturating unit operators require an int or uint base"
+                                            expr.Span.Start
+                                    | None ->
+                                        abort
+                                            "E105"
+                                            "Saturating unit operators require identical units for +|/-| and compatible units for *|"
+                                            expr.Span.Start
                                 | "=="
                                 | "!=" ->
                                     if compatible lt rt then
@@ -8780,6 +8911,12 @@ module WasmCompiler =
                                     expr.Span.Start
                             | _ ->
                                 match op with
+                                | "+%" when lt = Ty.UInt -> Ty.UInt, NumericOp.Add
+                                | "-%" when lt = Ty.UInt -> Ty.UInt, NumericOp.Subtract
+                                | "*%" when lt = Ty.UInt -> Ty.UInt, NumericOp.Multiply
+                                | "+|" when lt = Ty.UInt -> Ty.UInt, NumericOp.SaturatingAddUnsigned
+                                | "-|" when lt = Ty.UInt -> Ty.UInt, NumericOp.SaturatingSubtractUnsigned
+                                | "*|" when lt = Ty.UInt -> Ty.UInt, NumericOp.SaturatingMultiplyUnsigned
                                 | "+" when lt = Ty.UInt ->
                                     Ty.UInt,
                                     (if uncheckedArithmetic then
@@ -8810,6 +8947,12 @@ module WasmCompiler =
                                 | ">" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedGreaterThan
                                 | "<=" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedLessOrEqual
                                 | ">=" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedGreaterOrEqual
+                                | "+%" when lt = Ty.Int -> Ty.Int, NumericOp.Add
+                                | "-%" when lt = Ty.Int -> Ty.Int, NumericOp.Subtract
+                                | "*%" when lt = Ty.Int -> Ty.Int, NumericOp.Multiply
+                                | "+|" when lt = Ty.Int -> Ty.Int, NumericOp.SaturatingAddSigned
+                                | "-|" when lt = Ty.Int -> Ty.Int, NumericOp.SaturatingSubtractSigned
+                                | "*|" when lt = Ty.Int -> Ty.Int, NumericOp.SaturatingMultiplySigned
                                 | "+" when lt = Ty.Int ->
                                     Ty.Int,
                                     if uncheckedArithmetic then
@@ -8851,6 +8994,11 @@ module WasmCompiler =
                                 | ">" -> requireNumeric Ty.Bool NumericOp.GreaterThan
                                 | "<=" -> requireNumeric Ty.Bool NumericOp.LessOrEqual
                                 | ">=" -> requireNumeric Ty.Bool NumericOp.GreaterOrEqual
+                                | ("+%" | "-%" | "*%" | "+|" | "-|" | "*|") ->
+                                    abort
+                                        "E105"
+                                        "Wrapping and saturating arithmetic requires int, uint, or int/uint-based unit operands"
+                                        expr.Span.Start
                                 | _ ->
                                     abort
                                         "E204"
@@ -10817,6 +10965,12 @@ module WasmCompiler =
 
                     let numeric =
                         match operator with
+                        | "+%" -> NumericOp.Add
+                        | "-%" -> NumericOp.Subtract
+                        | "*%" -> NumericOp.Multiply
+                        | "+|" -> NumericOp.SaturatingAddUnsigned
+                        | "-|" -> NumericOp.SaturatingSubtractUnsigned
+                        | "*|" -> NumericOp.SaturatingMultiplyUnsigned
                         | "+" ->
                             if uncheckedArithmetic then
                                 NumericOp.Add
@@ -10888,6 +11042,93 @@ module WasmCompiler =
                                         NumericOp.UnsignedDivide
                                     else
                                         NumericOp.Divide
+
+                            resultType, numeric
+                        | Some resultType ->
+                            abort
+                                "E105"
+                                ("Compound assignment changes unit type from "
+                                 + format targetType
+                                 + " to "
+                                 + format resultType)
+                                statement.Span.Start
+                        | None ->
+                            abort
+                                "E105"
+                                ("Compound assignment requires compatible units for "
+                                 + format targetType
+                                 + ", got "
+                                 + format rhsType)
+                                statement.Span.Start
+                    | "+%"
+                    | "-%"
+                    | "*%" ->
+                        let baseOperator =
+                            if operator = "+%" then "+"
+                            elif operator = "-%" then "-"
+                            else "*"
+
+                        if baseType <> Ty.Int && baseType <> Ty.UInt then
+                            abort
+                                "E105"
+                                "Wrapping unit compound assignment requires an int or uint base"
+                                statement.Span.Start
+
+                        match Ty.unitBinaryOperation baseOperator targetType rhsType with
+                        | Some resultType when compatible targetType resultType ->
+                            let numeric =
+                                if baseOperator = "+" then NumericOp.Add
+                                elif baseOperator = "-" then NumericOp.Subtract
+                                else NumericOp.Multiply
+
+                            resultType, numeric
+                        | Some resultType ->
+                            abort
+                                "E105"
+                                ("Compound assignment changes unit type from "
+                                 + format targetType
+                                 + " to "
+                                 + format resultType)
+                                statement.Span.Start
+                        | None ->
+                            abort
+                                "E105"
+                                ("Compound assignment requires compatible units for "
+                                 + format targetType
+                                 + ", got "
+                                 + format rhsType)
+                                statement.Span.Start
+                    | "+|"
+                    | "-|"
+                    | "*|" ->
+                        let baseOperator =
+                            if operator = "+|" then "+"
+                            elif operator = "-|" then "-"
+                            else "*"
+
+                        if baseType <> Ty.Int && baseType <> Ty.UInt then
+                            abort
+                                "E105"
+                                "Saturating unit compound assignment requires an int or uint base"
+                                statement.Span.Start
+
+                        match Ty.unitBinaryOperation baseOperator targetType rhsType with
+                        | Some resultType when compatible targetType resultType ->
+                            let numeric =
+                                if baseOperator = "+" then
+                                    if baseType = Ty.UInt then
+                                        NumericOp.SaturatingAddUnsigned
+                                    else
+                                        NumericOp.SaturatingAddSigned
+                                elif baseOperator = "-" then
+                                    if baseType = Ty.UInt then
+                                        NumericOp.SaturatingSubtractUnsigned
+                                    else
+                                        NumericOp.SaturatingSubtractSigned
+                                else if baseType = Ty.UInt then
+                                    NumericOp.SaturatingMultiplyUnsigned
+                                else
+                                    NumericOp.SaturatingMultiplySigned
 
                             resultType, numeric
                         | Some resultType ->
