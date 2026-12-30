@@ -100,11 +100,16 @@ Already implemented ahead of v0.2: automatic ownership/reference counting,
 records/value semantics, multi-source `.ys` modules, named imports, built-in
 maps/sets, `option`/`result`, `for-in`, user-defined enums, strict diagnostics,
 the embedded `config` package, and `operating_system` filesystem/date-time
-helpers.
+helpers. The current line also includes user-defined generic functions and
+records, strict `int`/`uint` safety checks, and the `within`/`!within` membership
+operators.
 
-Still planned for v0.2:
-module globals; byte/codepoint string operations; core-opcode float math; and
-the remaining language/package work in the v0.2 checklist.
+Still planned for v0.2 (tracked in the
+[v0.2 checklist](docs/v0.2-checklist.md)):
+module globals; byte/codepoint string operations; core-opcode float math; the
+full lossless `config` model and format coverage; CSV and testing/assert; the
+remaining console/TUI follow-ups; and release engineering (version 0.2.0,
+v0.2.0 release notes, hosted AOT/package verification, and the final tag).
 Transcendental functions without core WASM opcodes require explicit host/software
 implementations, not fictional intrinsic opcodes. Cyclic-reference collection and
 weak references need separate design; automatic ownership currently rejects cyclic

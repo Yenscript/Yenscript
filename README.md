@@ -15,6 +15,10 @@ fallback with a 512-instruction GVN budget. The SSA phase is built on `ForgeCfg`
 `O0` bypasses optimization. `WasmCompiler.lowerWithOptions` lets embedders choose a
 `YenForge` level explicitly.
 
+The current development line is **v0.2**. Remaining language, library, console,
+tooling and release work is tracked in the
+[v0.2 checklist](docs/v0.2-checklist.md); no v0.2.0 tag exists yet.
+
 ## Example
 
 ```yenscript
