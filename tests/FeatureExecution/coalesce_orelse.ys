@@ -30,10 +30,6 @@ fn coalesceOption(flag: bool): int {
     return maybe(flag) ?? fallback();
 }
 
-fn coalesceResult(flag: bool): int {
-    return resultVal(flag) ?? fallback();
-}
-
 fn chained(flag: bool): result<int, Failure> {
     return ok(nested(flag)? ?? fallback());
 }
@@ -111,9 +107,6 @@ fn combined(): option<int> {
 fn main() {
     console:print(convert:intToString(coalesceOption(true)));
     console:print(convert:intToString(coalesceOption(false)));
-
-    console:print(convert:intToString(coalesceResult(true)));
-    console:print(convert:intToString(coalesceResult(false)));
 
     const firstChained: result<int, Failure> = chained(true);
     if (firstChained:IsOk()) { console:print(convert:intToString(firstChained:Unwrap())); }

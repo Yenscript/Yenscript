@@ -1,14 +1,15 @@
+@UncheckedArithmetic;
 using package system;
 from system import *;
 
 const MAX: uint = 4294967295;
-const ONE: uint = 1;
+const ONE: uint = uint(1);
 const ZERO: uint = MAX + ONE;
 
 record Counter { value: uint; }
 
 fn describe(value: uint): string {
-    return switch (value) {
+    return switch (int(value)) {
         0 => "zero",
         1 => "one",
         else => "other",
@@ -16,12 +17,12 @@ fn describe(value: uint): string {
 }
 
 fn half(value: uint): uint {
-    return value / 2;
+    return value / uint(2);
 }
 
 fn main() {
-    const n: uint = 9;
-    const alias: u32 = 10;
+    const n: uint = uint(9);
+    const alias: u32 = uint(10);
     const box: Counter = Counter { value: n };
     const boxes: table<Counter> = { box };
     var value: uint = n;
@@ -31,15 +32,15 @@ fn main() {
     console:print(convert:uintToString(MAX));
     console:print(convert:uintToString(ZERO));
     console:print(convert:uintToString(ONE + MAX));
-    console:print(convert:uintToString(n - 10));
-    console:print(convert:uintToString(MAX * 2));
+    console:print(convert:uintToString(n - uint(10)));
+    console:print(convert:uintToString(MAX * uint(2)));
     console:print(convert:uintToString(half(2147483648)));
-    console:print(convert:uintToString(MAX / 2));
-    console:print(convert:uintToString(MAX % 10));
-    console:print(convert:uintToString(MAX >> 31));
-    console:print(convert:uintToString(MAX >>> 31));
+    console:print(convert:uintToString(MAX / uint(2)));
+    console:print(convert:uintToString(MAX % uint(10)));
+    console:print(convert:uintToString(MAX >> uint(31)));
+    console:print(convert:uintToString(MAX >>> uint(31)));
     console:print(convert:uintToString(~ONE));
-    console:print(convert:uintToString(ONE << 31));
+    console:print(convert:uintToString(ONE << uint(31)));
     console:print(convert:uintToString(-ONE));
     console:print(convert:uintToString(uint(2147483648)));
     console:print(convert:uintToString(4294967295));
@@ -47,28 +48,28 @@ fn main() {
     console:print(describe(n));
     console:print(convert:uintToString(boxes[0].value));
     if (#isPrimitive(uint) && #isPrimitive(u32)) { console:print("primitive"); }
-    if (MAX > 2147483647) { console:print("greater"); }
-    if (ONE < 2) { console:print("less"); }
+    if (MAX > uint(2147483647)) { console:print("greater"); }
+    if (ONE < uint(2)) { console:print("less"); }
 
-    const maybe: option<uint> = some(7);
+    const maybe: option<uint> = some(uint(7));
     if (maybe:IsSome()) { console:print(convert:uintToString(maybe:Unwrap())); }
 
-    value += 3;
-    value -= 2;
-    value *= 4;
-    value /= 2;
-    value %= 11;
-    value |= 8;
-    value &= 15;
-    value ^= 1;
-    value <<= 2;
-    value >>= 1;
-    value >>>= 1;
+    value += uint(3);
+    value -= uint(2);
+    value *= uint(4);
+    value /= uint(2);
+    value %= uint(11);
+    value |= uint(8);
+    value &= uint(15);
+    value ^= uint(1);
+    value <<= uint(2);
+    value >>= uint(1);
+    value >>>= uint(1);
     console:print(convert:uintToString(value));
 
-    const counters: table<uint> = { 1, 2, 3 };
-    counters[0] += 10;
-    counters[1] >>>= 1;
+    const counters: table<uint> = { uint(1), uint(2), uint(3) };
+    counters[0] += uint(10);
+    counters[1] >>>= uint(1);
     console:print(convert:uintToString(counters[0]));
     console:print(convert:uintToString(counters[1]));
 

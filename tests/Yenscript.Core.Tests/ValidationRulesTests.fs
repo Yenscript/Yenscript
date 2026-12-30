@@ -94,20 +94,16 @@ fn main() { }
         |> ignore
 
     [<Fact>]
-    let ``?? requires an option or result left and a compatible fallback`` () =
+    let ``?? is option-only and requires a compatible fallback`` () =
         compileOk
             """
 error Failure { code: int; }
 fn maybe(flag: bool): option<int> {
     return if (flag) some(5) else none();
 }
-fn resultVal(flag: bool): result<int, Failure> {
-    return if (flag) ok(7) else err(Failure { code: 3 });
-}
 fn use(flag: bool): int {
     const a: int = maybe(flag) ?? 42;
-    const b: int = resultVal(flag) ?? 9;
-    return a + b;
+    return a;
 }
 fn main() { }
 """
@@ -119,13 +115,36 @@ fn main() { }
 
         compileOk "fn main() { const x: int = none() ?? 5; }" |> ignore
 
+        expectCode
+            "E225"
+            """
+error Failure { code: int; }
+fn resultVal(flag: bool): result<int, Failure> {
+    return if (flag) ok(7) else err(Failure { code: 3 });
+}
+fn main() { const x: int = resultVal(true) ?? 9; }
+"""
+
+        expectCode "E225" "fn main() { const x: int = ok(5) ?? 9; }"
+        expectCode "E225" "fn main() { const x: int = err(1) ?? 9; }"
+
+        expectCode
+            "E225"
+            """
+error Failure { code: int; }
+fn identity<T>(value: T): T { return value; }
+fn resultVal(flag: bool): result<int, Failure> {
+    return if (flag) ok(7) else err(Failure { code: 3 });
+}
+fn main() { const x: int = identity::<result<int, Failure>>(resultVal(true)) ?? 9; }
+"""
+
         compileOk
             """
 error Failure { code: int; }
 fn make(): result<int, Failure> { return ok(1); }
 fn run(): result<void, Failure> {
-    make() ?? 0;
-    make() orelse return err(Failure { code: 2 });
+    const value: int = make() orelse return err(Failure { code: 2 });
     return ok();
 }
 fn main() { }
@@ -228,7 +247,7 @@ fn main() { }
 const BASE: int = (1 << 4) | 3;
 const UNSIGNED_BASE: int = (-8) >>> 1;
 fn main() {
-    var value: int = (12 & 10) | (5 ^ 3) | (~0) | (1 << 33) | (-8 >> 1);
+    var value: int = (12 & 10) | (5 ^ 3) | (~0) | (1 << 3) | (-8 >> 1);
     value &= 7;
     value |= 1;
     value ^= 2;
@@ -236,7 +255,7 @@ fn main() {
     value >>= 2;
     var logical: int = -1;
     logical >>>= 8;
-    const shifted: int = 7 >>> 33;
+    const shifted: int = 7 >>> 2;
     const comparison: bool = (5 ^ 3) == 6;
 }
 """
@@ -255,42 +274,43 @@ fn main() {
     let ``uint follows unsigned arithmetic, comparison, and conversion rules`` () =
         compileOk
             """
+@UncheckedArithmetic;
 const MAX: uint = 4294967295;
-const WRAPPED: uint = MAX + 1;
+const WRAPPED: uint = MAX + uint(1);
 
 fn half(value: uint): uint {
-    return value / 2;
+    return value / uint(2);
 }
 
 fn main() {
-    const small: uint = 9;
-    const alias: u32 = 10;
-    const mixed: uint = 1 + small;
-    const allBits: uint = -1;
+    const small: uint = uint(9);
+    const alias: u32 = uint(10);
+    const mixed: uint = uint(1) + small;
+    const allBits: uint = uint(-1);
     const cast: int = int(MAX);
     const back: uint = uint(-1);
-    const flag: bool = MAX > 2147483647;
-    const no: bool = alias < 2;
-    const values: table<uint> = { 1, 2, 3 };
-    const counters: table<uint> = { 1, 2 };
-    const maybe: option<uint> = some(7);
+    const flag: bool = MAX > uint(2147483647);
+    const no: bool = alias < uint(2);
+    const values: table<uint> = { uint(1), uint(2), uint(3) };
+    const counters: table<uint> = { uint(1), uint(2) };
+    const maybe: option<uint> = some(uint(7));
     const names: map<uint, string> = map:new();
     const seen: set<uint> = set:new();
 
     var x: uint = small + alias;
-    x += 1;
-    x -= 2;
-    x *= 2;
-    x /= 2;
-    x %= 5;
-    x &= 7;
-    x |= 8;
-    x ^= 1;
-    x <<= 2;
-    x >>= 1;
-    x >>>= 1;
-    counters[0] += 1;
-    counters[1] >>= 1;
+    x += uint(1);
+    x -= uint(2);
+    x *= uint(2);
+    x /= uint(2);
+    x %= uint(5);
+    x &= uint(7);
+    x |= uint(8);
+    x ^= uint(1);
+    x <<= uint(2);
+    x >>= uint(1);
+    x >>>= uint(1);
+    counters[0] += uint(1);
+    counters[1] >>= uint(1);
 }
 """
         |> ignore
@@ -300,6 +320,10 @@ fn main() {
         expectCode "E105" "fn main() { const x: int = 4294967295; }"
         expectCode "E105" "fn main() { const x: uint = \"9\"; }"
         expectCode "E105" "fn main() { const x: int = uint(1); }"
+        expectCode "E105" "fn main() { const x: uint = -1; }"
+        expectCode "E105" "fn main() { const x: uint = uint(1) + 1; }"
+        expectCode "E105" "fn main() { const n: int = -1; const u: uint = uint(0); const b: bool = n < u; }"
+        expectCode "E105" "fn main() { const n: int = 1; const u: uint = uint(2); const x: int = n + u; }"
 
     [<Fact>]
     let ``float and unit compound assignments follow numeric type rules`` () =

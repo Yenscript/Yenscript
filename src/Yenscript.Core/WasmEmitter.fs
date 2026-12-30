@@ -107,7 +107,10 @@ module WasmEmitter =
             |> List.exists (function
                 | Numeric(ValType.I32, NumericOp.CheckedAdd)
                 | Numeric(ValType.I32, NumericOp.CheckedSubtract)
-                | Numeric(ValType.I32, NumericOp.CheckedMultiply) -> true
+                | Numeric(ValType.I32, NumericOp.CheckedMultiply)
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedAdd)
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedSubtract)
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedMultiply) -> true
                 | IfValue(_, yes, no)
                 | IfBlock(yes, no) -> usesCheckedInt yes || usesCheckedInt no
                 | WhileBlock(condition, body) -> usesCheckedInt condition || usesCheckedInt body
@@ -123,6 +126,27 @@ module WasmEmitter =
                 | _ -> false)
 
         let needsCheckedInt = ir.Functions |> List.exists (fun f -> usesCheckedInt f.Body)
+
+        let rec usesShift instructions =
+            instructions
+            |> List.exists (function
+                | Numeric(ValType.I32, NumericOp.ShiftLeft)
+                | Numeric(ValType.I32, NumericOp.ShiftRight)
+                | Numeric(ValType.I32, NumericOp.UnsignedShiftRight) -> true
+                | IfValue(_, yes, no)
+                | IfBlock(yes, no) -> usesShift yes || usesShift no
+                | WhileBlock(condition, body) -> usesShift condition || usesShift body
+                | ForBlock(condition, body, step) -> usesShift condition || usesShift body || usesShift step
+                | NewTable(_, _, elements) -> elements |> List.exists usesShift
+                | NewManagedTable(_, _, elements) -> elements |> List.exists usesShift
+                | NewRecord(_, fields)
+                | NewManagedRecord(_, fields) -> fields |> List.exists (fun (_, body) -> usesShift body)
+                | NewRecordTable(_, _, elements)
+                | NewManagedRecordTable(_, _, elements) ->
+                    elements |> List.exists (List.exists (fun (_, body) -> usesShift body))
+                | _ -> false)
+
+        let needsShiftRangeCheck = ir.Functions |> List.exists (fun f -> usesShift f.Body)
 
         let rec containsInstruction predicate instructions =
             instructions
@@ -280,6 +304,12 @@ module WasmEmitter =
                 | Numeric(ValType.I32, NumericOp.CheckedAdd) -> "    call $checked_add"
                 | Numeric(ValType.I32, NumericOp.CheckedSubtract) -> "    call $checked_sub"
                 | Numeric(ValType.I32, NumericOp.CheckedMultiply) -> "    call $checked_mul"
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedAdd) -> "    call $checked_uint_add"
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedSubtract) -> "    call $checked_uint_sub"
+                | Numeric(ValType.I32, NumericOp.CheckedUnsignedMultiply) -> "    call $checked_uint_mul"
+                | Numeric(ValType.I32, NumericOp.ShiftLeft) -> "    call $checked_shl"
+                | Numeric(ValType.I32, NumericOp.ShiftRight) -> "    call $checked_shr_s"
+                | Numeric(ValType.I32, NumericOp.UnsignedShiftRight) -> "    call $checked_shr_u"
                 | Numeric(typ, operation) -> "    " + opcode typ operation
                 | Reinterpret(sourceType, targetType) ->
                     match sourceType, targetType with
@@ -745,6 +775,44 @@ module WasmEmitter =
                    + "    local.get $a\n    i64.extend_i32_s\n    local.get $b\n    i64.extend_i32_s\n    i64.mul\n"
                    + "    local.get $r\n    i64.extend_i32_s\n    i64.ne\n"
                    + "    if\n      call $overflow\n    end\n    local.get $r)\n"
+                   + "  (func $checked_uint_add (param $a i32) (param $b i32) (result i32)\n"
+                   + "    (local $r i32)\n"
+                   + "    local.get $a\n    local.get $b\n    i32.add\n    local.set $r\n"
+                   + "    local.get $r\n    local.get $a\n    i32.lt_u\n"
+                   + "    if\n      call $overflow\n    end\n    local.get $r)\n"
+                   + "  (func $checked_uint_sub (param $a i32) (param $b i32) (result i32)\n"
+                   + "    (local $r i32)\n"
+                   + "    local.get $a\n    local.get $b\n    i32.sub\n    local.set $r\n"
+                   + "    local.get $a\n    local.get $b\n    i32.lt_u\n"
+                   + "    if\n      call $overflow\n    end\n    local.get $r)\n"
+                   + "  (func $checked_uint_mul (param $a i32) (param $b i32) (result i32)\n"
+                   + "    (local $r i32)\n"
+                   + "    local.get $a\n    local.get $b\n    i32.mul\n    local.set $r\n"
+                   + "    local.get $a\n    i64.extend_i32_u\n    local.get $b\n    i64.extend_i32_u\n    i64.mul\n"
+                   + "    local.get $r\n    i64.extend_i32_u\n    i64.ne\n"
+                   + "    if\n      call $overflow\n    end\n    local.get $r)\n"
+               else
+                   "")
+            + (if needsShiftRangeCheck && not needsCheckedInt then
+                   "  (func $overflow\n    i32.const -2147483648\n    i32.const -1\n    i32.div_s\n    drop)\n"
+               else
+                   "")
+            + (if needsShiftRangeCheck then
+                   "  (func $checked_shl (param $a i32) (param $b i32) (result i32)\n"
+                   + "    local.get $b\n    i32.const 0\n    i32.lt_s\n"
+                   + "    local.get $b\n    i32.const 31\n    i32.gt_s\n"
+                   + "    i32.or\n    if\n      call $overflow\n    end\n"
+                   + "    local.get $a\n    local.get $b\n    i32.shl)\n"
+                   + "  (func $checked_shr_s (param $a i32) (param $b i32) (result i32)\n"
+                   + "    local.get $b\n    i32.const 0\n    i32.lt_s\n"
+                   + "    local.get $b\n    i32.const 31\n    i32.gt_s\n"
+                   + "    i32.or\n    if\n      call $overflow\n    end\n"
+                   + "    local.get $a\n    local.get $b\n    i32.shr_s)\n"
+                   + "  (func $checked_shr_u (param $a i32) (param $b i32) (result i32)\n"
+                   + "    local.get $b\n    i32.const 0\n    i32.lt_s\n"
+                   + "    local.get $b\n    i32.const 31\n    i32.gt_s\n"
+                   + "    i32.or\n    if\n      call $overflow\n    end\n"
+                   + "    local.get $a\n    local.get $b\n    i32.shr_u)\n"
                else
                    "")
 

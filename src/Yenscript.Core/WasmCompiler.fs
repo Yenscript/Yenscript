@@ -37,23 +37,42 @@ module WasmCompiler =
     let private tryUnsignedPair (left: ConstValue) (right: ConstValue) =
         match left, right with
         | CVUInt x, CVUInt y -> Some(x, y)
-        | CVUInt x, CVInt y -> Some(x, uint32 y)
-        | CVInt x, CVUInt y -> Some(uint32 x, y)
         | _ -> None
 
-    let private evalUnsignedBinary op (x: uint32) (y: uint32) =
+    let private evalUnsignedBinary unchecked op (x: uint32) (y: uint32) =
         match op with
-        | "+" -> Some(CVUInt(x + y))
-        | "-" -> Some(CVUInt(x - y))
-        | "*" -> Some(CVUInt(x * y))
+        | "+" ->
+            if unchecked then
+                Some(CVUInt(x + y))
+            else
+                let result = uint64 x + uint64 y
+
+                if result <= uint64 System.UInt32.MaxValue then
+                    Some(CVUInt(uint32 result))
+                else
+                    None
+        | "-" ->
+            if unchecked then Some(CVUInt(x - y))
+            elif x >= y then Some(CVUInt(x - y))
+            else None
+        | "*" ->
+            if unchecked then
+                Some(CVUInt(x * y))
+            else
+                let result = uint64 x * uint64 y
+
+                if result <= uint64 System.UInt32.MaxValue then
+                    Some(CVUInt(uint32 result))
+                else
+                    None
         | "/" -> if y = 0u then None else Some(CVUInt(x / y))
         | "%" -> if y = 0u then None else Some(CVUInt(x % y))
         | "&" -> Some(CVUInt(x &&& y))
         | "|" -> Some(CVUInt(x ||| y))
         | "^" -> Some(CVUInt(x ^^^ y))
-        | "<<" -> Some(CVUInt(x <<< (int y &&& 31)))
-        | ">>" -> Some(CVUInt(x >>> (int y &&& 31)))
-        | ">>>" -> Some(CVUInt(x >>> (int y &&& 31)))
+        | "<<" -> if y <= 31u then Some(CVUInt(x <<< int y)) else None
+        | ">>" -> if y <= 31u then Some(CVUInt(x >>> int y)) else None
+        | ">>>" -> if y <= 31u then Some(CVUInt(x >>> int y)) else None
         | "==" -> Some(CVBool(x = y))
         | "!=" -> Some(CVBool(x <> y))
         | "<" -> Some(CVBool(x < y))
@@ -695,12 +714,12 @@ module WasmCompiler =
         | CVFloat _ -> Ty.Float
         | CVString _ -> Ty.String
 
-    let private coerceConstValue (expected: Ty) (cv: ConstValue) =
-        match expected, cv with
-        | Ty.UInt, CVInt n -> CVUInt(uint32 n)
-        | _ -> cv
-
-    let rec private evalGlobalConstAt (lookup: string -> ConstValue option) depth (expr: Expr) : ConstValue option =
+    let rec private evalGlobalConstAt
+        unchecked
+        (lookup: string -> ConstValue option)
+        depth
+        (expr: Expr)
+        : ConstValue option =
         if depth > 32 then
             None
         else
@@ -712,42 +731,46 @@ module WasmCompiler =
             | Text s -> Some(CVString s)
             | Name n -> lookup n
             | Unary("-", operand) ->
-                evalGlobalConstAt lookup (depth + 1) operand
+                evalGlobalConstAt unchecked lookup (depth + 1) operand
                 |> Option.bind (function
                     | CVInt n when n <> System.Int32.MinValue -> Some(CVInt(-n))
-                    | CVUInt n -> Some(CVUInt(0u - n))
+                    | CVUInt n when unchecked -> Some(CVUInt(0u - n))
+                    | CVUInt n when n = 0u -> Some(CVUInt 0u)
                     | CVFloat f -> Some(CVFloat(-f))
                     | _ -> None)
             | Unary("!", operand) ->
-                evalGlobalConstAt lookup (depth + 1) operand
+                evalGlobalConstAt unchecked lookup (depth + 1) operand
                 |> Option.bind (function
                     | CVBool b -> Some(CVBool(not b))
                     | _ -> None)
             | Unary("~", operand) ->
-                evalGlobalConstAt lookup (depth + 1) operand
+                evalGlobalConstAt unchecked lookup (depth + 1) operand
                 |> Option.bind (function
                     | CVInt n -> Some(CVInt(~~~n))
                     | CVUInt n -> Some(CVUInt(~~~n))
                     | _ -> None)
             | Call({ Kind = Name name }, [ argument ]) when ignoreCaseEquals name "uint" || ignoreCaseEquals name "u32" ->
-                evalGlobalConstAt lookup (depth + 1) argument
+                evalGlobalConstAt unchecked lookup (depth + 1) argument
                 |> Option.bind (function
                     | CVInt n -> Some(CVUInt(uint32 n))
                     | CVUInt n -> Some(CVUInt n)
                     | _ -> None)
             | Call({ Kind = Name name }, [ argument ]) when ignoreCaseEquals name "int" ->
-                evalGlobalConstAt lookup (depth + 1) argument
+                evalGlobalConstAt unchecked lookup (depth + 1) argument
                 |> Option.bind (function
                     | CVInt n -> Some(CVInt n)
                     | CVUInt n -> Some(CVInt(int n))
                     | _ -> None)
             | Binary(op, left, right) ->
-                match evalGlobalConstAt lookup (depth + 1) left, evalGlobalConstAt lookup (depth + 1) right with
-                | Some a, Some b -> evalGlobalConstBinary op a b
+                match
+                    evalGlobalConstAt unchecked lookup (depth + 1) left,
+                    evalGlobalConstAt unchecked lookup (depth + 1) right
+                with
+                | Some a, Some b -> evalGlobalConstBinary unchecked op a b
                 | _ -> None
             | _ -> None
 
-    and private evalGlobalConstBinary op a b =
+    and private evalGlobalConstBinary unchecked op a b =
         let checkedInt (result: int64) =
             if result > int64 System.Int32.MaxValue || result < int64 System.Int32.MinValue then
                 None
@@ -755,7 +778,7 @@ module WasmCompiler =
                 Some(CVInt(int result))
 
         match tryUnsignedPair a b with
-        | Some(x, y) -> evalUnsignedBinary op x y
+        | Some(x, y) -> evalUnsignedBinary unchecked op x y
         | None ->
             match a, b with
             | CVInt x, CVInt y ->
@@ -772,9 +795,13 @@ module WasmCompiler =
                 | "&" -> Some(CVInt(x &&& y))
                 | "|" -> Some(CVInt(x ||| y))
                 | "^" -> Some(CVInt(x ^^^ y))
-                | "<<" -> Some(CVInt(x <<< y))
-                | ">>" -> Some(CVInt(x >>> y))
-                | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
+                | "<<" -> if y >= 0 && y <= 31 then Some(CVInt(x <<< y)) else None
+                | ">>" -> if y >= 0 && y <= 31 then Some(CVInt(x >>> y)) else None
+                | ">>>" ->
+                    if y >= 0 && y <= 31 then
+                        Some(CVInt(int (uint32 x >>> y)))
+                    else
+                        None
                 | "==" -> Some(CVBool(x = y))
                 | "!=" -> Some(CVBool(x <> y))
                 | "<" -> Some(CVBool(x < y))
@@ -886,10 +913,10 @@ module WasmCompiler =
                     let remaining = ResizeArray()
 
                     for name, t, initial, span in pending do
-                        match evalGlobalConstAt (fun n -> Map.tryFind n resolved) 0 initial with
+                        match
+                            evalGlobalConstAt (uncheckedArithmetic syntax) (fun n -> Map.tryFind n resolved) 0 initial
+                        with
                         | Some cv ->
-                            let cv = coerceConstValue t cv
-
                             if not (compatible t (globalConstType cv)) then
                                 diagnostics.Add(
                                     diagnostic
@@ -1051,6 +1078,131 @@ module WasmCompiler =
         let errors = errors @ unitErrors
 
         if errors.IsEmpty then Ok() else Error errors
+
+    /// Reference cycles in managed record/variant values cannot be collected by
+    /// deterministic reference counting. Reject them when automatic ownership
+    /// is active anywhere in the compilation.
+    let private validateManagedReferenceCycles
+        (packages: Map<string, WasmPackage>)
+        (syntax: CompilationUnit)
+        (automatic: bool)
+        =
+        if not automatic then
+            Ok()
+        else
+            let declarations =
+                System.Collections.Generic.Dictionary<string, SourceSpan>(System.StringComparer.Ordinal)
+
+            let fields =
+                System.Collections.Generic.Dictionary<string, ResizeArray<TypeRef>>(System.StringComparer.Ordinal)
+
+            let add name span fieldTypes =
+                if not (declarations.ContainsKey name) then
+                    declarations.[name] <- span
+
+                if not (fields.ContainsKey name) then
+                    fields.[name] <- ResizeArray<TypeRef>()
+
+                fields.[name].AddRange fieldTypes
+
+            let addRecord (declaration: RecordDeclaration) =
+                add declaration.Name declaration.Span (declaration.Fields |> List.map snd)
+
+            let addVariant (declaration: VariantDeclaration) =
+                add
+                    declaration.Name
+                    declaration.Span
+                    (declaration.Cases
+                     |> List.collect (fun variantCase -> variantCase.Fields |> List.map snd))
+
+            for memberSyntax in syntax.Members do
+                match memberSyntax with
+                | Record declaration when declaration.TypeParameters.IsEmpty -> addRecord declaration
+                | ErrorDeclaration declaration when declaration.TypeParameters.IsEmpty -> addRecord declaration
+                | Variant declaration when declaration.TypeParameters.IsEmpty -> addVariant declaration
+                | _ -> ()
+
+            for KeyValue(_, package) in packages do
+                for KeyValue(_, declaration) in package.Records do
+                    if declaration.TypeParameters.IsEmpty then
+                        addRecord declaration
+
+                for KeyValue(_, declaration) in package.Errors do
+                    if declaration.TypeParameters.IsEmpty then
+                        addRecord declaration
+
+                for KeyValue(_, declaration) in package.Variants do
+                    if declaration.TypeParameters.IsEmpty then
+                        addVariant declaration
+
+            let rec referencedNames (typeRef: TypeRef) =
+                seq {
+                    match typeRef with
+                    | NamedType path ->
+                        match List.tryLast path with
+                        | Some name -> yield name
+                        | None -> ()
+                    | AppliedType(path, arguments) ->
+                        match List.tryLast path with
+                        | Some name -> yield name
+                        | None -> ()
+
+                        for argument in arguments do
+                            yield! referencedNames argument
+                    | TableType element -> yield! referencedNames element
+                    | MapType(key, value) ->
+                        yield! referencedNames key
+                        yield! referencedNames value
+                    | SetType element -> yield! referencedNames element
+                    | OptionType element -> yield! referencedNames element
+                    | SliceType element -> yield! referencedNames element
+                    | ResultType(ok, error) ->
+                        yield! referencedNames ok
+                        yield! referencedNames error
+                }
+
+            let edges =
+                System.Collections.Generic.Dictionary<string, string list>(System.StringComparer.Ordinal)
+
+            for KeyValue(name, typeRefs) in fields do
+                edges.[name] <-
+                    typeRefs
+                    |> Seq.collect referencedNames
+                    |> Seq.filter declarations.ContainsKey
+                    |> Seq.distinct
+                    |> Seq.toList
+
+            let colors =
+                System.Collections.Generic.Dictionary<string, int>(System.StringComparer.Ordinal)
+
+            let mutable cycle = None
+
+            let rec visit name =
+                colors.[name] <- 1
+
+                for target in edges.[name] do
+                    if cycle.IsNone then
+                        match colors.TryGetValue target with
+                        | true, 1 -> cycle <- Some target
+                        | true, 2 -> ()
+                        | _ -> visit target
+
+                colors.[name] <- 2
+
+            for KeyValue(name, _) in declarations do
+                if cycle.IsNone && not (colors.ContainsKey name) then
+                    visit name
+
+            match cycle with
+            | None -> Ok()
+            | Some name ->
+                Error
+                    [ diagnostic
+                          "E028"
+                          ("Cyclic managed reference involving '"
+                           + name
+                           + "' is not allowed under automatic ownership")
+                          declarations.[name].Start ]
 
     /// Validates program structure and returns every function plus the entry.
     let private findEntry (syntax: CompilationUnit) =
@@ -2370,7 +2522,8 @@ module WasmCompiler =
                         tryConstEvalAt (depth + 1) operand
                         |> Option.bind (function
                             | CVInt n when n <> System.Int32.MinValue -> Some(CVInt(-n))
-                            | CVUInt n -> Some(CVUInt(0u - n))
+                            | CVUInt n when uncheckedArithmetic -> Some(CVUInt(0u - n))
+                            | CVUInt n when n = 0u -> Some(CVUInt 0u)
                             | CVFloat f -> Some(CVFloat(-f))
                             | _ -> None)
                     | Unary("!", operand) ->
@@ -2550,7 +2703,7 @@ module WasmCompiler =
                         Some(CVInt(int result))
 
                 match tryUnsignedPair a b with
-                | Some(x, y) -> evalUnsignedBinary op x y
+                | Some(x, y) -> evalUnsignedBinary uncheckedArithmetic op x y
                 | None ->
                     match a, b with
                     | CVInt x, CVInt y ->
@@ -2567,9 +2720,13 @@ module WasmCompiler =
                         | "&" -> Some(CVInt(x &&& y))
                         | "|" -> Some(CVInt(x ||| y))
                         | "^" -> Some(CVInt(x ^^^ y))
-                        | "<<" -> Some(CVInt(x <<< y))
-                        | ">>" -> Some(CVInt(x >>> y))
-                        | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
+                        | "<<" -> if y >= 0 && y <= 31 then Some(CVInt(x <<< y)) else None
+                        | ">>" -> if y >= 0 && y <= 31 then Some(CVInt(x >>> y)) else None
+                        | ">>>" ->
+                            if y >= 0 && y <= 31 then
+                                Some(CVInt(int (uint32 x >>> y)))
+                            else
+                                None
                         | "==" -> Some(CVBool(x = y))
                         | "!=" -> Some(CVBool(x <> y))
                         | "<" -> Some(CVBool(x < y))
@@ -2645,6 +2802,48 @@ module WasmCompiler =
 
             let safeSliceBounds = System.Collections.Generic.HashSet<int * string>()
             let safeTableBounds = System.Collections.Generic.HashSet<int * string>()
+
+            let invalidateTableBoundsForStatement (statement: Statement) =
+                match statement.Kind with
+                | Assignment({ Kind = Name name }, _)
+                | CompoundAssignment({ Kind = Name name }, _, _)
+                | Variable(name, _, _)
+                | StatementKind.Constant(name, _, _) ->
+                    safeTableBounds.RemoveWhere(fun (_, indexName) -> indexName = name) |> ignore
+                | _ -> ()
+
+            let provenTableBounds (locals: Map<string, WasmLocal * Ty>) (condition: Expr) =
+                let lowerBounds =
+                    System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+                let upperBounds = ResizeArray<string * string>()
+
+                let rec collect (expr: Expr) =
+                    match expr.Kind with
+                    | Binary("&&", left, right) ->
+                        collect left
+                        collect right
+                    | Binary(">=", { Kind = Name index }, { Kind = Integer 0 })
+                    | Binary("<=", { Kind = Integer 0 }, { Kind = Name index })
+                    | Binary(">", { Kind = Name index }, { Kind = Integer -1 }) -> lowerBounds.Add index |> ignore
+                    | Binary("<", { Kind = Name index }, { Kind = Member({ Kind = Name table }, "Length") })
+                    | Binary(">", { Kind = Member({ Kind = Name table }, "Length") }, { Kind = Name index }) ->
+                        upperBounds.Add((index, table))
+                    | Binary("<=",
+                             { Kind = Name index },
+                             { Kind = Binary("-",
+                                             { Kind = Member({ Kind = Name table }, "Length") },
+                                             { Kind = Integer 1 }) }) -> upperBounds.Add((index, table))
+                    | _ -> ()
+
+                collect condition
+
+                [ for index, table in upperBounds do
+                      if lowerBounds.Contains index then
+                          match Map.tryFind index locals, Map.tryFind table locals with
+                          | Some(_, Ty.Int), Some(tableLocal, Ty.Table _) -> yield tableLocal.Index, index
+                          | _ -> () ]
+
             let mutable inlineDepth = 0
 
             let daoAspectList =
@@ -7246,6 +7445,12 @@ module WasmCompiler =
                                     | Name indexName -> safeTableBounds.Contains((tableAccess.Index, indexName))
                                     | _ -> false
 
+                                if unchecked && not provenBounds then
+                                    abort
+                                        "E227"
+                                        "table:GetUnchecked requires a proven 0 <= index < table.Length bound; use table:Get or prove the bound"
+                                        expr.Span.Start
+
                                 let getCode =
                                     tableSetup
                                     @ indexSetup
@@ -7258,7 +7463,10 @@ module WasmCompiler =
 
                                 element, retainResult getCode
                             elif unchecked then
-                                abort "E204" "table:GetUnchecked requires a simple table local" expr.Span.Start
+                                abort
+                                    "E227"
+                                    "table:GetUnchecked requires a proven 0 <= index < table.Length bound; use table:Get or prove the bound"
+                                    expr.Span.Start
                             else
                                 let getCode =
                                     value
@@ -7320,6 +7528,17 @@ module WasmCompiler =
                                     let indexSetup, indexAccess = prepareAccess index indexLocal
                                     let itemSetup, itemAccess = prepareAccess item itemLocal
 
+                                    let provenBounds =
+                                        match indexArg.Kind with
+                                        | Name indexName -> safeTableBounds.Contains((tableAccess.Index, indexName))
+                                        | _ -> false
+
+                                    if unchecked && not provenBounds then
+                                        abort
+                                            "E227"
+                                            "table:SetUnchecked requires a proven 0 <= index < table.Length bound; use table:Set or prove the bound"
+                                            expr.Span.Start
+
                                     Ty.Void,
                                     tableSetup
                                     @ indexSetup
@@ -7341,7 +7560,10 @@ module WasmCompiler =
                                          else
                                              TableSetInline(tableAccess, indexAccess, itemAccess, storageType element)) ]
                                 elif unchecked then
-                                    abort "E204" "table:SetUnchecked requires a simple table local" expr.Span.Start
+                                    abort
+                                        "E227"
+                                        "table:SetUnchecked requires a proven 0 <= index < table.Length bound; use table:Set or prove the bound"
+                                        expr.Span.Start
                                 else
                                     Ty.Void,
                                     value
@@ -7913,7 +8135,16 @@ module WasmCompiler =
                                 else
                                     NumericOp.CheckedSubtract
                             ) ]
-                    | Ty.UInt -> Ty.UInt, i32 0 :: code @ [ Numeric(ValType.I32, NumericOp.Subtract) ]
+                    | Ty.UInt ->
+                        Ty.UInt,
+                        i32 0 :: code
+                        @ [ Numeric(
+                                ValType.I32,
+                                if uncheckedArithmetic then
+                                    NumericOp.Subtract
+                                else
+                                    NumericOp.CheckedUnsignedSubtract
+                            ) ]
                     | Ty.Float -> Ty.Float, code @ [ Numeric(ValType.F32, NumericOp.Negate) ]
                     | _ -> abort "E105" ("Expected int or float, got " + format t) expr.Span.Start
                 | Unary("!", operand) ->
@@ -7959,12 +8190,6 @@ module WasmCompiler =
                 | Binary(op, left, right) ->
                     let lt, lc = expression locals left
                     let rt, rc = expression locals right
-
-                    let lt, rt =
-                        match lt, rt with
-                        | Ty.Int, Ty.UInt
-                        | Ty.UInt, Ty.Int -> Ty.UInt, Ty.UInt
-                        | _ -> lt, rt
 
                     if
                         not (
@@ -8264,9 +8489,24 @@ module WasmCompiler =
                                     expr.Span.Start
                             | _ ->
                                 match op with
-                                | "+" when lt = Ty.UInt -> Ty.UInt, NumericOp.Add
-                                | "-" when lt = Ty.UInt -> Ty.UInt, NumericOp.Subtract
-                                | "*" when lt = Ty.UInt -> Ty.UInt, NumericOp.Multiply
+                                | "+" when lt = Ty.UInt ->
+                                    Ty.UInt,
+                                    (if uncheckedArithmetic then
+                                         NumericOp.Add
+                                     else
+                                         NumericOp.CheckedUnsignedAdd)
+                                | "-" when lt = Ty.UInt ->
+                                    Ty.UInt,
+                                    (if uncheckedArithmetic then
+                                         NumericOp.Subtract
+                                     else
+                                         NumericOp.CheckedUnsignedSubtract)
+                                | "*" when lt = Ty.UInt ->
+                                    Ty.UInt,
+                                    (if uncheckedArithmetic then
+                                         NumericOp.Multiply
+                                     else
+                                         NumericOp.CheckedUnsignedMultiply)
                                 | "/" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedDivide
                                 | "%" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedRemainder
                                 | "&" when lt = Ty.UInt -> Ty.UInt, NumericOp.BitwiseAnd
@@ -8698,9 +8938,12 @@ module WasmCompiler =
                         Numeric(ValType.I32, NumericOp.IsZero)
                         IfBlock(failureBranch, successBranch) ]
                     @ [ LocalGet resultLocal ]
-                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when
-                    ignoreCaseEquals ctor "some" || ignoreCaseEquals ctor "ok"
-                    ->
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ _ ]) }, _) when ignoreCaseEquals ctor "ok" ->
+                    abort
+                        "E225"
+                        "`??` cannot discard a typed result error; inspect IsErr, use ?, or handle the error explicitly"
+                        expr.Span.Start
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when ignoreCaseEquals ctor "some" ->
                     let actual, rawCode = expression locals arg
 
                     if actual = Ty.Void then
@@ -8724,30 +8967,11 @@ module WasmCompiler =
                 | Coalesce({ Kind = Call({ Kind = Name ctor }, []) }, fallback) when ignoreCaseEquals ctor "none" ->
                     let fallbackType, fallbackCode = compileFallback fallback Ty.Unknown
                     fallbackType, fallbackCode
-                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ arg ]) }, fallback) when ignoreCaseEquals ctor "err" ->
-                    let actual, rawCode = expression locals arg
-
-                    if actual = Ty.Void then
-                        compileCoalesceGeneric locals expr
-                    else
-                        let payloadCode =
-                            if automatic && isManaged actual then
-                                managedExpression locals arg |> snd
-                            else
-                                rawCode
-
-                        let discardCode =
-                            if automatic && isManaged actual then
-                                let temp = allocateLocal (storageType actual)
-
-                                payloadCode
-                                @ [ LocalSet temp; LocalGet temp ]
-                                @ managedReleaseCode actual expr.Span.Start
-                            else
-                                payloadCode @ [ Drop(storageType actual) ]
-
-                        let fallbackType, fallbackCode = compileFallback fallback Ty.Unknown
-                        fallbackType, discardCode @ fallbackCode
+                | Coalesce({ Kind = Call({ Kind = Name ctor }, [ _ ]) }, _) when ignoreCaseEquals ctor "err" ->
+                    abort
+                        "E225"
+                        "`??` cannot discard a typed result error; inspect IsErr, use ?, or handle the error explicitly"
+                        expr.Span.Start
                 | _ -> compileCoalesceGeneric locals expr
 
             and compileCoalesceGeneric locals (expr: Expr) =
@@ -8777,7 +9001,12 @@ module WasmCompiler =
 
                     let payloadType =
                         match Ty.tryPropagate innerType with
-                        | Some(payload, _) -> payload
+                        | Some(_, Some _) ->
+                            abort
+                                "E225"
+                                "`??` cannot discard a typed result error; inspect IsErr, use ?, or handle the error explicitly"
+                                left.Span.Start
+                        | Some(payload, None) -> payload
                         | None ->
                             abort
                                 "E105"
@@ -10110,7 +10339,7 @@ module WasmCompiler =
                 let any = List.exists (expressionWritesName name)
 
                 match expr.Kind with
-                | Name n -> n = name
+                | Name _ -> false
                 | Coalesce(left, fallback) -> expressionWritesName name left || expressionWritesName name fallback
                 | OrElseControl(left, body) ->
                     expressionWritesName name left || List.exists (statementWritesName name) body
@@ -10297,9 +10526,21 @@ module WasmCompiler =
 
                     let numeric =
                         match operator with
-                        | "+" -> NumericOp.Add
-                        | "-" -> NumericOp.Subtract
-                        | "*" -> NumericOp.Multiply
+                        | "+" ->
+                            if uncheckedArithmetic then
+                                NumericOp.Add
+                            else
+                                NumericOp.CheckedUnsignedAdd
+                        | "-" ->
+                            if uncheckedArithmetic then
+                                NumericOp.Subtract
+                            else
+                                NumericOp.CheckedUnsignedSubtract
+                        | "*" ->
+                            if uncheckedArithmetic then
+                                NumericOp.Multiply
+                            else
+                                NumericOp.CheckedUnsignedMultiply
                         | "/" -> NumericOp.UnsignedDivide
                         | "%" -> NumericOp.UnsignedRemainder
                         | "&" -> NumericOp.BitwiseAnd
@@ -10397,6 +10638,7 @@ module WasmCompiler =
                     try
                         let result = statementCore (locals, offset, marker, data) loops statement
 
+                        invalidateTableBoundsForStatement statement
                         leave ()
                         result
                     finally
@@ -10562,12 +10804,26 @@ module WasmCompiler =
 
                     let savedOptionNames = optionSafeNames |> Seq.toArray
                     let savedDivisorNames = divisorSafeNames |> Seq.toArray
+                    let savedTableBounds = safeTableBounds |> Seq.toArray
+
+                    let writesTableIndex indexName =
+                        yes |> List.exists (statementWritesName indexName)
+
+                    let noWritesTableIndex indexName =
+                        no |> List.exists (statementWritesName indexName)
 
                     let restoreGuardNames () =
                         optionSafeNames.Clear()
                         optionSafeNames.UnionWith(savedOptionNames)
                         divisorSafeNames.Clear()
                         divisorSafeNames.UnionWith(savedDivisorNames)
+                        safeTableBounds.Clear()
+
+                        safeTableBounds.UnionWith(
+                            savedTableBounds
+                            |> Array.filter (fun (_, indexName) ->
+                                not (writesTableIndex indexName || noWritesTableIndex indexName))
+                        )
 
                     let addPositiveGuards () =
                         match condition.Kind with
@@ -10583,6 +10839,10 @@ module WasmCompiler =
                         | _ -> ()
 
                     addPositiveGuards ()
+
+                    provenTableBounds locals condition
+                    |> List.iter (fun (tableIndex, indexName) ->
+                        safeTableBounds.Add((tableIndex, indexName)) |> ignore)
 
                     let yesResult =
                         try
@@ -10722,6 +10982,9 @@ module WasmCompiler =
                     let savedSafeSliceBounds = safeSliceBounds |> Seq.toArray
                     let savedSafeTableBounds = safeTableBounds |> Seq.toArray
 
+                    let bodyWritesTableIndex indexName =
+                        body |> List.exists (statementWritesName indexName)
+
                     let provenBoundsTarget =
                         match initial.Kind, condition.Kind, increment.Kind with
                         | Variable(counter, _, Some { Kind = Integer 0 }),
@@ -10764,7 +11027,11 @@ module WasmCompiler =
                             safeSliceBounds.Clear()
                             safeSliceBounds.UnionWith(savedSafeSliceBounds)
                             safeTableBounds.Clear()
-                            safeTableBounds.UnionWith(savedSafeTableBounds)
+
+                            safeTableBounds.UnionWith(
+                                savedSafeTableBounds
+                                |> Array.filter (fun (_, indexName) -> not (bodyWritesTableIndex indexName))
+                            )
 
                     let uncheckedIncrement =
                         match condition.Kind, increment.Kind with
@@ -11007,8 +11274,25 @@ module WasmCompiler =
                           DeferDepth = deferScopes.Count
                           BlockResult = None }
 
+                    let savedTableBounds = safeTableBounds |> Seq.toArray
+
+                    let bodyWritesTableIndex indexName =
+                        body |> List.exists (statementWritesName indexName)
+
+                    provenTableBounds locals condition
+                    |> List.iter (fun (tableIndex, indexName) ->
+                        safeTableBounds.Add((tableIndex, indexName)) |> ignore)
+
                     let _, nextOffset, bodyCode, nextData =
-                        block locals offset data (whileTarget :: shiftLoopsBy 2 loops) body
+                        try
+                            block locals offset data (whileTarget :: shiftLoopsBy 2 loops) body
+                        finally
+                            safeTableBounds.Clear()
+
+                            safeTableBounds.UnionWith(
+                                savedTableBounds
+                                |> Array.filter (fun (_, indexName) -> not (bodyWritesTableIndex indexName))
+                            )
 
                     match tryConstEval condition with
                     | Some(CVBool false) -> locals, nextOffset, code @ markersOf bodyCode, nextData
@@ -11369,8 +11653,6 @@ module WasmCompiler =
                                     "E105"
                                     ("Expected " + format t + ", got " + format (constValueType cv))
                                     statement.Span.Start
-
-                            let cv = coerceConstValue t cv
 
                             constNames.Add n
                             knownConsts.Value <- Map.add n cv knownConsts.Value
@@ -13136,7 +13418,11 @@ module WasmCompiler =
                 let effectiveSyntax = effectiveSyntaxWithModuleConstants packages syntax
                 report "resolve"
 
-                validateRecords syntax
+                validateManagedReferenceCycles
+                    packages
+                    syntax
+                    (allModes |> List.exists (fun mode -> mode = AutomaticOwnership))
+                |> Result.bind (fun () -> validateRecords syntax)
                 |> Result.bind (fun () -> validateEnums syntax)
                 |> Result.bind (fun () -> findEntry syntax)
                 |> Result.bind (fun (functions, main) ->

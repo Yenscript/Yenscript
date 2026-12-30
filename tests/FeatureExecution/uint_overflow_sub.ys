@@ -1,0 +1,10 @@
+using package system;
+from system import *;
+
+fn subtract(a: uint, b: uint): uint {
+    return a - b;
+}
+
+fn main() {
+    console:print(convert:uintToString(subtract(uint(0), uint(1))));
+}

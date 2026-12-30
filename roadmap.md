@@ -105,8 +105,9 @@ Still planned for v0.2:
 module globals; byte/codepoint string operations; core-opcode float math; and
 the remaining language/package work in the v0.2 checklist.
 Transcendental functions without core WASM opcodes require explicit host/software
-implementations, not fictional intrinsic opcodes. Cyclic-reference handling and
-weak references need separate design.
+implementations, not fictional intrinsic opcodes. Cyclic-reference collection and
+weak references need separate design; automatic ownership currently rejects cyclic
+managed record/variant types at compile time with `E028`.
 
 ## Further reliability work
 

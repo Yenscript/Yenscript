@@ -78,3 +78,27 @@ module ParserTests =
         match Parser.parse source with
         | Error [ d ] -> Assert.Equal("E020", d.Code)
         | _ -> failwith "Expected a syntax error"
+
+    [<Theory>]
+    [<InlineData("record R { x: int; } fn main() { const r: option<R> = none(); const x: option<int> = r?.x; }")>]
+    [<InlineData("fn main() { const t: table<int> = {1}; const mt: option<table<int>> = some(t); const x: option<int> = mt?:Get(0); }")>]
+    let ``legacy optional chaining spelling is rejected`` source =
+        match Parser.parse source with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E020")
+        | Ok _ -> failwith "Expected an E020 syntax error"
+
+    [<Fact>]
+    let ``parenthesized propagation can still be followed by a member or method`` () =
+        let source =
+            """
+record R { x: int; }
+fn main() {
+    const r: option<R> = none();
+    const x: option<int> = (r?).x;
+    const t: table<int> = {1};
+    const mt: option<table<int>> = some(t);
+    const y: option<int> = (mt?):Get(0);
+}
+"""
+
+        Assert.True(Parser.parse source |> Result.isOk)

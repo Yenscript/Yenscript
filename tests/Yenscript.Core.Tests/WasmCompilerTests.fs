@@ -822,13 +822,99 @@ module WasmCompilerTests =
         | Error errors -> failwithf "%A" errors
 
     [<Fact>]
-    let ``unsafe scalar table access compiles`` () =
+    let ``unchecked table access requires a proven bound`` () =
         let source =
             "fn main() { const t: table<int> = {1, 2}; const x: int = t:GetUnchecked(0); t:SetUnchecked(0, x + 1); }"
 
         match WasmCompiler.compile source with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E227")
+        | Ok _ -> failwith "Expected E227 for unchecked table access without a proof"
+
+        let proven =
+            """
+fn main() {
+    const t: table<int> = {1, 2};
+    for (var i: int = 0; i < t.Length; i += 1) {
+        const x: int = t:GetUnchecked(i);
+        t:SetUnchecked(i, x + 1);
+    }
+}
+"""
+
+        match WasmCompiler.compile proven with
         | Ok _ -> ()
         | Error errors -> failwithf "%A" errors
+
+        let provenInBranches =
+            """
+fn main() {
+    const t: table<int> = {1, 2};
+    var i: int = 0;
+    if (i >= 0 && i < t.Length) {
+        const x: int = t:GetUnchecked(i);
+        t:SetUnchecked(i, x + 1);
+    }
+    i += 1;
+    var j: int = 0;
+    while (j >= 0 && j < t.Length) {
+        const y: int = t:GetUnchecked(j);
+        t:SetUnchecked(j, y + 1);
+        j += 1;
+    }
+}
+"""
+
+        match WasmCompiler.compile provenInBranches with
+        | Ok _ -> ()
+        | Error errors -> failwithf "%A" errors
+
+        let escapedBranch =
+            """
+fn main() {
+    const t: table<int> = {1, 2};
+    var i: int = 0;
+    if (i >= 0 && i < t.Length) {
+        const x: int = t:GetUnchecked(i);
+    }
+    i += 1;
+    const y: int = t:GetUnchecked(i);
+}
+"""
+
+        match WasmCompiler.compile escapedBranch with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E227")
+        | Ok _ -> failwith "Expected E227 outside the proven branch"
+
+    [<Fact>]
+    let ``unchecked table proofs are invalidated by writes to the index`` () =
+        let expectE227 source =
+            match WasmCompiler.compile source with
+            | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E227")
+            | Ok _ -> failwith "Expected E227 after the index proof was invalidated"
+
+        expectE227
+            """
+fn main() {
+    const t: table<int> = {1, 2};
+    var i: int = 0;
+    if (i >= 0 && i < t.Length) {
+        i = 1;
+        const x: int = t:GetUnchecked(i);
+    }
+}
+"""
+
+        expectE227
+            """
+fn main() {
+    const t: table<int> = {1, 2};
+    var i: int = 0;
+    if (i >= 0 && i < t.Length) {
+        if (i == 0) { i = 1; }
+        const x: int = t:GetUnchecked(i);
+    }
+}
+"""
 
     [<Fact>]
     let ``manual ownership GetView is a borrow`` () =
@@ -1306,7 +1392,7 @@ fn main() {
         Assert.True(run.Value.Contains("call $managed_release"))
 
     [<Fact>]
-    let ``coalesce preserves scalarized package result locals`` () =
+    let ``coalesce rejects typed result errors`` () =
         let source =
             """
 using package math;
@@ -1324,9 +1410,9 @@ fn main() {
 }
 """
 
-        let wat = compileWat source
-        Assert.False(Regex.IsMatch(wat, @"call \$f\d+_factorial\b"))
-        Assert.True(wat.Contains("_factorialValue"))
+        match WasmCompiler.compile source with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E225")
+        | Ok _ -> failwith "Expected E225 for result coalescing"
 
     [<Fact>]
     let ``orelse preserves scalarized package result locals`` () =
@@ -1494,7 +1580,7 @@ error Failure { code: int; }
 export fn choose(): int {
     const a: int = some(7) ?? 0;
     const b: int = none() ?? 8;
-    const c: int = ok(5) ?? 9;
+    const c: int = some(5) ?? 9;
     const d: int = some(3) orelse { return 99; };
     return a + b + c + d;
 }
@@ -1599,7 +1685,13 @@ fn main() {}
             let function' = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
             Assert.True(function'.Success, name)
 
-            for opcode in [ "i32.and"; "i32.or"; "i32.xor"; "i32.shl"; "i32.shr_s"; "i32.shr_u" ] do
+            for opcode in
+                [ "i32.and"
+                  "i32.or"
+                  "i32.xor"
+                  "call $checked_shl"
+                  "call $checked_shr_s"
+                  "call $checked_shr_u" ] do
                 Assert.Contains(opcode, function'.Value)
 
     [<Fact>]
@@ -1610,14 +1702,14 @@ export fn unsignedOps(a: uint, b: uint): uint {
     var x: uint = a + b;
     x = x - b;
     x = x * b;
-    x = x / 2;
-    x = x % 2;
+    x = x / uint(2);
+    x = x % uint(2);
     x = x & b;
     x = x | b;
     x = x ^ b;
-    x = x << 1;
-    x = x >> 1;
-    x = x >>> 1;
+    x = x << uint(1);
+    x = x >> uint(1);
+    x = x >>> uint(1);
     return x;
 }
 export fn unsignedCompare(a: uint, b: uint): bool {
@@ -1633,16 +1725,16 @@ fn main() {}
         Assert.True(operations.Success)
 
         for opcode in
-            [ "i32.add"
-              "i32.sub"
-              "i32.mul"
+            [ "call $checked_uint_add"
+              "call $checked_uint_sub"
+              "call $checked_uint_mul"
               "i32.div_u"
               "i32.rem_u"
               "i32.and"
               "i32.or"
               "i32.xor"
-              "i32.shl"
-              "i32.shr_u" ] do
+              "call $checked_shl"
+              "call $checked_shr_u" ] do
             Assert.Contains(opcode, operations.Value)
 
         Assert.DoesNotContain("i32.shr_s", operations.Value)

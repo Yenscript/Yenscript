@@ -23,13 +23,13 @@ CASES = [
     (
         "coalesce_orelse.ys",
         [
-            "5", "fallback", "42", "7", "fallback", "42", "9", "fallback", "42", "9", "12",
+            "5", "fallback", "42", "9", "fallback", "42", "9", "12",
             "7", "orelse", "99", "5", "option-orelse", "none", "8", "15", "orelse", "defer",
             "88", "5", "combo-none",
         ],
         True,
     ),
-    ("coalesce_orelse_auto.ys", ["18000"], True),
+    ("coalesce_orelse_auto.ys", ["14000"], True),
     (
         "ranges.ys",
         ["3", "20", "40", "3", "10", "30", "4", "2", "25", "6", "2", "8", "12"],
@@ -62,8 +62,8 @@ CASES = [
     (
         "bitwise.ys",
         [
-            "-1", "2", "-4", "8", "3", "19", "11", "31", "-1", "-2", "-2147483648", "3",
-            "255", "2147483644", "3", "2147483644", "16777215", "boolean-ok",
+            "-1", "8", "-4", "8", "3", "19", "11", "31", "-1", "-2", "-2147483648", "1",
+            "255", "2147483644", "1", "2147483644", "16777215", "boolean-ok",
         ],
         True,
     ),
@@ -78,6 +78,10 @@ CASES = [
         ],
         True,
     ),
+    ("uint_overflow_add.ys", [], False),
+    ("uint_overflow_sub.ys", [], False),
+    ("uint_overflow_mul.ys", [], False),
+    ("shift_range.ys", [], False),
     ("compound_float_unit.ys", ["2.5", "6", "3.5"], True),
     (
         "optional_chaining.ys",

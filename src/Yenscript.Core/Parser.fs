@@ -425,7 +425,12 @@ module Parser =
                       { Start = receiver.Span.Start
                         End = position finish } })
               pipe2
-                  (attempt (pstring "?" .>> notFollowedBy (pchar '?')) .>> whitespace)
+                  (attempt (
+                      pstring "?"
+                      .>> notFollowedBy (pchar '?')
+                      .>> whitespace
+                      .>> notFollowedBy (anyOf ".:")
+                  ))
                   getPosition
                   (fun _ finish receiver ->
                       { Kind = ErrorPropagation receiver

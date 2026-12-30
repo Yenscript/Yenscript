@@ -12,6 +12,27 @@ compiler; see [roadmap.md](roadmap.md).
 
 ## Unreleased
 
+### Fixed
+
+- Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
+  mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
+  `int(value)` conversions.
+- `uint` `+`, `-`, `*`, unary `-`, and compound assignments are checked by
+  default and trap on overflow; `@UncheckedArithmetic;` restores modulo-2^32
+  wrapping.
+- Shift counts are range-checked to `0..31`; out-of-range counts now trap
+  instead of being masked to the low five bits.
+- `??` is option-only. Applying it to a `result` now reports `E225` instead of
+  silently discarding the typed error.
+- The legacy `expr?.field` / `expr?:Method()` spelling is rejected with `E020`;
+  use `.?`/`:?`, or parenthesize propagation as `(expr?).field` /
+  `(expr?):Method()`.
+- `table:GetUnchecked` / `SetUnchecked` require a dominating bounds proof and
+  otherwise report `E227`. Writes to the index and control-flow branches
+  invalidate stale proofs.
+- Automatic ownership rejects cyclic managed record/variant references with
+  `E028`; manual ownership still permits them.
+
 ### Added
 
 - Pipeline operator `|>` (left-associative, lowest precedence) that forwards
@@ -34,11 +55,11 @@ compiler; see [roadmap.md](roadmap.md).
   variants/enums and type-argument inference are rejected with explicit
   diagnostics.
 - Unsigned 32-bit `uint` (`u32`) type. Integer literals that fit signed i32
-  remain `int`; larger u32 literals are typed as `uint`, and `int` expressions
-  can initialize or combine with `uint` by modulo-2^32 reinterpretation.
-  Arithmetic wraps, `/` and `%` are unsigned, `>>` is logical for `uint`,
-  comparisons use unsigned ordering, and `uint` works in tables, records,
-  options, switches, and map/set keys. Explicit `int()`/`uint()` conversions,
+  remain `int`; larger u32 literals are typed as `uint`, while `int` and `uint`
+  require explicit `uint()`/`int()` conversions. Arithmetic is checked by
+  default (use `@UncheckedArithmetic;` for wrapping), `/` and `%` are unsigned,
+  `>>` is logical for `uint`, comparisons use unsigned ordering, and `uint`
+  works in tables, records, options, switches, and map/set keys.
   `convert:uintToString`, `convert:uintToFloat`, and `convert:floatToUint` cover
   conversion and printing; interpolation stringifies `uint` automatically.
 - Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
@@ -46,10 +67,9 @@ compiler; see [roadmap.md](roadmap.md).
   `table[|> field condition]`.
 - Integer bitwise operators `&`, `|`, `^`, unary `~`, and shifts
   `<<`/`>>`/`>>>`, plus compound assignments `&=`, `|=`, `^=`, `<<=`, `>>=`,
-  and `>>>=`. They lower directly to Wasm
-  `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`/`i32.shr_u`; `>>` is
-  arithmetic, `>>>` is logical, and shift counts use Wasm's low-five-bit
-  masking.
+  and `>>>=`. They use Wasm `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`/
+  `i32.shr_u`; `>>` is arithmetic, `>>>` is logical, and shift counts are
+  range-checked to `0..31` with a trap on out-of-range counts.
 - The newer abstractions no longer stop at their earlier placeholder limits:
   `map` can return record tables using the flat record layout; named value
   blocks accept any non-void result type with checked `break` types; `slice:Set`

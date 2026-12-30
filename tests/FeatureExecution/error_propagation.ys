@@ -40,7 +40,7 @@ fn makeUser(flag: bool): result<User, Failure> {
 }
 
 fn userBalance(flag: bool): result<int, Failure> {
-    return ok(makeUser(flag)?.balance);
+    return ok((makeUser(flag)?).balance);
 }
 
 fn choose(flag: bool): result<int, Failure> {

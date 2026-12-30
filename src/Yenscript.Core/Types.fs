@@ -146,7 +146,6 @@ module Ty =
     let rec compatible (expected: Ty) (actual: Ty) =
         expected = actual
         || actual = Ty.Unknown
-        || (expected = Ty.UInt && actual = Ty.Int)
         || (match expected, actual with
             | Ty.Record expectedName, Ty.Record actualName ->
                 match VariantEncoding.layoutVariant expectedName, VariantEncoding.caseParts actualName with

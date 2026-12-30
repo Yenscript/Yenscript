@@ -33,6 +33,9 @@ type NumericOp =
     | CheckedAdd
     | CheckedSubtract
     | CheckedMultiply
+    | CheckedUnsignedAdd
+    | CheckedUnsignedSubtract
+    | CheckedUnsignedMultiply
     | Divide
     | Remainder
     | UnsignedDivide

@@ -363,3 +363,42 @@ fn main() {}
     let ``AOM host imports are omitted when the namespace is unused`` () =
         let moduleFile = WasmCompiler.lower "fn main() {}" |> TestHelpers.unwrap
         Assert.DoesNotContain(moduleFile.Hosts, fun host -> host.Module = "aom")
+
+    [<Fact>]
+    let ``AOM rejects cyclic managed record and variant references`` () =
+        let expectE028 source =
+            match WasmCompiler.compile source with
+            | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E028")
+            | Ok _ -> failwith "Expected E028 for a cyclic managed reference"
+
+        expectE028
+            """
+@AutomaticOwnershipManagment;
+record Node { next: option<Node>; }
+fn main() {}
+"""
+
+        expectE028
+            """
+@AutomaticOwnershipManagment;
+variant Tree { Leaf { value: int; }, Branch { children: option<Tree>; } }
+fn main() {}
+"""
+
+        expectE028
+            """
+@AutomaticOwnershipManagment;
+record Left { right: option<Right>; }
+record Right { left: option<Left>; }
+fn main() {}
+"""
+
+    [<Fact>]
+    let ``manual ownership still allows cyclic record references`` () =
+        let source =
+            """
+record Node { next: option<Node>; }
+fn main() {}
+"""
+
+        WasmCompiler.compile source |> TestHelpers.unwrap |> ignore

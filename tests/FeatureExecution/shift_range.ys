@@ -1,0 +1,10 @@
+using package system;
+from system import *;
+
+fn shift(value: int, count: int): int {
+    return value << count;
+}
+
+fn main() {
+    console:print(convert:intToString(shift(1, 32)));
+}

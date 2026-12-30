@@ -1,0 +1,10 @@
+using package system;
+from system import *;
+
+fn multiply(a: uint, b: uint): uint {
+    return a * b;
+}
+
+fn main() {
+    console:print(convert:uintToString(multiply(4294967295, uint(2))));
+}

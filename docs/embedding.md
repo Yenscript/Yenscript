@@ -165,15 +165,16 @@ roots, and the host cannot reclaim source-allocated strings/tables directly:
 `free` requires the exact requested size. Use bounded batches and a fresh instance
 when manual-mode allocation pressure matters. In `@AutomaticOwnershipManagment`
 mode, compiler-inserted reference counting releases acyclic managed locals,
-parameters, and container elements during execution; values returned to the host
-stay retained, and cycles are not collected.
+  parameters, and container elements during execution; values returned to the host
+  stay retained. Reference cycles in managed records/variants are rejected at
+  compile time with `E028`, so automatic mode never creates one.
 
 Plan around these lifetime rules:
 
 - **One instance = one execution.** For manual-mode workloads with unbounded
   allocation, instantiate per request or job, invoke `_start` once, then drop
   the instance. Automatic mode can reuse an instance while it stays within its
-  memory budget, but cycles and host-held returns still accumulate.
+  memory budget, but host-held returns still accumulate.
 - **Never rerun `_start`** in a partially executed instance; create a new one.
 - **Pooling needs a retire policy.** If instantiation cost matters, keep a pool but
   retire an instance when `memory.size` growth or fuel consumption crosses a budget,
@@ -188,8 +189,9 @@ Plan around these lifetime rules:
 
 There are no `heap_used`, allocation-counter, or reset exports. Adding them would be
 an ABI change. Long-lived manual-mode instances that allocate dynamic strings in
-loops need an explicit retirement policy; automatic mode removes the acyclic
-source-level allocations but is not a collector for cycles.
+loops need an explicit retirement policy; automatic mode removes acyclic
+source-level allocations, and cyclic managed types are rejected at compile time
+rather than left to a collector.
 
 ## Trap containment
 

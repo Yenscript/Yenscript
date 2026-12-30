@@ -2,27 +2,13 @@
 using package system;
 from system import *;
 
-error Failure {
-    text: string;
-}
-
 fn maybe(flag: bool): option<string> {
     return if (flag) some("yes") else none();
-}
-
-fn resultVal(flag: bool): result<string, Failure> {
-    return if (flag) ok("yes") else err(Failure { text: "bad" });
 }
 
 fn choose(flag: bool): string {
     const fallback: string = "fallback";
     const value: string = maybe(flag) ?? fallback;
-    return value;
-}
-
-fn chooseResult(flag: bool): string {
-    const fallback: string = "fallback";
-    const value: string = resultVal(flag) ?? fallback;
     return value;
 }
 
@@ -52,9 +38,6 @@ fn main() {
 
         const second: string = choose(false);
         total += strings:byteLength(second);
-
-        const third: string = chooseResult(false);
-        total += strings:byteLength(third);
 
         total += deferContinue();
     }

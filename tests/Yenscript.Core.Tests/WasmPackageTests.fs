@@ -569,7 +569,7 @@ fn showU(value: uint): string { return convert:uintToString(value); }
 """
 
         let source =
-            "using package uses_system as u; from u import show, showU; fn main() { const s: string = show(7); const t: string = showU(7); }"
+            "using package uses_system as u; from u import show, showU; fn main() { const s: string = show(7); const t: string = showU(uint(7)); }"
 
         let ir =
             WasmCompiler.lowerWithPackages (Map.ofList [ "uses_system", package ]) source

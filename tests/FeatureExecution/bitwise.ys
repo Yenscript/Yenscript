@@ -22,7 +22,7 @@ fn unsignedCompound(value: int): int {
 
 fn main() {
     console:print(convert:intToString(~0));
-    console:print(convert:intToString(1 << 33));
+    console:print(convert:intToString(1 << 3));
     console:print(convert:intToString(-8 >> 1));
     console:print(convert:intToString(1 << 2 + 1));
     console:print(convert:intToString(1 | 2 ^ 3 & 1));
@@ -32,10 +32,10 @@ fn main() {
     console:print(convert:intToString((1 << 31) >> 31));
     console:print(convert:intToString(2147483647 << 1));
     console:print(convert:intToString(1 << 31));
-    console:print(convert:intToString(7 >> 33));
+    console:print(convert:intToString(7 >> 2));
     console:print(convert:intToString((-1) >>> 24));
     console:print(convert:intToString((-8) >>> 1));
-    console:print(convert:intToString(7 >>> 33));
+    console:print(convert:intToString(7 >>> 2));
     console:print(convert:intToString(UNSIGNED_BASE));
     console:print(convert:intToString(unsignedCompound(-256)));
     if ((5 ^ 3) == 6) {

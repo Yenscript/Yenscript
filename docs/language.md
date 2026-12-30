@@ -23,7 +23,8 @@ const meters: int = int(id);
 Nominal wrappers are not implicitly interchangeable with bare `int`/`float` or
 other units. `+`/`-` require equal units; `*`/`/` combine normalized dimension
 maps, and empty dimensions collapse back to the base primitive. Cyclic unit
-declarations report `E028`. Units have the same `i32`/`f32` machine
+declarations and cyclic managed references under automatic ownership report
+`E028`. Units have the same `i32`/`f32` machine
 representation as their base primitive and emit no wrapper instructions.
 Units declared in `.ys` modules and `.ysp` packages can be imported with
 `from alias import *;` or `from alias import Name;`; imported constructors and
@@ -199,6 +200,12 @@ The compiler-generated behavior is:
 - returned managed values are published for the caller or host to receive;
 - Handle `0` is a no-op for internal ownership operations.
 
+Reference cycles between managed records or variants—directly or through
+options, results, tables, maps, sets, or fields—are rejected with `E028`
+whenever automatic ownership is active anywhere in the compilation. Manual
+ownership does not reference-count record values and therefore still permits
+such cycles.
+
 Tables may contain strings, nested tables, and `@managed` native handles in
 automatic mode. Managed native elements are retained and released through the
 package ownership operations. Values returned to the host are retained for the
@@ -241,7 +248,7 @@ negation.
 | Type | Representation | Initialization |
 | --- | --- | --- |
 | `int` | signed i32 | explicit initializer required |
-| `uint` (`u32`) | unsigned i32, wrapping modulo 2^32 | explicit initializer required |
+| `uint` (`u32`) | unsigned i32; `+`, `-`, `*` are checked by default | explicit initializer required |
 | `float` | IEEE-754 f32 | explicit initializer required |
 | `bool` | i32, canonical `0`/`1` | explicit initializer required |
 | `string` | immutable UTF-8 descriptor reference | explicit initializer required |
@@ -268,18 +275,20 @@ Type annotations are mandatory: `var n = 2;` is invalid. Types are nominal for p
 types and enums: two native types or two enums from different packages are not
 interchangeable, even when both are represented as i32.
 
-`uint` and `u32` are two spellings of the same unsigned 32-bit type. An `int`
-expression is accepted where a `uint` is expected and its 32-bit pattern is
-reinterpreted modulo 2^32 (so `const n: uint = 9;` and `const all: uint = -1;`
-are both valid). A `uint` is not implicitly accepted where `int` is expected;
-use `int(value)` to reinterpret it. `uint(value)` converts an `int` or `uint`
-to `uint`; `convert:uintToFloat(value)` and `convert:floatToUint(value)` convert
+`uint` and `u32` are two spellings of the same unsigned 32-bit type. `int` and
+`uint` never convert implicitly, including negative literals, arithmetic,
+comparisons, arguments, return values, table elements, and record fields.
+Use `uint(value)` to reinterpret a signed value as `uint` modulo 2^32 and
+`int(value)` to reinterpret the bits back as signed. For example,
+`const n: uint = uint(9);` and `const all: uint = uint(-1);` are valid, while
+`const n: uint = 9;` and mixing an `int` with a `uint` in an expression report
+`E105`. `convert:uintToFloat(value)` and `convert:floatToUint(value)` convert
 between unsigned values and f32 (the latter truncates toward zero and traps on
 NaN or an out-of-range value). `uint` is a numeric type, distinct from `unit`
 measurement types.
 
-Apart from the `int`-to-`uint` rule above, there are no implicit conversions
-between `int`, `uint`, `float`, `bool`, and `string`.
+There are no implicit conversions between `int`, `uint`, `float`, `bool`, and
+`string`.
 There is no `null` literal: references and handles are non-null values, and absence or
 failure is represented explicitly with `option<T>` or `result<T, E>`. An empty table
 literal gets its element type from its expected type.
@@ -322,8 +331,9 @@ fn main() {
   logical operators on constants, and references to folded consts produce no runtime
   code or locals. `if`/`while` with constant conditions eliminate the dead branch
   (its statements keep source markers for diagnostics). Expressions that would trap
-  (int overflow, division by zero, `-(-2147483648)`) are never folded — they still
-  trap at runtime. Float folding follows IEEE-754 f32, including NaN/Infinity.
+  (checked `int`/`uint` overflow, division by zero, `-(-2147483648)`) are never
+  folded — they still trap at runtime. Float folding follows IEEE-754 f32,
+  including NaN/Infinity.
 - An omitted initializer uses the default in the table above.
 - Blocks introduce lexical scopes. An inner block may shadow an outer variable;
   duplicate declarations in the same block, duplicate parameters, and a body-level
@@ -335,9 +345,10 @@ fn main() {
   `|=`, `^=`, `<<=`, `>>=`, and `>>>=` are supported; the right-hand side must be an
   `int`.
 - For `uint` variables and properties, the same compound operators are supported.
-  `+=`, `-=`, and `*=` wrap modulo 2^32; `/=` and `%=` use unsigned division and
-  remainder; `>>=` and `>>>=` both perform a logical right shift. A right-hand
-  `int` is reinterpreted as `uint` when needed.
+  The right-hand side must be `uint`; mixing an `int` reports `E105`. `+=`, `-=`,
+  and `*=` are checked and trap on overflow unless `@UncheckedArithmetic;` is
+  active, in which case they wrap modulo 2^32; `/=` and `%=` use unsigned division
+  and remainder; `>>=` and `>>>=` both perform a logical right shift.
 - For `float` variables and properties, `+=`, `-=`, `*=`, and `/=` are
   supported with a `float` right-hand side. `%=` and bitwise compound
   assignments are not supported for `float`.
@@ -385,25 +396,27 @@ Parentheses group expressions. `&&` and `||` require `bool` operands and short-c
 the right operand is not evaluated when the result is already known (`false && ...`,
 `true || ...`).
 
-- `+`, `-`, `*`, `/` require numeric operands. `int` and `float` do not mix
-  (`E105`); `uint` with an `int` or `uint` operand uses unsigned semantics and
-  yields `uint`.
+- `+`, `-`, `*`, `/` require numeric operands of the same type. `int`, `uint`,
+  and `float` do not mix (`E105`); use an explicit conversion.
 - `%` requires `int` or `uint` operands. `%` on floats is rejected.
-- Unary `-` accepts `int`, `uint`, or `float`; unsigned negation wraps modulo
-  2^32. Unary `!` accepts `bool`. Unary `~` accepts `int` or `uint`.
+- Unary `-` accepts `int`, `uint`, or `float`. Unsigned negation is checked and
+  traps for nonzero values unless `@UncheckedArithmetic;` is active, in which
+  case it wraps modulo 2^32. Unary `!` accepts `bool`. Unary `~` accepts `int`
+  or `uint`.
 - `&`, `|`, and `^` are 32-bit bitwise AND, OR, and XOR on `int` or `uint` operands.
   They do not short-circuit, and they do not accept `bool`, `float`, units,
   enums, or strings; use `&&`/`||` for boolean short-circuit logic and explicit
   conversions for units.
-- `<<`, `>>`, and `>>>` require `int` or `uint` operands. The shift count may be
-  `int`; combining it with a `uint` value promotes the operation to `uint`. `<<`
-  shifts left and discards high bits. For `int`, `>>` is an arithmetic,
-  sign-propagating right shift and `>>>` is logical. For `uint`, both `>>` and
-  `>>>` are logical and fill high bits with zero. The shift count is masked to
-  its low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl`, `i32.shr_s`,
-  and `i32.shr_u`). For example, `(-1) >>> 24` is `255` and `(-8) >>> 1` is
-  `2147483644`, while `(-8) >> 1` is `-4`; `uint(2147483648) >> 31` is `1`.
-  Bitwise and shift operations never trap on overflow.
+- `<<`, `>>`, and `>>>` require both operands to have the same type, `int` or
+  `uint` (`E105` for a mismatch). `<<` shifts left and discards high bits. For
+  `int`, `>>` is an arithmetic, sign-propagating right shift and `>>>` is
+  logical. For `uint`, both `>>` and `>>>` are logical and fill high bits with
+  zero. The shift count must be in `0..31`; any other count, including a
+  negative count or `x << 32`, traps at runtime rather than being masked. For
+  example, `(-1) >>> 24` is `255` and `(-8) >>> 1` is `2147483644`, while
+  `(-8) >> 1` is `-4`; `uint(2147483648) >> uint(31)` is `1`. Bitwise
+  operators and left shifts do not trap on value overflow; only an out-of-range
+  shift count traps.
 - Bitwise operators follow C-style precedence: `&` binds tighter than `^`, which
   binds tighter than `|`; all three bind looser than comparisons. Shifts bind
   tighter than comparisons and looser than `+`/`-`. Parenthesize before a
@@ -413,21 +426,20 @@ the right operand is not evaluated when the result is already known (`false && .
   (`-2147483648 / -1`). `int` `%` traps when the divisor is zero. `math:abs`,
   `math:pow`, and `math:factorial` returns `result<int, InvalidFactorial>` for
   negative input or integer overflow instead of trapping.
-- `uint` `+`, `-`, `*`, and unary `-` wrap modulo 2^32 without trapping. `uint`
-  `/` and `%` use unsigned division/remainder and trap only when the divisor is
-  zero.
+- `uint` `+`, `-`, `*`, and unary `-` are checked by default and trap on overflow.
+  `uint` `/` and `%` use unsigned division/remainder and trap only when the
+  divisor is zero.
 - A top-level `@UncheckedArithmetic;` directive opts a compilation unit into
-  two's-complement wrapping for int `+`, `-`, `*`, unary `-`, compound assignment,
-  and constant-offset arithmetic. Division/remainder by zero still traps. Use it
-  only when the program has independently established that overflow cannot occur
-  or wrapping is intended; the default checked mode remains recommended.
-- `uint` arithmetic always wraps modulo 2^32 regardless of `@UncheckedArithmetic`;
-  the directive only changes `int` overflow behavior.
+  two's-complement wrapping for `int` and `uint` `+`, `-`, `*`, unary `-`, compound
+  assignment, and constant arithmetic. Division/remainder by zero still traps,
+  and shift counts are still range-checked. Use it only when the program has
+  independently established that overflow cannot occur or wrapping is intended;
+  the default checked mode remains recommended.
 - Float arithmetic is IEEE-754 f32: division by zero yields infinity or NaN and NaN
   compares unequal to everything, including itself. There is no `%` operator for float.
 - Ordering comparisons (`<`, `>`, `<=`, `>=`) accept two `int`, two `uint`, or two
-  `float` operands; `int`/`uint` mixing uses unsigned comparison. They do not
-  accept strings, enums, native handles, or tables.
+  `float` operands; mixing `int` and `uint` reports `E105`. They do not accept
+  strings, enums, native handles, or tables.
 - Equality (`==`, `!=`) accepts matching numeric types (including `uint`), two bools, two strings, two
   values of the same enum type, or two values of the same native type. Strings compare
   UTF-8 bytes (same semantics as `strings:equals`). Tables, maps, and sets have no
@@ -649,9 +661,14 @@ fn main() {
   `values:Set(index, value)` use zero-based indices. Negative or out-of-range indices
   trap.
 - `values:GetUnchecked(index)` / `values:SetUnchecked(index, value)` are explicit
-  unsafe fast paths for scalar elements. They skip null and bounds validation;
-  an invalid index can corrupt linear memory. `SetUnchecked` does not accept
-  managed elements. Prefer safe `Get`/`Set` unless the bounds are already proven.
+  fast paths that skip null and bounds validation. The compiler requires a
+  dominating proof that `0 <= index < values.Length`, otherwise it reports
+  `E227`; an unproven index can corrupt linear memory. Canonical `for` loops
+  over `0 .. values.Length` and `if`/`while` conditions such as
+  `i >= 0 && i < values.Length` (including the reversed comparison forms)
+  establish this proof. Writes to the index invalidate it within the guarded
+  branch. `SetUnchecked` does not accept managed elements. Prefer safe
+  `Get`/`Set` unless the bounds are already proven.
 - `values:Append(value)` adds one element at the end, growing the backing storage
   geometrically when needed. `values:Resize(newLength)` changes the element count:
   it keeps the existing prefix, grows capacity when needed, and initializes new
@@ -777,16 +794,21 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   `option<_>`; otherwise compilation fails with `E105`. Applying `?` to any
   other type is also `E105`.
 - `?` is a high-precedence postfix operator, so chains such as
-  `getUser(id)?.balance`, `step1()? |> step2()`, and `a()? + b()?` work without
-  parentheses. An early exit through `?` runs active `defer` blocks from the
+  `step1()? |> step2()` and `a()? + b()?` work without parentheses. A member or
+  method access on the unwrapped value requires an explicit wrapping:
+  `(getUser(id)?).balance` and `(values?):Get(0)`; the old unparenthesized
+  `getUser(id)?.balance` and `values?:Get(0)` spellings are syntax errors
+  (`E020`). An early exit through `?` runs active `defer` blocks from the
   innermost scope outward and releases managed locals under automatic ownership,
   just like an explicit `return`. A `result<void, E>` expression used as
   `expr?;` is considered inspected and satisfies the mandatory-result rule
   (`E225`).
-- `expr ?? fallback` supplies a value only when `option<T>` is `none` or
-  `result<T, E>` is `err`. The left operand is evaluated once; on `some(v)`/`ok(v)`
-  the result is `v` and `fallback` is not evaluated. The fallback must be
-  compatible with `T`, and the whole expression has type `T`. `??` is
+- `expr ?? fallback` is an option-only fallback: it supplies `fallback` only when
+  `option<T>` is `none`. The left operand is evaluated once; on `some(v)` the
+  result is `v` and `fallback` is not evaluated. The fallback must be compatible
+  with `T`, and the whole expression has type `T`. Using `??` on a `result<T, E>`
+  is rejected with `E225` because it would silently discard the typed error;
+  inspect `IsErr`, use `?`, or handle the error explicitly. `??` is
   right-associative and binds less tightly than comparisons/arithmetic and
   `||`, but more tightly than `|>`.
 - `expr orelse { ... }` and `expr orelse return/break/continue` are fallback
@@ -827,8 +849,9 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   ```
 
   `.?` and `:?` bind at the same postfix precedence as `.` and `:`. They are
-  distinct from the earlier `expr?.field` / `expr?:Method()` spelling, which
-  means `(expr?).field` and `(expr?):Method()`. Chains lower
+  distinct from the old `expr?.field` / `expr?:Method()` spelling, which is now
+  rejected with `E020`; write `(expr?).field` / `(expr?):Method()` when a
+  parenthesized propagation must be followed by a member or method access. Chains lower
   to flat tag checks and extracted payload locals without intermediate heap
   `option` records; `??`, `orelse`, `?`, and local `const` scalarization
   consume this flat form directly. A `const` option local initialized from a
@@ -851,13 +874,15 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   temporary result record when the result is consumed only through its methods.
   Built-in validation APIs are thin wrappers around private helpers so their
   success and error branches can participate in this lowering.
-- Literal constructors with statically known tags are folded through `??`,
-  `orelse`, and `?`: successful `some`/`ok` payload paths become the payload
-  without materializing a temporary tagged record, `none`/`err` paths can skip
-  the left wrapper before the fallback, and known-success `?` expressions do not
-  require an early-exit frame. `err` payloads in a discarded `??`/`orelse` left
-  operand are still evaluated and released under automatic ownership. Fallback
-  types and the required control transfer of `orelse` are still checked.
+- Literal constructors with statically known tags are folded through `?`,
+  `orelse`, and—for `option` only—`??`: successful `some`/`ok` payload paths
+  become the payload without materializing a temporary tagged record,
+  `none`/`err` paths can skip the left wrapper before the fallback, and
+  known-success `?` expressions do not require an early-exit frame. `err`
+  payloads in a discarded `orelse` left operand are still evaluated and released
+  under automatic ownership. Fallback types and the required control transfer
+  of `orelse` are still checked; applying `??` to a `result` is rejected with
+  `E225`.
 - Zero-field records and custom errors are represented without a heap
   allocation; copying them is free, and an empty error payload does not
   allocate.
@@ -918,11 +943,12 @@ if (outcome:IsErr()) {
 
   The propagated error type must be compatible with the function's declared
   error type; custom `error` types are checked nominally.
-- Custom errors also work with `??` and `orelse`:
+- Custom errors also work with `?` and `orelse`:
 
   ```yenscript
   fn amountOrZero(balance: int, amount: int): int {
-      return withdraw(balance, amount) ?? 0;
+      const value: int = withdraw(balance, amount) orelse return 0;
+      return value;
   }
 
   fn requireWithdraw(balance: int, amount: int): result<int, InsufficientBalance> {
@@ -933,9 +959,9 @@ if (outcome:IsErr()) {
   }
   ```
 
-  `??` evaluates its fallback only on `err`, while `orelse` executes its control
-  branch only on `err`; the branch must leave the current path through
-  `return`, `break`, or `continue`.
+  `orelse` executes its control branch only on `err`; the branch must leave the
+  current path through `return`, `break`, or `continue`. `??` is option-only;
+  using it on a `result` with a custom error is rejected with `E225`.
 - Error declarations can be imported from `.ys` modules and `.ysp` packages with
   `from alias import *;` or `from alias import InsufficientBalance;`.
 - Lowering uses the same flat record-shaped payload as records, with no runtime
@@ -1582,10 +1608,17 @@ Additional static safety checks outside DAOP:
 * `E117`: equality of `option<T>`/`result<T, E>` wrappers is rejected; unwrap the
   payload first.
 * `E118`: a `for` counter must be `int`, never `float`.
+* `E028`: cyclic unit declarations and cyclic managed record/variant references
+  under automatic ownership are rejected.
+* `E020`: legacy `expr?.field` and `expr?:Method()` spellings are syntax errors;
+  use `.?`/`:?`, or parenthesize as `(expr?).field` / `(expr?):Method()`.
+* `E225`: a `result<T, E>` cannot be discarded as an expression statement or
+  through `??`; inspect `IsErr`, use `?`, or handle the error explicitly.
 * `E226`: `Unwrap`/`UnwrapErr` requires a dominating `IsSome`/`IsOk`/`IsErr`
   branch check.
 * `E227`: integer division/modulo by a variable requires a dominating
-  `if (b != 0)` check (non-zero constants are accepted).
+  `if (b != 0)` check (non-zero constants are accepted); `table:GetUnchecked` /
+  `SetUnchecked` require a dominating `0 <= index < table.Length` proof.
 * `E228`: an `else` arm on an exhaustive `enum`/`bool` switch is unreachable.
 * `E229`: in manual ownership mode, loops reject direct string allocation and
   table `Append`/`Resize`, including calls to user-defined helpers that
@@ -1616,6 +1649,8 @@ The compiler performs AST-level scope and lifetime checks before emitting Wasm:
 - a `result<T, E>` returned by a call cannot be discarded as an expression statement
   (`E225`); inspect it or explicitly bind it to `_`, for example
   `const _: result<int, string> = f();`;
+- `??` accepts only `option<T>`; applying it to `result<T, E>` is rejected with
+  `E225` so a typed error cannot be silently discarded;
 - unused local variables/parameters (`E221`) and unused selective imports (`E222`)
   are warnings. Names starting with `_` suppress unused warnings; parameters should be
   renamed to `_name` when intentionally unused.
@@ -1634,6 +1669,7 @@ function body, and code generation does not start while any diagnostic is presen
 | Code | Meaning |
 | --- | --- |
 | `E020` | Source syntax error |
+| `E028` | Cyclic unit declaration or cyclic managed reference under automatic ownership |
 | `E100` | Unknown variable or function |
 | `E101` | Unknown package alias or package source not supplied |
 | `E102` | Unknown or invalid type |
@@ -1671,7 +1707,7 @@ function body, and code generation does not start while any diagnostic is presen
 | `E222` | Warning: unused selective import (use `_` prefix to ignore) |
 | `E223` | Unreachable statements after a terminating control-flow statement |
 | `E224` | A `GetView` reference is used after `Append`/`Resize` on its table |
-| `E225` | An unused `result<T, E>` value is discarded as an expression statement |
+| `E225` | An unused `result<T, E>` value is discarded, or `??` is applied to a `result<T, E>` |
 
 Source positions are one-based. Metadata maps runtime instructions to statement starts,
 not individual expressions; native/runtime helper traps may have no direct mapping, in

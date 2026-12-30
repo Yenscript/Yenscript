@@ -795,7 +795,8 @@ package declaration.
 - `table<Record>` supports the same `Append`/`Resize` operations with flat inline
   record slots. There is no delete or keyed-table API; iterate with
   `for (const item: T in values) { ... }`. Tables are not garbage-collected;
-  automatic ownership releases acyclic managed values by reference counting.
+  automatic ownership releases acyclic managed values by reference counting,
+  and cyclic managed types are rejected with `E028`.
 - Empty literal `{}` needs an expected `table<T>` type; a literal mixing incompatible
   element types is rejected (`E107`).
 

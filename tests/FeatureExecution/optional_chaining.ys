@@ -22,11 +22,11 @@ fn cityOr(user: option<User>): result<string, Failure> {
 }
 
 fn oldStyle(user: option<User>): option<Address> {
-    return user?.address;
+    return (user?).address;
 }
 
 fn oldMethod(values: option<table<int>>): option<int> {
-    return some(values?:Get(0));
+    return some((values?):Get(0));
 }
 
 fn addressOf(user: option<User>): option<Address> {

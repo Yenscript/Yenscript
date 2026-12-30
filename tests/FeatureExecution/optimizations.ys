@@ -28,7 +28,7 @@ fn describe(payload: Payload): int {
 fn choose(): int {
     const a: int = some(7) ?? 0;
     const b: int = none() ?? 8;
-    const c: int = ok(5) ?? 9;
+    const c: int = some(5) ?? 9;
     const d: int = some(3) orelse { return 99; };
     return a + b + c + d;
 }
@@ -36,6 +36,11 @@ fn choose(): int {
 fn pick(): result<int, Failure> {
     const value: int = ok(5)?;
     return ok(value);
+}
+
+fn pickValue(): int {
+    const value: int = pick() orelse return 0;
+    return value;
 }
 
 fn make(flag: bool): result<int, Failure> {
@@ -80,7 +85,7 @@ fn main() {
     console:print(convert:intToString(describe(Counted { amount: Count(7) })));
     console:print(convert:intToString(describe(Failed { problem: Failure { code: 9; } })));
     console:print(convert:intToString(choose()));
-    console:print(convert:intToString(pick() ?? 0));
+    console:print(convert:intToString(pickValue()));
     console:print(convert:intToString(unitOption()));
 
     const chosen: result<int, Failure> = chooseResult(true);
