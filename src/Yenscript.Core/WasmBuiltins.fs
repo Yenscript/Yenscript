@@ -621,7 +621,7 @@ module WasmBuiltins =
 """
 
     /// Self-assignment append. The managed header's reserved word stores
-    /// string capacity in bytes. Only emitted for AutomaticOwnershipManagment.
+    /// string capacity in bytes. Only emitted for AutomaticOwnershipManagement.
     let tableRemoveFunction =
         """
   (func $table_remove (param $table i32) (param $index i32) (param $elementSize i32)

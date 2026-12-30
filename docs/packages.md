@@ -153,7 +153,7 @@ native function create(): Counter @host "host" "counter_create";
   classes are not implemented. Built-in generic types are `table<T>`,
   `map<K, V>`, `set<T>`, `option<T>`, and `result<T, E>`.
 - `@managed` marks a native type whose values are managed by the compiler in
-  `@AutomaticOwnershipManagment` mode. The package must also declare
+  `@AutomaticOwnershipManagement` mode. The package must also declare
   `retain`, `release`, `adopt`, and `publish` native functions; in manual mode
   the type remains an ordinary opaque handle. Ordinary strings and tables are
   managed automatically in that mode without package declarations.

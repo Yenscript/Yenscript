@@ -1,4 +1,4 @@
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 @UncheckedArithmetic;
 using package system;
 from system import *;

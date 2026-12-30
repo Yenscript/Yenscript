@@ -537,8 +537,8 @@ fn main() {
 }
 """
 
-        expectCode "E229" ("@ManualOwnershipManagment;\n" + source)
-        compileOk ("@AutomaticOwnershipManagment;\n" + source) |> ignore
+        expectCode "E229" ("@ManualOwnershipManagement;\n" + source)
+        compileOk ("@AutomaticOwnershipManagement;\n" + source) |> ignore
 
     [<Fact>]
     let ``E242 rejects an unnamed constant-false !? condition`` () =
@@ -623,7 +623,7 @@ fn main() {
     let ``E248 and E229 follow helper calls transitively`` () =
         let adviceAlloc =
             """
-@ManualOwnershipManagment;
+@ManualOwnershipManagement;
 aspect R { before table.Read { helper(); } }
 fn helper() { const s: string = "a" + "b"; }
 fn f(t: table<int> !: R) { const x: int = t:Get(0); }
@@ -634,7 +634,7 @@ fn main() { }
 
         let loopAlloc =
             """
-@ManualOwnershipManagment;
+@ManualOwnershipManagement;
 fn helper() { const s: string = "a" + "b"; }
 fn main() {
     for (var i: int = 0; i < 3; i += 1) { helper(); }
@@ -673,7 +673,7 @@ fn main() {
         | Error errors -> failwithf "%A" errors
 
         let sliceSource =
-            "@AutomaticOwnershipManagment; fn pass(s: slice<int>): int { return s:Get(0); } fn main() { const a: table<int> = {1, 2}; const x: int = pass(a[0..2]); }"
+            "@AutomaticOwnershipManagement; fn pass(s: slice<int>): int { return s:Get(0); } fn main() { const a: table<int> = {1, 2}; const x: int = pass(a[0..2]); }"
 
         match WasmCompiler.compile sliceSource with
         | Ok wat ->
@@ -756,7 +756,7 @@ fn main() {
     let ``variant fields accept managed, record, unit, and error values`` () =
         compileOk
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 unit Count = int;
 error Failure { code: int; }
 record Point { x: int; y: int; }
@@ -792,7 +792,7 @@ fn main() {
 
     [<Fact>]
     let ``duplicate declarations and conflicting directives have dedicated codes`` () =
-        match Parser.parse "@AutomaticOwnershipManagment; @ManualOwnershipManagment; fn main() {}" with
+        match Parser.parse "@AutomaticOwnershipManagement; @ManualOwnershipManagement; fn main() {}" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E027")
         | Ok _ -> failwith "Expected E027"
 

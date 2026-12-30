@@ -56,20 +56,19 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
             |> Map.ofList
 
     [<Theory>]
-    [<InlineData("@ManualOwnershipManagment; fn main() {}")>]
-    [<InlineData("@AutomaticOwnershipManagment; fn main() {}")>]
-    [<InlineData("// leading comment\n@ManualOwnershipManagement; fn main() {}")>]
+    [<InlineData("@ManualOwnershipManagement; fn main() {}")>]
     [<InlineData("@AutomaticOwnershipManagement; fn main() {}")>]
+    [<InlineData("// leading comment\n@ManualOwnershipManagement; fn main() {}")>]
     let ``ownership directive is accepted at the start of a file`` source =
         Assert.True(Parser.parse source |> Result.isOk)
 
     [<Fact>]
     let ``ownership directive records its mode`` () =
         let manual =
-            Parser.parse "@ManualOwnershipManagment; fn main() {}" |> TestHelpers.unwrap
+            Parser.parse "@ManualOwnershipManagement; fn main() {}" |> TestHelpers.unwrap
 
         let automatic =
-            Parser.parse "@AutomaticOwnershipManagment; fn main() {}" |> TestHelpers.unwrap
+            Parser.parse "@AutomaticOwnershipManagement; fn main() {}" |> TestHelpers.unwrap
 
         match manual.Members with
         | OwnershipDirective(ManualOwnership, _) :: _ -> ()
@@ -80,9 +79,21 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
         | _ -> failwith "Expected an automatic ownership directive"
 
     [<Fact>]
+    let ``legacy misspelled ownership directives remain accepted`` () =
+        let manual =
+            Parser.parse "@ManualOwnershipManagment; fn main() {}" |> TestHelpers.unwrap
+
+        let automatic =
+            Parser.parse "@AutomaticOwnershipManagment; fn main() {}" |> TestHelpers.unwrap
+
+        match manual.Members, automatic.Members with
+        | OwnershipDirective(ManualOwnership, _) :: _, OwnershipDirective(AutomaticOwnership, _) :: _ -> ()
+        | _ -> failwith "Expected legacy ownership directives to keep their modes"
+
+    [<Fact>]
     let ``ownership directive after imports is rejected`` () =
         let result =
-            Parser.parse "using package \"aomauto.ysp\" as aom; @AutomaticOwnershipManagment; fn main() {}"
+            Parser.parse "using package \"aomauto.ysp\" as aom; @AutomaticOwnershipManagement; fn main() {}"
 
         match result with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E020")
@@ -90,7 +101,7 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
 
     [<Fact>]
     let ``ownership directive requires no space after at sign`` () =
-        match Parser.parse "@ AutomaticOwnershipManagment; fn main() {}" with
+        match Parser.parse "@ AutomaticOwnershipManagement; fn main() {}" with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E020")
         | Ok _ -> failwith "Expected a syntax error"
 
@@ -98,7 +109,7 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
     let ``automatic mode inserts retain release adopt and publish calls`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package "aomauto.ysp" as aom;
 from aom import *;
 
@@ -149,7 +160,7 @@ fn main() {}
     let ``automatic mode allows managed handles in tables`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package "aomauto.ysp" as aom;
 from aom import *;
 
@@ -167,7 +178,7 @@ fn main() {
     let ``automatic mode manages tables and strings without AOM imports`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 
 export fn useTable(): int {
     const values: table<int> = {1, 2, 3};
@@ -210,7 +221,7 @@ fn main() {}
     let ``automatic string self-assignment uses the append builtin`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package system;
 from system import *;
 
@@ -312,7 +323,7 @@ fn main() {
     let ``automatic table Append and Resize lower to managed table helpers`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package system;
 from system import *;
 
@@ -347,7 +358,7 @@ fn main() {
         let automatic =
             WasmCompiler.lower
                 """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 
 export fn make(): AomHandle {
     return aom:newObject();
@@ -373,21 +384,21 @@ fn main() {}
 
         expectE028
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 record Node { next: option<Node>; }
 fn main() {}
 """
 
         expectE028
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 variant Tree { Leaf { value: int; }, Branch { children: option<Tree>; } }
 fn main() {}
 """
 
         expectE028
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 record Left { right: option<Right>; }
 record Right { left: option<Left>; }
 fn main() {}

@@ -1069,11 +1069,13 @@ module Parser =
     let internal packageImport = usingPackage <|> importAll <|> importNames
 
     let private ownershipDirective =
+        // `Management` is the canonical spelling. The former `Managment`
+        // spellings remain accepted so existing sources keep compiling.
         let mode =
-            (keyword "ManualOwnershipManagment" >>% ManualOwnership)
-            <|> (keyword "ManualOwnershipManagement" >>% ManualOwnership)
-            <|> (keyword "AutomaticOwnershipManagment" >>% AutomaticOwnership)
+            (keyword "ManualOwnershipManagement" >>% ManualOwnership)
             <|> (keyword "AutomaticOwnershipManagement" >>% AutomaticOwnership)
+            <|> (keyword "ManualOwnershipManagment" >>% ManualOwnership)
+            <|> (keyword "AutomaticOwnershipManagment" >>% AutomaticOwnership)
 
         pipe3 getPosition (pchar '@' >>. mode .>> symbol ";") getPosition (fun start mode finish ->
             OwnershipDirective(mode, span start finish))

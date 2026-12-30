@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADER = """@AutomaticOwnershipManagment;
+HEADER = """@AutomaticOwnershipManagement;
 @UncheckedArithmetic;
 using package system;
 from system import *;

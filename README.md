@@ -160,10 +160,10 @@ point.
 An optional directive at the very beginning of a file selects ownership:
 
 ```yenscript
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 ```
 
-`@ManualOwnershipManagment;` is the default explicit model. In automatic mode,
+`@ManualOwnershipManagement;` is the default explicit model. In automatic mode,
 the compiler manages ordinary strings and tables with deterministic reference
 counting and inserts the same ownership operations for native package types
 marked `@managed`. It does not use GC, and ordinary code does not import AOM.

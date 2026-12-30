@@ -146,21 +146,22 @@ files may not contain executable top-level statements.
 
 An optional directive at the very beginning of a source file selects the ownership
 mode for that compilation unit. It must appear before package imports and any
-declarations. Both spellings with `Managment` and `Management` are accepted.
+declarations. The canonical spellings use `Management`; the former `Managment`
+spellings remain accepted for compatibility with existing sources.
 Imported modules without their own directive inherit the ownership mode of the
 executing program; an explicit directive in a module overrides that inheritance.
 
 ```yenscript
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 ```
 
-- `@ManualOwnershipManagment;` is the default: ownership uses the current explicit
+- `@ManualOwnershipManagement;` is the default: ownership uses the current explicit
   model. Strings and tables remain in linear memory, and AOM handles are ordinary
   native values whose lifetime the program/host controls. Record values and
   temporaries are copied onto the heap as needed and are not reclaimed
   automatically in manual mode; long-running allocation-heavy loops should use
   automatic ownership.
-- `@AutomaticOwnershipManagment;` makes the compiler manage ordinary strings and
+- `@AutomaticOwnershipManagement;` makes the compiler manage ordinary strings and
   tables automatically, plus native values whose package type is declared with
   `@managed`. The compiler inserts ownership operations and deterministic
   reference counting under the hood; there is no garbage collector and no
@@ -1060,7 +1061,7 @@ fn main() {
 - `record Name { field: Type; ... }` declares a flat product type at top level. Fields
   may be any non-void type; nested records are stored as references in the payload but
   copied deeply on value transfer.
-- Under `@AutomaticOwnershipManagment`, `table<Record>` element reads/writes use
+- Under `@AutomaticOwnershipManagement`, `table<Record>` element reads/writes use
   copy-on-write for leaf nested records: records shared between a local value and
   a table are cloned before the first field mutation, preserving value semantics.
 - A primitive field can be written through a `Get` path:
@@ -1156,7 +1157,7 @@ types must be written with concrete arguments.
   `convert:boolToString`, and `convert:floatToString` produce strings;
   `convert:stringToInt`, `convert:stringToFloat`, and `convert:stringToBool` parse
   strings strictly and trap on invalid input.
-- Under `@AutomaticOwnershipManagment`, self-assignment forms `s = s + value` and
+- Under `@AutomaticOwnershipManagement`, self-assignment forms `s = s + value` and
   `s += value` reuse a uniquely referenced managed string's spare capacity. A string
   with other aliases is copied first, preserving value semantics; repeated appends
   therefore grow geometrically instead of copying the whole string every time.
@@ -1641,7 +1642,7 @@ Additional DAOP safety checks:
 * `E246`: an aspect name cannot be called as an ordinary function.
 * `E247`: advice bodies are stateless — `var` declarations are rejected; use
   `const` locals and top-level pure functions.
-* `E248`: in `@ManualOwnershipManagment`, advice on hot `Read`/`Write` operations
+* `E248`: in `@ManualOwnershipManagement`, advice on hot `Read`/`Write` operations
   must not contain direct allocation-producing constructs (`+` string
   concatenation, interpolation, table/record literals, `table:Append`,
   `table:Resize`, slice/filter transforms) or call user-defined helpers that

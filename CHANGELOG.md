@@ -35,6 +35,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Corrected block-depth accounting for statement-level `if`, `while`, `for`,
   and `switch` nesting so inline returns and error propagation inside those
   constructs target the enclosing inline frame.
+- Corrected the ownership directive spelling to `Management` in
+  documentation, examples, tests, and benchmarks. The former `Managment`
+  spelling remains accepted by the parser for compatibility.
 
 ### Added
 
@@ -456,7 +459,7 @@ compiler; see [roadmap.md](roadmap.md).
   a record out and back. Shared intermediate records use the same copy-on-write
   check; covered by the `record-write` fixture.
 
-- String self-append optimization: under `@AutomaticOwnershipManagment`,
+- String self-append optimization: under `@AutomaticOwnershipManagement`,
   `s = s + value` and `s += value` reuse a uniquely referenced managed string's
   spare capacity, growing geometrically and preserving copy-on-alias semantics.
   Added the `string-append` fixture and an ownership lowering test.

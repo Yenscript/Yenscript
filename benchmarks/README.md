@@ -25,7 +25,7 @@ Both implementations must print the same checksum or the runner fails.
 
 All Yenscript files avoid benchmark-only output except for the final checksum.
 `map_string`, `string_builder`, and `allocations` use
-`@AutomaticOwnershipManagment`; the rest use Manual ownership.
+`@AutomaticOwnershipManagement`; the rest use Manual ownership.
 
 ## Running
 

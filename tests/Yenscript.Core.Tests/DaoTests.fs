@@ -168,8 +168,8 @@ fn f(t: table<int> !: R) { const x: int = t:Get(0); }
 fn main() { }
 """
 
-        expectCode "E248" ("@ManualOwnershipManagment;\n" + body)
-        compileOk ("@AutomaticOwnershipManagment;\n" + body) |> ignore
+        expectCode "E248" ("@ManualOwnershipManagement;\n" + body)
+        compileOk ("@AutomaticOwnershipManagement;\n" + body) |> ignore
 
     [<Fact>]
     let ``E243 requires proceed on every around branch`` () =

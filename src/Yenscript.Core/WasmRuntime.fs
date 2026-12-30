@@ -60,7 +60,7 @@ module WasmRuntime =
 """
          |> fun text -> text.Replace("HEAP_START", string heapStart).Replace("PAYLOAD_START", string (heapStart + 16)))
 
-    /// Header-managed linear-memory values used by AutomaticOwnershipManagment.
+    /// Header-managed linear-memory values used by AutomaticOwnershipManagement.
     /// Each managed descriptor starts 16 bytes after its allocation base; the
     /// header stores a magic marker, reference count, total block size, and a
     /// reserved word. Data-segment literals and host-owned pointers have no

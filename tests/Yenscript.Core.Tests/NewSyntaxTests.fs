@@ -241,7 +241,7 @@ fn main() {
         let wat =
             compileOk
                 """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 record Entry { text: string; count: int; }
 fn main() {
     const entries: table<Entry> = { Entry { text: "a"; count: 1 }, Entry { text: "b"; count: 2 } };
@@ -271,7 +271,7 @@ fn main() {
     let ``local slice is scalarized without descriptor allocation`` () =
         let wat =
             compileOk
-                "@AutomaticOwnershipManagment; fn main() { const values: table<int> = {1, 2, 3}; const part: slice<int> = values[0..3]; const x: int = part:Get(0); const n: int = part.Length; }"
+                "@AutomaticOwnershipManagement; fn main() { const values: table<int> = {1, 2, 3}; const part: slice<int> = values[0..3]; const x: int = part:Get(0); const n: int = part.Length; }"
 
         let main = Regex.Match(wat, @"(?s)\(func \$f\d+_main\b.*?\n  \)")
         Assert.True(main.Success)

@@ -523,7 +523,7 @@ fn main() {
             WasmCompiler.lowerWithPackagesAndModules
                 Map.empty
                 (Map.ofList [ "worker.ys", "fn make(value: int): int { return value + 1; }" ])
-                "@AutomaticOwnershipManagment; using module \"worker.ys\" as w; from w import make; fn main() { const x: int = make(1); }"
+                "@AutomaticOwnershipManagement; using module \"worker.ys\" as w; from w import make; fn main() { const x: int = make(1); }"
             |> TestHelpers.unwrap
 
         Assert.True(ir.AutomaticOwnership)

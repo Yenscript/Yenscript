@@ -147,7 +147,7 @@ mode adds deterministic reference counting for acyclic values, described below.
 Embeddings should still limit memory, fuel, and instance lifetime. No allocator
 can make arbitrary host writes safe: a host can corrupt module memory.
 
-In `@AutomaticOwnershipManagment` mode, dynamic strings and tables allocated by
+In `@AutomaticOwnershipManagement` mode, dynamic strings and tables allocated by
 generated code carry a 16-byte managed header (marker, reference count, block
 size) before their descriptor. The compiler inserts retain/release operations
 for readers, copies, table element replacement, function parameters/returns, and
@@ -159,11 +159,11 @@ allocator/lifetime behavior.
 
 ## Instance lifetime and reclamation
 
-The host owns the instance lifetime, not the module. In `@ManualOwnershipManagment`
+The host owns the instance lifetime, not the module. In `@ManualOwnershipManagement`
 mode (`@ManualOwnershipManagement` is also accepted), generated code does not track
 roots, and the host cannot reclaim source-allocated strings/tables directly:
 `free` requires the exact requested size. Use bounded batches and a fresh instance
-when manual-mode allocation pressure matters. In `@AutomaticOwnershipManagment`
+when manual-mode allocation pressure matters. In `@AutomaticOwnershipManagement`
 mode, compiler-inserted reference counting releases acyclic managed locals,
   parameters, and container elements during execution; values returned to the host
   stay retained. Reference cycles in managed records/variants are rejected at

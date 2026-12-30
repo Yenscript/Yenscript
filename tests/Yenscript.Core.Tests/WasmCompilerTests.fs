@@ -793,7 +793,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``using a GetView after table growth is rejected`` () =
         let source =
-            "@AutomaticOwnershipManagment; record R { x: int; } fn main() { const t: table<R> = { R { x: 1 } }; const v: R = t:GetView(0); t:Append(R { x: 2 }); const z: int = v.x; }"
+            "@AutomaticOwnershipManagement; record R { x: int; } fn main() { const t: table<R> = { R { x: 1 } }; const v: R = t:GetView(0); t:Append(R { x: 2 }); const z: int = v.x; }"
 
         match WasmCompiler.compile source with
         | Error errors -> Assert.Contains(errors, fun error -> error.Code = "E224")
@@ -1099,7 +1099,7 @@ fn main() {
     [<Fact>]
     let ``local option and result values are scalarized`` () =
         let source =
-            "@AutomaticOwnershipManagment; fn main() { const r: result<int, int> = ok(7); if (r:IsOk()) { const x: int = r:Unwrap(); } const e: result<int, int> = err(3); if (e:IsErr()) { const y: int = e:UnwrapErr(); } const o: option<int> = some(9); if (o:IsSome()) { const z: int = o:Unwrap(); } const n: option<int> = none(); if (n:IsNone()) {} }"
+            "@AutomaticOwnershipManagement; fn main() { const r: result<int, int> = ok(7); if (r:IsOk()) { const x: int = r:Unwrap(); } const e: result<int, int> = err(3); if (e:IsErr()) { const y: int = e:UnwrapErr(); } const o: option<int> = some(9); if (o:IsSome()) { const z: int = o:Unwrap(); } const n: option<int> = none(); if (n:IsNone()) {} }"
 
         match WasmCompiler.compile source with
         | Ok wat ->
@@ -1253,7 +1253,7 @@ fn main() {
     let ``custom error lowering matches record result WAT`` () =
         let errorSource =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 error Detailed {
     code: int;
     count: int;
@@ -1283,7 +1283,7 @@ fn main() {
     let ``custom error managed string fields participate in automatic ownership`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package system;
 from system import *;
 error Detailed {
@@ -1437,7 +1437,7 @@ fn main() {
 
     [<Fact>]
     let ``complex result wrappers are scalarized under automatic ownership`` () =
-        let wat = compileWat ("@AutomaticOwnershipManagment;\n" + complexResultSource)
+        let wat = compileWat ("@AutomaticOwnershipManagement;\n" + complexResultSource)
 
         for name in [ "factorial"; "split"; "replace"; "hexDecode"; "getInt"; "parseIso" ] do
             Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
@@ -1538,7 +1538,7 @@ fn main() {
     let ``automatic ownership error propagation retains managed payloads`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 using package system;
 from system import *;
 error Failure { text: string; }
@@ -1648,7 +1648,7 @@ fn main() {
     let ``inclusive slices are scalarized without descriptor allocation`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 fn main() {
     const values: table<int> = {1, 2, 3};
     const part: slice<int> = values[0..=2];
@@ -1728,7 +1728,7 @@ fn main() {
     let ``open-ended and full slices are scalarized without descriptors`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 fn main() {
     const values: table<int> = {1, 2, 3};
     const tail: slice<int> = values[1..];
@@ -1747,7 +1747,7 @@ fn main() {
     let ``literal option and result constructors fold through new operators`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 unit Count = int;
 error Failure { code: int; }
 export fn choose(): int {
@@ -2017,7 +2017,7 @@ fn main() {}
     let ``functions with orelse-return fallbacks are inlined`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 error Failure { code: int; }
 fn make(flag: bool): result<int, Failure> {
     if (flag) { return ok(4); }
@@ -2040,7 +2040,7 @@ fn main() {
     let ``optional chaining avoids intermediate option allocations`` () =
         let source =
             """
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 record Address { city: string; }
 record User { address: option<Address>; }
 export fn city(user: option<User>): int {

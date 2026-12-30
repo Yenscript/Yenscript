@@ -1,2 +1,2 @@
-@AutomaticOwnershipManagment;
+@AutomaticOwnershipManagement;
 fn main() { const table: table<int> = {1, 2}; const slice: slice<int> = table[0..3]; }
