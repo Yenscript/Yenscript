@@ -35,9 +35,13 @@ module DaoWeaver =
             : Expr)
 
         let tableOperation (methodName: string) =
-            if ignoreCaseEquals methodName "Get" || ignoreCaseEquals methodName "GetView" then
+            if
+                ignoreCaseEquals methodName "Get"
+                || ignoreCaseEquals methodName "GetView"
+                || ignoreCaseEquals methodName "GetUnchecked"
+            then
                 Some Read
-            elif ignoreCaseEquals methodName "Set" then
+            elif ignoreCaseEquals methodName "Set" || ignoreCaseEquals methodName "SetUnchecked" then
                 Some Write
             elif ignoreCaseEquals methodName "Append" then
                 Some Append

@@ -38,6 +38,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Corrected the ownership directive spelling to `Management` in
   documentation, examples, tests, and benchmarks. The former `Managment`
   spelling remains accepted by the parser for compatibility.
+- DAOP now weaves `table:GetUnchecked` / `table:SetUnchecked` and record field
+  access through `GetUnchecked` as `Read` / `Write`; `afterThrowing` on these
+  deliberately precheck-free join points is rejected with `E238`.
 
 ### Added
 

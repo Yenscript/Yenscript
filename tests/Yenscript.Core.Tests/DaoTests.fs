@@ -249,3 +249,63 @@ fn main() { }
         with
         | Ok _ -> ()
         | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``unchecked table access is woven as Read and Write`` () =
+        let source =
+            """
+using package system;
+from system import *;
+fn readMarker() { console:print("read"); }
+fn writeMarker() { console:print("write"); }
+aspect A {
+    before table.Read { readMarker(); }
+    before table.Write { writeMarker(); }
+}
+fn use(t: table<int> !: A) {
+    for (var i: int = 0; i < t.Length; i += 1) {
+        const x: int = t:GetUnchecked(i);
+        t:SetUnchecked(i, x + 1);
+    }
+}
+fn main() {
+    const values: table<int> = {1};
+    use(values);
+}
+"""
+
+        let wat = compileOk source
+        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(wat, @"call \$f\d+_readMarker\b"))
+        Assert.True(System.Text.RegularExpressions.Regex.IsMatch(wat, @"call \$f\d+_writeMarker\b"))
+
+    [<Fact>]
+    let ``afterThrowing rejects unchecked table access`` () =
+        let header = "using package system; from system import *;\n"
+
+        let readSource =
+            header
+            + """
+aspect A { afterThrowing table.Read { console:print("caught"); } }
+fn use(t: table<int> !: A) {
+    for (var i: int = 0; i < t.Length; i += 1) {
+        const x: int = t:GetUnchecked(i);
+    }
+}
+fn main() { }
+"""
+
+        expectCode "E238" readSource
+
+        let writeSource =
+            header
+            + """
+aspect A { afterThrowing table.Write { console:print("caught"); } }
+fn use(t: table<int> !: A) {
+    for (var i: int = 0; i < t.Length; i += 1) {
+        t:SetUnchecked(i, i);
+    }
+}
+fn main() { }
+"""
+
+        expectCode "E238" writeSource

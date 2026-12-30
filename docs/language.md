@@ -1549,8 +1549,8 @@ Only real Yenscript table operations are mapped:
 
 | DAOP operation | Existing operation |
 | --- | --- |
-| `Read` | `table:Get(i)`, `table:GetView(i)`, and the optimized record-field read over them |
-| `Write` | `table:Set(i, value)` and direct/compound assignment to a table record field |
+| `Read` | `table:Get(i)`, `table:GetView(i)`, `table:GetUnchecked(i)`, and the optimized record-field read over them |
+| `Write` | `table:Set(i, value)`, `table:SetUnchecked(i, value)`, and direct/compound assignment to a table record field |
 | `Append` | `table:Append(value)` |
 | `Remove` | `table:Remove(index)` |
 | `Resize` | `table:Resize(length)` |
@@ -1565,6 +1565,13 @@ Only real Yenscript table operations are mapped:
 that loop operation. `map`, sets, records as standalone targets, ordinary
 variables, and arbitrary functions are never DAOP targets. Unknown operation
 names in aspect declarations are still diagnosed as `E232`.
+
+`GetUnchecked` and `SetUnchecked` are not a DAOP escape hatch: they are woven as
+`Read` and `Write` like their checked counterparts. Because they deliberately
+skip bounds validation, `afterThrowing` advice cannot be pre-checked for them
+and is rejected with `E238`; use checked `Get`/`Set` when `afterThrowing` is
+required. To bypass weaving deliberately, remove the aspect explicitly with
+`!-` at the table-value boundary.
 
 ### Advice semantics and order
 
@@ -1604,6 +1611,10 @@ the operation traps. Operations without a sound pre-check (for example
 `E238` instead of silently accepting advice that could never run. This is still
 a bounded implementation: it does not catch arbitrary traps in helper calls or
 user loop bodies, because Wasm traps are otherwise non-recoverable.
+
+`GetUnchecked`/`SetUnchecked` are deliberately not pre-checked, so
+`afterThrowing` advice on those join points is rejected with `E238` rather than
+silently omitted.
 
 ### Compilation, memory, and overhead
 
