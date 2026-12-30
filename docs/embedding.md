@@ -323,7 +323,7 @@ baseline for the current compiler line: it includes the expanded
 OS, and AOM imports, plus the `env.os_monotonic_micros` clock callback used by
 sub-millisecond timing. Update the pin only together with host-import/ABI docs and
 the default-host jobs; an older host fails to instantiate modules that use the
-new console APIs. `yenrun --version` reports the assembly informational version,
+new console or clock APIs. `yenrun --version` reports the assembly informational version,
 including the source revision (for example `0.1.0+<commit>`), and the same build
 metadata is embedded in packed host executables, so old and new `0.1.0` host
 builds can be distinguished. The commit pin remains the authoritative tested ABI
