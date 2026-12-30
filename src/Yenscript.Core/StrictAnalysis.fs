@@ -546,6 +546,7 @@ module StrictAnalysis =
                 |> List.iter (fun advice -> advice.Body |> List.iter addStatement)
             | OwnershipDirective _
             | UncheckedArithmeticDirective _
+            | UncheckedTablesDirective _
             | UsingPackage _
             | UsingModule _
             | ImportAll _

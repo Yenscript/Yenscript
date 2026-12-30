@@ -691,6 +691,7 @@ arguments/environment/cwd callbacks avoid host-side string allocation.
 | `cwd()` / `chdir(path)` | `(): string` / `(string): void` | Current directory and change directory; failure traps |
 | `nowSeconds()` | `(): int` | Unix epoch seconds |
 | `monotonicMillis()` | `(): int` | Monotonic milliseconds since host start, capped to int32 |
+| `monotonicMicros()` | `(): int` | Monotonic microseconds since host start, capped to int32 |
 | `wait(seconds)` | `(int): void` | Sleeps for whole seconds; negative or too-large duration traps |
 | `sleepMillis(milliseconds)` | `(int): void` | Sleeps for milliseconds; negative duration traps; uses the existing `env.os_sleep_millis` host import |
 | `exit(code)` | `(int): void` | Terminates the host with the given process exit code |
@@ -703,7 +704,8 @@ arguments/environment/cwd callbacks avoid host-side string allocation.
 
 Host imports used by the package (module `env`): `os_args_count`, `os_arg_length`,
 `os_arg_byte`, `os_env_length`, `os_env_byte`, `os_cwd_length`, `os_cwd_byte`,
-`os_chdir`, `os_now_seconds`, `os_monotonic_millis`, `os_sleep_millis`,
+`os_chdir`, `os_now_seconds`, `os_monotonic_millis`, `os_monotonic_micros`,
+`os_sleep_millis`,
 `os_exit`, and the filesystem callbacks `os_fs_exists`, `os_fs_is_file`,
 `os_fs_is_dir`, `os_fs_read_length`, `os_fs_read_byte`, `os_fs_write`,
 `os_fs_append`, `os_fs_mkdir`, `os_fs_mkdir_all`, `os_fs_remove_file`,

@@ -48,6 +48,9 @@ compiler; see [roadmap.md](roadmap.md).
   the source revision (for example `0.1.0+<commit>`), and packed host
   executables embed the same metadata, so old and new `0.1.0` hosts can be
   distinguished.
+- GVN scratch locals now use `i32` for numeric comparisons instead of the
+  operand type, so cached `float != float` results remain valid boolean values
+  and no longer produce an assembled-WAT type mismatch.
 - Date/time arithmetic (`addSeconds`, `addDays`, `addDuration`, and offset
   conversion) now uses split day/second fields and works beyond 2038; the
   i32-epoch APIs remain explicitly bounded and the negative-day epoch
@@ -95,6 +98,15 @@ compiler; see [roadmap.md](roadmap.md).
   `sort`, `primes`, and `matrix` workloads with shared checksums. The refreshed
   Yenscript-vs-C# and cross-language results are recorded in their respective
   benchmark reports.
+- Added `os:monotonicMicros()` and the `os_monotonic_micros` host callback for
+  sub-millisecond benchmark and application timing; Yenrun, the Python and Node
+  test hosts, the Rust conformance host, and the host ABI docs provide it.
+- Added `@UncheckedTables;` for compilation units whose table indices are
+  independently proven. `map:new(capacity)` / `set:new(capacity)` now reserve
+  initial power-of-two capacity and avoid repeated rehashing.
+- The linear-memory allocator uses size-class free lists, the string-key map
+  hashes in unrolled blocks, and `"prefix" + convert:intToString(value)` uses a
+  single fused allocation; these reduce overhead in collection-heavy code.
 - Pipeline operator `|>` (left-associative, lowest precedence) that forwards
   its left operand as the first argument of the next stage.
 - Inline short lambdas (`\x: int => expression`) with mandatory parameter

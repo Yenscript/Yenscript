@@ -2103,3 +2103,31 @@ fn main() {
         for name in [ "choose"; "both"; "inner"; "outer" ] do
             Assert.False(Regex.IsMatch(wat, @"\(func \$f\d+_" + name + @"\b"), name)
             Assert.False(Regex.IsMatch(wat, @"call \$f\d+_" + name + @"\b"), name)
+
+    [<Fact>]
+    let ``unchecked tables omits bounds traps`` () =
+        let source = "export fn read(t: table<int>): int { return t:Get(0); } fn main() {}"
+
+        let functionWat wat =
+            let matched = Regex.Match(wat, @"(?s)\(func \$f\d+_read\b.*?\n  \)")
+            Assert.True(matched.Success)
+            matched.Value
+
+        Assert.Contains("i32.ge_u", functionWat (compileWat source))
+        Assert.DoesNotContain("i32.ge_u", functionWat (compileWat ("@UncheckedTables;\n" + source)))
+
+    [<Fact>]
+    let ``string literal plus intToString uses fused runtime helper`` () =
+        let wat =
+            compileWat
+                """using package system; from system import *; fn main() { console:print("k" + convert:intToString(7)); }"""
+
+        Assert.Contains("call $builtin_concat_int", wat)
+
+    [<Fact>]
+    let ``map and set constructors accept capacity hints`` () =
+        let wat =
+            compileWat
+                """using package system; from system import *; fn main() { const m: map<string, int> = map:new(64); const s: set<int> = set:new(64); }"""
+
+        Assert.True(Regex.Matches(wat, @"call \$builtin_map_create_capacity").Count >= 2)

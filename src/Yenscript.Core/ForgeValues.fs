@@ -646,3 +646,18 @@ module ForgeValues =
         match tryAnalyzeStack localSsa function' with
         | Some result -> result
         | None -> analyzeBlockLocal localSsa function'
+
+    let numericResultType (operandType: ValType) (operation: NumericOp) =
+        match operation with
+        | NumericOp.Equal
+        | NumericOp.NotEqual
+        | NumericOp.LessThan
+        | NumericOp.GreaterThan
+        | NumericOp.LessOrEqual
+        | NumericOp.GreaterOrEqual
+        | NumericOp.UnsignedLessThan
+        | NumericOp.UnsignedLessOrEqual
+        | NumericOp.UnsignedGreaterOrEqual
+        | NumericOp.UnsignedGreaterThan
+        | NumericOp.IsZero -> ValType.I32
+        | _ -> operandType

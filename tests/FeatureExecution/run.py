@@ -93,6 +93,16 @@ CASES = [
         True,
     ),
     (
+        "optimizer_features.ys",
+        ["9", "77", "true", "micros-ok", "935003"],
+        True,
+    ),
+    (
+        "float_compare_gvn.ys",
+        ["ne", "negated"],
+        True,
+    ),
+    (
         "inlining_control_flow.ys",
         ["5", "-1", "15", "2"],
         True,

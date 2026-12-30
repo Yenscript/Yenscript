@@ -716,6 +716,12 @@ fn main() {
   establish this proof. Writes to the index invalidate it within the guarded
   branch. `SetUnchecked` does not accept managed elements. Prefer safe
   `Get`/`Set` unless the bounds are already proven.
+- A top-level `@UncheckedTables;` directive opts a compilation unit into
+  unchecked `Get`/`Set` for ordinary tables, removing per-access null and bounds
+  checks and allowing `GetUnchecked`/`SetUnchecked` without a compiler proof.
+  Use it only when every index is independently guaranteed to be in range;
+  an out-of-range access can corrupt linear memory. The default checked mode
+  and the proof-based methods remain recommended outside tight, proven kernels.
 - `values:Append(value)` adds one element at the end, growing the backing storage
   geometrically when needed. `values:Resize(newLength)` changes the element count:
   it keeps the existing prefix, grows capacity when needed, and initializes new
@@ -774,8 +780,10 @@ const present: bool = seen:Contains("player");
   `Remove(value)` (returns `bool`), `Clear()`, and `Items()` / `Values()` (`table<K>`).
 - Maps and sets are non-null reference values. Create empty containers with
   `map:new()` and `set:new()`; the expected declaration/field type supplies `K` and
-  `V`. There is no map/set literal syntax, and every local variable must be
-  initialized.
+  `V`. `map:new(capacity)` / `set:new(capacity)` reserve an initial power-of-two
+  capacity (at least 8, at most 16,777,216) to avoid growth when the expected
+  size is known. There is no map/set literal syntax, and every local variable
+  must be initialized.
 - `table:Resize` creates fresh empty maps/sets for new map/set elements and for
   map/set fields of record-table elements. Record literals must provide their
   fields explicitly (using `map:new()`/`set:new()` when needed).

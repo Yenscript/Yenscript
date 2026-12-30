@@ -178,6 +178,8 @@ def run(filename):
         os._exit(int(code))
     def os_monotonic_millis():
         return min(2147483647, (time.monotonic_ns() - os_started) // 1_000_000)
+    def os_monotonic_micros():
+        return min(2147483647, (time.monotonic_ns() - os_started) // 1_000)
     i32_type = wasmtime.ValType.i32()
     fs_read_string = read
     fs_read_cache = {}
@@ -338,6 +340,7 @@ def run(filename):
     linker.define_func("env", "os_chdir", wasmtime.FuncType([i32_type, i32_type], []), os_chdir, access_caller=True)
     linker.define_func("env", "os_now_seconds", wasmtime.FuncType([], [i32_type]), lambda: int(time.time()))
     linker.define_func("env", "os_monotonic_millis", wasmtime.FuncType([], [i32_type]), os_monotonic_millis)
+    linker.define_func("env", "os_monotonic_micros", wasmtime.FuncType([], [i32_type]), os_monotonic_micros)
     linker.define_func("env", "os_sleep_millis", wasmtime.FuncType([i32_type], []), os_sleep_millis)
     linker.define_func("env", "os_exit", wasmtime.FuncType([i32_type], []), os_exit)
     i32 = wasmtime.ValType.i32()

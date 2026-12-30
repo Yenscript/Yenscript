@@ -41,7 +41,7 @@ functions beyond `env.random_bits`, but the embedded `operating_system` package
 adds host callbacks: `os_args_count`, `os_arg_length(i32)`, `os_arg_byte(i32,i32)`,
 `os_env_length(ptr,len)`, `os_env_byte(ptr,len,position)`, `os_cwd_length`,
 `os_cwd_byte(i32)`, `os_chdir(ptr,len)`, `os_now_seconds`, `os_monotonic_millis`,
-`os_sleep_millis(i32)`, and `os_exit(i32)`. Filesystem callbacks are
+`os_monotonic_micros`, `os_sleep_millis(i32)`, and `os_exit(i32)`. Filesystem callbacks are
 `os_fs_exists(ptr,len)`, `os_fs_is_file(ptr,len)`, `os_fs_is_dir(ptr,len)`,
 `os_fs_read_length(ptr,len) -> i32`, `os_fs_read_byte(ptr,len,position) -> i32`,
 `os_fs_write(pathPtr,pathLen,dataPtr,dataLen)`, `os_fs_append(...)`,
@@ -317,10 +317,11 @@ fixtures, verify expected traps, and pack/run a module.
 ### Default-host compatibility pin
 
 The CI default-host jobs check out Yenrun at commit
-`d8e3aa28841bbdb3e00529dd8757fcbf069088b9`. This revision is the tested host ABI
+`d21bf32e3032856f41fdb334a8d089fc7e92a7d0`. This revision is the tested host ABI
 baseline for the current compiler line: it includes the expanded
 `env.console_write` / `env.console_control` imports and the existing console,
-OS, and AOM imports. Update the pin only together with host-import/ABI docs and
+OS, and AOM imports, plus the `env.os_monotonic_micros` clock callback used by
+sub-millisecond timing. Update the pin only together with host-import/ABI docs and
 the default-host jobs; an older host fails to instantiate modules that use the
 new console APIs. `yenrun --version` reports the assembly informational version,
 including the source revision (for example `0.1.0+<commit>`), and the same build

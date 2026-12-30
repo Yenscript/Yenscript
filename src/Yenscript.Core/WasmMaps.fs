@@ -20,6 +20,22 @@ let functions =
     (i32.store offset=4 (local.get $m) (i32.const 8))
     (i32.store offset=8 (local.get $m) (call $map_alloc_slots (i32.const 8)))
     (local.get $m))
+  (func $map_create_capacity (param $requested i32) (result i32)
+    (local $cap i32)
+    (local $m i32)
+    (if (i32.lt_s (local.get $requested) (i32.const 8)) (then (local.set $requested (i32.const 8))))
+    (if (i32.gt_u (local.get $requested) (i32.const 16777216)) (then unreachable))
+    (local.set $cap (i32.const 8))
+    (block $ready
+      (loop $grow
+        (br_if $ready (i32.ge_u (local.get $cap) (local.get $requested)))
+        (local.set $cap (i32.shl (local.get $cap) (i32.const 1)))
+        (br $grow)))
+    (local.set $m (call $map_alloc_descriptor (i32.const 24)))
+    (call $map_zero (local.get $m) (i32.const 24))
+    (i32.store offset=4 (local.get $m) (local.get $cap))
+    (i32.store offset=8 (local.get $m) (call $map_alloc_slots (local.get $cap)))
+    (local.get $m))
   (func $map_hash_key (param $kind i32) (param $key i32) (param $cap i32) (result i32)
     (local $h i32)
     (local $len i32)
@@ -35,13 +51,19 @@ let functions =
     (local.set $h (i32.const 0x811c9dc5))
     (block $done
       (loop $loop
-        (br_if $done (i32.ge_u (local.get $i) (local.get $len)))
-        (local.set $h
-          (i32.mul
-            (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (local.get $i))))
-            (i32.const 0x01000193)))
-        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br_if $done (i32.gt_u (i32.add (local.get $i) (i32.const 4)) (local.get $len)))
+        (local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (local.get $i)))) (i32.const 0x01000193)))
+        (local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (i32.add (local.get $i) (i32.const 1))))) (i32.const 0x01000193)))
+        (local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (i32.add (local.get $i) (i32.const 2))))) (i32.const 0x01000193)))
+        (local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (i32.add (local.get $i) (i32.const 3))))) (i32.const 0x01000193)))
+        (local.set $i (i32.add (local.get $i) (i32.const 4)))
         (br $loop)))
+    (block $doneTail
+      (loop $tail
+        (br_if $doneTail (i32.ge_u (local.get $i) (local.get $len)))
+        (local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr) (local.get $i)))) (i32.const 0x01000193)))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $tail)))
     (i32.and (local.get $h) (i32.sub (local.get $cap) (i32.const 1))))
   (func $map_string_equal (param $a i32) (param $b i32) (result i32)
     (local $len i32)
@@ -567,6 +589,8 @@ let functions =
     (local.get $capacity))
   (func $builtin_map_create (result i32)
     (call $map_create))
+  (func $builtin_map_create_capacity (param $capacity i32) (result i32)
+    (call $map_create_capacity (local.get $capacity)))
   (func $builtin_map_destroy (param $m i32)
     (call $map_destroy (local.get $m)))
   (func $builtin_map_clear (param $m i32)

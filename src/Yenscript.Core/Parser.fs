@@ -1087,6 +1087,10 @@ module Parser =
             getPosition
             (fun start _ finish -> UncheckedArithmeticDirective(span start finish))
 
+    let private uncheckedTablesDirective =
+        pipe3 getPosition (pchar '@' >>. keyword "UncheckedTables" .>> symbol ";") getPosition (fun start _ finish ->
+            UncheckedTablesDirective(span start finish))
+
     let internal recordDeclaration =
         pipe3
             getPosition
@@ -1249,7 +1253,8 @@ module Parser =
             <|> usingModule
             <|> importAll
             <|> importNames
-            <|> uncheckedArithmeticDirective
+            <|> attempt uncheckedArithmeticDirective
+            <|> attempt uncheckedTablesDirective
             <|> recordDeclaration
             <|> errorDeclaration
             <|> enumDeclaration
@@ -1397,12 +1402,13 @@ module Parser =
         let matches =
             System.Text.RegularExpressions.Regex.Matches(
                 text,
-                @"@(AutomaticOwnershipManag(?:e)?ment|ManualOwnershipManag(?:e)?ment|CheckedArithmetic|UncheckedArithmetic);"
+                @"@(AutomaticOwnershipManag(?:e)?ment|ManualOwnershipManag(?:e)?ment|CheckedArithmetic|UncheckedArithmetic|UncheckedTables);"
             )
 
         let diagnostics = ResizeArray<Diagnostic>()
         let mutable ownership: string option = None
         let mutable arithmetic: string option = None
+        let mutable tables: string option = None
 
         let positionAt index =
             let mutable line = 1
@@ -1444,6 +1450,20 @@ module Parser =
                 | None -> ()
 
                 ownership <- Some name
+            elif name = "UncheckedTables" then
+                match tables with
+                | Some _ ->
+                    diagnostics.Add(
+                        { Severity = Severity.Error
+                          Code = "E027"
+                          Message = "Duplicate unchecked-tables directive"
+                          Position = positionAt matched.Index
+                          EndPosition = None
+                          File = None }
+                    )
+                | None -> ()
+
+                tables <- Some name
             else
                 match arithmetic with
                 | Some previous when previous <> name ->

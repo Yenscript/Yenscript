@@ -190,7 +190,7 @@ for terminal/TUI queries and controls,
 `console_reset_color() -> ()`, and `random_bits() -> i32`.
 The embedded `operating_system` package additionally uses `os_args_count`,
 `os_arg_length`, `os_arg_byte`, `os_env_length`, `os_env_byte`, `os_cwd_length`,
-`os_cwd_byte`, `os_chdir`, `os_now_seconds`, `os_monotonic_millis`,
+`os_cwd_byte`, `os_chdir`, `os_now_seconds`, `os_monotonic_millis`, `os_monotonic_micros`,
 `os_sleep_millis`, and `os_exit`. Only host imports reachable from `main` and
 exported functions are emitted; a minimal module has no `env` imports, and hosts
 only need to implement the imports actually declared by the module. `console:error`
@@ -269,7 +269,7 @@ results.
 The separate [cross-language benchmark repository](https://github.com/Yenscript/benchmark)
 also compares Yenscript with C#, F#, Java, Kotlin, Lua, Python, Ruby,
 JavaScript, PHP, VBScript, and PowerShell across the base and newer
-enum/result/map/set/record workloads, plus heap-sort, prime-sieve, and matrix
+enum/result/map/set/record workloads, plus sort, prime-sieve, and matrix
 workloads.
 
 ```sh

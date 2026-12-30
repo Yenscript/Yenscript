@@ -1,0 +1,31 @@
+@AutomaticOwnershipManagement;
+@UncheckedArithmetic;
+@UncheckedTables;
+using package system;
+from system import *;
+using package operating_system as os;
+from os import *;
+
+fn main() {
+    const values: table<int> = { 5, 2, 9 };
+    console:print(convert:intToString(values:Get(2)));
+
+    const m: map<string, int> = map:new(64);
+    const key: string = "k" + convert:intToString(42);
+    m:Set(key, 77);
+    console:print(convert:intToString(m:Get("k" + convert:intToString(42))));
+
+    const s: set<string> = set:new(64);
+    s:Add(key);
+    console:print(convert:boolToString(s:Contains("k" + convert:intToString(42))));
+
+    const started: int = os:monotonicMicros();
+    var checksum: int = 0;
+    for (var i: int = 0; i < 100000; i += 1) {
+        checksum = (checksum + i) % 1000003;
+    }
+    if (os:monotonicMicros() > started) {
+        console:print("micros-ok");
+    }
+    console:print(convert:intToString(checksum));
+}

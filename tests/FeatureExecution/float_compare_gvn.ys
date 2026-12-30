@@ -1,0 +1,15 @@
+using package system;
+from system import *;
+
+fn main() {
+    const zero: float = 0.0;
+    const nan: float = zero / zero;
+    if (nan != nan) {
+        console:print("ne");
+    }
+    if (!(nan != nan)) {
+        console:print("bad");
+    } else {
+        console:print("negated");
+    }
+}

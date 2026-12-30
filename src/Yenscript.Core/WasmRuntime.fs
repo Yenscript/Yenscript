@@ -7,21 +7,39 @@ module WasmRuntime =
         ("""
   (global $heap (mut i32) (i32.const HEAP_START))
   (global $free_head (mut i32) (i32.const 0))
+  (global $free_mid (mut i32) (i32.const 0))
+  (global $free_large (mut i32) (i32.const 0))
   (func $alloc (export "alloc") (param $size i32) (result i32)
     (local $capacity i32) (local $node i32) (local $prev i32)
-    (local $end i32) (local $pages i32)
+    (local $end i32) (local $pages i32) (local $is_large i32) (local $is_mid i32)
     (if (i32.lt_s (local.get $size) (i32.const 0)) (then unreachable))
     (if (i32.gt_u (local.get $size) (i32.const 2147483600)) (then unreachable))
     (local.set $capacity (i32.and (i32.add (local.get $size) (i32.const 7)) (i32.const -8)))
     (if (i32.eqz (local.get $capacity)) (then (local.set $capacity (i32.const 8))))
-    (local.set $node (global.get $free_head))
+    (local.set $is_large (i32.ge_u (local.get $capacity) (i32.const 1024)))
+    (local.set $is_mid
+      (i32.and
+        (i32.gt_u (local.get $capacity) (i32.const 64))
+        (i32.eqz (local.get $is_large))))
+    (if (local.get $is_large)
+      (then (local.set $node (global.get $free_large)))
+      (else
+        (if (local.get $is_mid)
+          (then (local.set $node (global.get $free_mid)))
+          (else (local.set $node (global.get $free_head))))))
     (block $found
       (loop $search
         (br_if $found (i32.eqz (local.get $node)))
         (if (i32.ge_u (i32.load (local.get $node)) (local.get $capacity))
           (then
             (if (i32.eqz (local.get $prev))
-              (then (global.set $free_head (i32.load offset=4 (local.get $node))))
+              (then
+                (if (local.get $is_large)
+                  (then (global.set $free_large (i32.load offset=4 (local.get $node))))
+                  (else
+                    (if (local.get $is_mid)
+                      (then (global.set $free_mid (i32.load offset=4 (local.get $node))))
+                      (else (global.set $free_head (i32.load offset=4 (local.get $node))))))))
               (else (i32.store offset=4 (local.get $prev) (i32.load offset=4 (local.get $node)))))
             (i32.store offset=8 (local.get $node) (local.get $size))
             (i32.store offset=12 (local.get $node) (i32.const 1))
@@ -52,9 +70,21 @@ module WasmRuntime =
     (if (i32.ne (i32.load offset=12 (local.get $node)) (i32.const 1)) (then unreachable))
     (if (i32.ne (i32.load offset=8 (local.get $node)) (local.get $size)) (then unreachable))
     (i32.store offset=12 (local.get $node) (i32.const 0))
-    (i32.store offset=4 (local.get $node) (global.get $free_head))
-    (global.set $free_head (local.get $node))
+    (call $free_push (local.get $node))
   )
+  (func $free_push (param $node i32)
+    (if (i32.ge_u (i32.load (local.get $node)) (i32.const 1024))
+      (then
+        (i32.store offset=4 (local.get $node) (global.get $free_large))
+        (global.set $free_large (local.get $node)))
+      (else
+        (if (i32.gt_u (i32.load (local.get $node)) (i32.const 64))
+          (then
+            (i32.store offset=4 (local.get $node) (global.get $free_mid))
+            (global.set $free_mid (local.get $node)))
+          (else
+            (i32.store offset=4 (local.get $node) (global.get $free_head))
+            (global.set $free_head (local.get $node)))))))
   (func $raw_alloc (param $size i32) (result i32)
     (call $alloc (local.get $size)))
 """
@@ -135,8 +165,7 @@ module WasmRuntime =
     (if (i32.ne (i32.load offset=12 (local.get $node)) (i32.const 1)) (then unreachable))
     (i32.store (local.get $base) (i32.const 0))
     (i32.store offset=12 (local.get $node) (i32.const 0))
-    (i32.store offset=4 (local.get $node) (global.get $free_head))
-    (global.set $free_head (local.get $node))
+    (call $free_push (local.get $node))
   )
   (func $managed_release (param $ptr i32)
     (local $base i32)
@@ -159,8 +188,7 @@ module WasmRuntime =
     (if (i32.ne (i32.load offset=12 (local.get $node)) (i32.const 1)) (then unreachable))
     (i32.store (local.get $base) (i32.const 0))
     (i32.store offset=12 (local.get $node) (i32.const 0))
-    (i32.store offset=4 (local.get $node) (global.get $free_head))
-    (global.set $free_head (local.get $node))
+    (call $free_push (local.get $node))
   )
 """
 

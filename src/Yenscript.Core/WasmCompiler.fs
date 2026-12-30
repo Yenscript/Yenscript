@@ -335,6 +335,14 @@ module WasmCompiler =
 
     let private hasUncheckedArithmeticDirective syntax = uncheckedArithmetic syntax
 
+    let private uncheckedTables (syntax: CompilationUnit) =
+        syntax.Members
+        |> List.exists (function
+            | UncheckedTablesDirective _ -> true
+            | _ -> false)
+
+    let private hasUncheckedTablesDirective syntax = uncheckedTables syntax
+
     let private importDefaultAlias (package: WasmPackage) =
         match package.Module with
         | Some moduleInfo -> moduleInfo.DefaultAlias
@@ -744,6 +752,7 @@ module WasmCompiler =
                         | Aspect _ -> Ok(aliases, imported)
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
+                        | UncheckedTablesDirective _ -> Ok(aliases, imported)
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
                     state)
@@ -1352,6 +1361,7 @@ module WasmCompiler =
         let runtimeHostEntries =
             [ for name, import, parameters in
                   [ "strings._concat", "concat", [ "left", "string"; "right", "string" ]
+                    "strings._concat_int", "concat_int", [ "left", "string"; "value", "int" ]
                     "strings._append", "concat_append", [ "left", "string"; "right", "string" ]
                     "convert.intToString", "int_to_string", [ "value", "int" ]
                     "convert.uintToString", "uint_to_string", [ "value", "uint" ]
@@ -1369,6 +1379,7 @@ module WasmCompiler =
         let mapRuntimeHostEntries =
             [ for name, import, parameters, result in
                   [ "map.create", "map_create", [], "int"
+                    "map.create.capacity", "map_create_capacity", [ "capacity", "int" ], "int"
                     "map.destroy", "map_destroy", [ "value", "int" ], "void"
                     "map.clear", "map_clear", [ "value", "int" ], "void"
                     "map.set.int", "map_set_int", [ "map", "int"; "key", "int"; "value", "int"; "retain", "int" ], "int"
@@ -1662,6 +1673,7 @@ module WasmCompiler =
         (Ok bindings)
         |> Result.bind (fun (aliases, imported) ->
             let automatic = ownershipMode = AutomaticOwnership
+            let tableChecksDisabled = hasUncheckedTablesDirective syntax
             let scalarCandidateNames = ScalarReplacement.candidateNames main
             let sliceCandidateNames = ScalarReplacement.sliceCandidateNames main
             let stableTableNames = ScalarReplacement.stableTableNames main
@@ -2949,8 +2961,9 @@ module WasmCompiler =
                     match packages.[reference].Module with
                     | Some moduleInfo ->
                         defaultArg moduleInfo.Ownership programOwnershipMode,
-                        hasUncheckedArithmeticDirective moduleInfo.Syntax
-                    | None -> programOwnershipMode, false)
+                        hasUncheckedArithmeticDirective moduleInfo.Syntax,
+                        hasUncheckedTablesDirective moduleInfo.Syntax
+                    | None -> programOwnershipMode, false, false)
 
             let allModuleFunctionDeclarations =
                 packages
@@ -3007,7 +3020,12 @@ module WasmCompiler =
                         | Some moduleInfo -> hasUncheckedArithmeticDirective moduleInfo.Syntax
                         | None -> hasUncheckedArithmeticDirective { Members = package.Imports }
 
-                    mode, unchecked)
+                    let tables =
+                        match package.Module with
+                        | Some moduleInfo -> hasUncheckedTablesDirective moduleInfo.Syntax
+                        | None -> hasUncheckedTablesDirective { Members = package.Imports }
+
+                    mode, unchecked, tables)
 
             let allPackageFunctionDeclarations =
                 packages
@@ -3931,11 +3949,17 @@ module WasmCompiler =
                     true
                 elif Map.containsKey name moduleFunctionDeclarations then
                     match Map.tryFind name moduleFunctionContexts with
-                    | Some(mode, unchecked) -> mode = ownershipMode && unchecked = uncheckedArithmetic
+                    | Some(mode, unchecked, uncheckedTables) ->
+                        mode = ownershipMode
+                        && unchecked = uncheckedArithmetic
+                        && uncheckedTables = tableChecksDisabled
                     | None -> false
                 elif Map.containsKey name packageFunctionDeclarations then
                     match Map.tryFind name packageFunctionContexts with
-                    | Some(mode, unchecked) -> mode = ownershipMode && unchecked = uncheckedArithmetic
+                    | Some(mode, unchecked, uncheckedTables) ->
+                        mode = ownershipMode
+                        && unchecked = uncheckedArithmetic
+                        && uncheckedTables = tableChecksDisabled
                     | None -> false
                 else
                     false
@@ -6507,12 +6531,38 @@ module WasmCompiler =
                     && not (Map.containsKey "map" aliases)
                     ->
                     Ty.Map(Ty.Unknown, Ty.Unknown), [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
+                | ColonCall({ Kind = Name "map" }, methodName, [ capacityArg ]) when
+                    ignoreCaseEquals methodName "new"
+                    && not (Map.containsKey "map" locals)
+                    && not (Map.containsKey "map" aliases)
+                    ->
+                    let capacityType, capacityCode = expression locals capacityArg
+
+                    if capacityType <> Ty.Int then
+                        abort "E105" "map:new(capacity) expects an int capacity" capacityArg.Span.Start
+
+                    Ty.Map(Ty.Unknown, Ty.Unknown),
+                    capacityCode
+                    @ [ HostFunctionCall(runtimeCall "map.create.capacity" expr.Span.Start) ]
                 | ColonCall({ Kind = Name "set" }, methodName, []) when
                     ignoreCaseEquals methodName "new"
                     && not (Map.containsKey "set" locals)
                     && not (Map.containsKey "set" aliases)
                     ->
                     Ty.Set Ty.Unknown, [ HostFunctionCall(runtimeCall "map.create" expr.Span.Start) ]
+                | ColonCall({ Kind = Name "set" }, methodName, [ capacityArg ]) when
+                    ignoreCaseEquals methodName "new"
+                    && not (Map.containsKey "set" locals)
+                    && not (Map.containsKey "set" aliases)
+                    ->
+                    let capacityType, capacityCode = expression locals capacityArg
+
+                    if capacityType <> Ty.Int then
+                        abort "E105" "set:new(capacity) expects an int capacity" capacityArg.Span.Start
+
+                    Ty.Set Ty.Unknown,
+                    capacityCode
+                    @ [ HostFunctionCall(runtimeCall "map.create.capacity" expr.Span.Start) ]
                 | ColonCall(receiver, methodName, [ condition ]) when ignoreCaseEquals methodName "__FilterBy" ->
                     let collectionType, collectionRawCode = expression locals receiver
 
@@ -7885,7 +7935,7 @@ module WasmCompiler =
                                     | Name indexName -> safeTableBounds.Contains((tableAccess.Index, indexName))
                                     | _ -> false
 
-                                if unchecked && not provenBounds then
+                                if unchecked && not provenBounds && not tableChecksDisabled then
                                     abort
                                         "E227"
                                         "table:GetUnchecked requires a proven 0 <= index < table.Length bound; use table:Get or prove the bound"
@@ -7894,7 +7944,7 @@ module WasmCompiler =
                                 let getCode =
                                     tableSetup
                                     @ indexSetup
-                                    @ [ (if unchecked || provenBounds then
+                                    @ [ (if unchecked || provenBounds || tableChecksDisabled then
                                              TableGetInlineUnchecked(tableAccess, indexAccess, storageType element)
                                          elif nonNullLocals.Contains tableAccess.Index then
                                              TableGetInlineNonNull(tableAccess, indexAccess, storageType element)
@@ -7973,7 +8023,7 @@ module WasmCompiler =
                                         | Name indexName -> safeTableBounds.Contains((tableAccess.Index, indexName))
                                         | _ -> false
 
-                                    if unchecked && not provenBounds then
+                                    if unchecked && not provenBounds && not tableChecksDisabled then
                                         abort
                                             "E227"
                                             "table:SetUnchecked requires a proven 0 <= index < table.Length bound; use table:Set or prove the bound"
@@ -7983,7 +8033,7 @@ module WasmCompiler =
                                     tableSetup
                                     @ indexSetup
                                     @ itemSetup
-                                    @ [ (if unchecked then
+                                    @ [ (if unchecked || tableChecksDisabled then
                                              TableSetInlineUnchecked(
                                                  tableAccess,
                                                  indexAccess,
@@ -8890,12 +8940,36 @@ module WasmCompiler =
                                 |> Option.defaultWith (fun () ->
                                     abort "E204" "Missing built-in function: strings._append" expr.Span.Start)
 
-                            if automatic then
-                                let borrowed (operand: Expr) =
-                                    match operand.Kind with
-                                    | Name n when Map.containsKey n locals -> true
-                                    | _ -> false
+                            let concatIntCall =
+                                findSignature hostSignatures runtimeReference "strings._concat_int"
+                                |> Option.map (fun (call, _, _) -> call)
+                                |> Option.defaultWith (fun () ->
+                                    abort "E204" "Missing built-in function: strings._concat_int" expr.Span.Start)
 
+                            let borrowed (operand: Expr) =
+                                match operand.Kind with
+                                | Text _ -> true
+                                | Name n when Map.containsKey n locals -> true
+                                | _ -> false
+
+                            let fusedInt =
+                                match left.Kind, right.Kind with
+                                | (Text _ | Name _), ColonCall({ Kind = Name "convert" }, "intToString", [ argument ]) when
+                                    not (Map.containsKey "convert" locals)
+                                    && (match argument.Kind with
+                                        | Name _
+                                        | Integer _ -> true
+                                        | _ -> false)
+                                    ->
+                                    let argumentType, argumentCode = expression locals argument
+
+                                    if argumentType = Ty.Int then Some argumentCode else None
+                                | _ -> None
+
+                            match fusedInt with
+                            | Some argumentCode when borrowed left ->
+                                Ty.String, lc @ argumentCode @ [ HostFunctionCall concatIntCall ]
+                            | _ when automatic ->
                                 let leftTemp =
                                     if borrowed left then
                                         None
@@ -8922,8 +8996,7 @@ module WasmCompiler =
                                 let call = if borrowed left then concatCall else appendCall
 
                                 Ty.String, stage lc leftTemp @ stage rc rightTemp @ [ HostFunctionCall call ] @ cleanup
-                            else
-                                Ty.String, lc @ rc @ [ HostFunctionCall concatCall ]
+                            | _ -> Ty.String, lc @ rc @ [ HostFunctionCall concatCall ]
                         | ("==" | "!=") when automatic ->
                             let leftLocal = allocateLocal ValType.I32
                             let rightLocal = allocateLocal ValType.I32
@@ -14119,6 +14192,7 @@ module WasmCompiler =
             | ImportAll(name, _) -> name = "aom" || name = "aom-auto"
             | ImportNames(name, _, _) -> name = "aom" || name = "aom-auto"
             | UncheckedArithmeticDirective _ -> false
+            | UncheckedTablesDirective _ -> false
             | OwnershipDirective _ -> false)
 
     /// Collects the function, host and data references of one instruction tree.

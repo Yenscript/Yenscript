@@ -273,6 +273,13 @@ fn run() -> Result<bool> {
             .as_millis()
             .min(i32::MAX as u128) as i32
     })?;
+    let os_started_micros = os_started.clone();
+    linker.func_wrap("env", "os_monotonic_micros", move || -> i32 {
+        os_started_micros
+            .elapsed()
+            .as_micros()
+            .min(i32::MAX as u128) as i32
+    })?;
     linker.func_wrap(
         "env",
         "os_sleep_millis",

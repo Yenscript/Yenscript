@@ -434,6 +434,7 @@ module WasmPackages =
             match memberSyntax with
             | TopLevel.OwnershipDirective _
             | TopLevel.UncheckedArithmeticDirective _
+            | TopLevel.UncheckedTablesDirective _
             | TopLevel.UsingPackage _
             | TopLevel.Variant _
             | TopLevel.Unit _

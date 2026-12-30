@@ -142,6 +142,8 @@ function runFixture(wasmPath) {
   env.os_now_seconds = () => Math.floor(Date.now() / 1000);
   env.os_monotonic_millis = () =>
     Math.min(2147483647, Number((process.hrtime.bigint() - osStarted) / 1000000n));
+  env.os_monotonic_micros = () =>
+    Math.min(2147483647, Number((process.hrtime.bigint() - osStarted) / 1000n));
   env.os_sleep_millis = (milliseconds) => {
     if (milliseconds < 0) fail(`${stem}: invalid os.sleepMillis duration`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);

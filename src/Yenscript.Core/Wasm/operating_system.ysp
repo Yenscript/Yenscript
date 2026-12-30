@@ -23,6 +23,7 @@ native function _cwdByte(position: int): int @host "env" "os_cwd_byte";
 native function _chdir(path: string): void @host "env" "os_chdir";
 native function _nowSeconds(): int @host "env" "os_now_seconds";
 native function _monotonicMillis(): int @host "env" "os_monotonic_millis";
+native function _monotonicMicros(): int @host "env" "os_monotonic_micros";
 native function _sleepMillis(milliseconds: int): void @host "env" "os_sleep_millis";
 native function _exit(code: int): void @host "env" "os_exit";
 native function _fsExists(path: string): int @host "env" "os_fs_exists";
@@ -102,6 +103,10 @@ fn nowSeconds(): int {
 
 fn monotonicMillis(): int {
     return _monotonicMillis();
+}
+
+fn monotonicMicros(): int {
+    return _monotonicMicros();
 }
 
 fn wait(seconds: int): void {

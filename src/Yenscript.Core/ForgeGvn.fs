@@ -63,7 +63,8 @@ module ForgeGvn =
 
                 let scratchType =
                     match firstValue.Kind with
-                    | ForgeValues.Numeric(numericType, _) -> numericType
+                    | ForgeValues.Numeric(numericType, numericOperation) ->
+                        ForgeValues.numericResultType numericType numericOperation
                     | ForgeValues.ReinterpretValue(_, targetType) -> targetType
                     | ForgeValues.StringEqualResult -> ValType.I32
                     | _ -> ValType.I32

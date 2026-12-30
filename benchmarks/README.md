@@ -4,7 +4,7 @@ This directory is the end-to-end Yenscript-vs-C# suite. The broader
 [cross-language benchmark repository](https://github.com/Yenscript/benchmark)
 compares C#, F#, Java, Kotlin, Lua, Python, Ruby, JavaScript, PHP, VBScript, and
 PowerShell as well, and includes the enum/switch/result, map/set, and record
-workloads plus heap-sort, prime-sieve, and matrix workloads.
+workloads plus sort, prime-sieve, and matrix workloads.
 
 The benchmark suite compares Yenscript programs with matching C# programs.
 Every workload is compiled once and then executed as a separate process; the
@@ -82,14 +82,14 @@ workloads; C#/Yenscript below 1 means C# was faster):
 
 | Benchmark | Yenscript | C# | C# / Yenscript |
 | --- | ---: | ---: | ---: |
-| `arith` | 0.2173s | 0.0750s | 0.35x |
-| `fib` | 0.5148s | 0.2972s | 0.58x |
-| `sort` | 0.1454s | 0.0393s | 0.27x |
-| `map_int` | 0.1564s | 0.0414s | 0.26x |
-| `map_string` | 0.1790s | 0.1045s | 0.58x |
-| `set_int` | 0.2170s | 0.0540s | 0.25x |
-| `string_builder` | 0.1409s | 0.0721s | 0.51x |
-| `allocations` | 0.1830s | 0.0517s | 0.28x |
+| `arith` | 0.2037s | 0.0776s | 0.38x |
+| `fib` | 0.5074s | 0.2944s | 0.58x |
+| `sort` | 0.1411s | 0.0391s | 0.28x |
+| `map_int` | 0.1630s | 0.0404s | 0.25x |
+| `map_string` | 0.1659s | 0.0920s | 0.55x |
+| `set_int` | 0.2078s | 0.0540s | 0.26x |
+| `string_builder` | 0.1855s | 0.0755s | 0.41x |
+| `allocations` | 0.1769s | 0.0515s | 0.29x |
 
 Run the suite locally for your machine and compiler build; raw individual
 timings, checksums, compiler hashes, and environment details are in the JSON

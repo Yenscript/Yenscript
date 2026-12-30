@@ -146,3 +146,11 @@ fn main() {
 """
 
         Assert.True(Parser.parse source |> Result.isOk)
+
+    [<Fact>]
+    let ``unchecked tables directive parses and duplicates are rejected`` () =
+        Assert.True(Parser.parse "@UncheckedTables; fn main() {}" |> Result.isOk)
+
+        match Parser.parse "@UncheckedTables; @UncheckedTables; fn main() {}" with
+        | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E027")
+        | Ok _ -> failwith "Expected a duplicate directive diagnostic"
