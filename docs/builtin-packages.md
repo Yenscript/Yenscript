@@ -194,9 +194,12 @@ validate UTF-8; use `encoding:utf8Decode` for strict UTF-8 validation.
 | Function | Signature | Behavior |
 | --- | --- | --- |
 | `convert:intToString(value)` | `(value: int): string` | Signed decimal, including `-2147483648` |
+| `convert:uintToString(value)` | `(value: uint): string` | Unsigned decimal, including `4294967295` |
 | `convert:boolToString(value)` | `(value: bool): string` | `"true"` or `"false"` |
 | `convert:intToFloat(value)` | `(value: int): float` | `f32.convert_i32_s`; large ints may round to f32 |
+| `convert:uintToFloat(value)` | `(value: uint): float` | `f32.convert_i32_u`; large values may round to f32 |
 | `convert:floatToInt(value)` | `(value: float): int` | `i32.trunc_f32_s`; truncates toward zero, traps on NaN and out-of-range values |
+| `convert:floatToUint(value)` | `(value: float): uint` | `i32.trunc_f32_u`; truncates toward zero, traps on NaN and out-of-range values |
 | `convert:stringToInt(value)` | `(value: string): int` | Optional `+`/`-` then decimal digits; traps on empty input, non-digits, and overflow past the int range |
 | `convert:stringToFloat(value)` | `(value: string): float` | Decimal syntax with optional sign, fraction, and `e`/`E` exponent; traps on malformed input, exponents past ±100000, and results outside the finite f32 range; underflow yields zero |
 | `convert:stringToBool(value)` | `(value: string): bool` | Exact `"true"` or `"false"`; traps on anything else |

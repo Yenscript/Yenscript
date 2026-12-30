@@ -1603,6 +1603,56 @@ fn main() {}
                 Assert.Contains(opcode, function'.Value)
 
     [<Fact>]
+    let ``uint operations lower to unsigned wasm instructions`` () =
+        let source =
+            """
+export fn unsignedOps(a: uint, b: uint): uint {
+    var x: uint = a + b;
+    x = x - b;
+    x = x * b;
+    x = x / 2;
+    x = x % 2;
+    x = x & b;
+    x = x | b;
+    x = x ^ b;
+    x = x << 1;
+    x = x >> 1;
+    x = x >>> 1;
+    return x;
+}
+export fn unsignedCompare(a: uint, b: uint): bool {
+    return a < b;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+
+        let operations = Regex.Match(wat, @"(?s)\(func \$f\d+_unsignedOps\b.*?\n  \)")
+
+        Assert.True(operations.Success)
+
+        for opcode in
+            [ "i32.add"
+              "i32.sub"
+              "i32.mul"
+              "i32.div_u"
+              "i32.rem_u"
+              "i32.and"
+              "i32.or"
+              "i32.xor"
+              "i32.shl"
+              "i32.shr_u" ] do
+            Assert.Contains(opcode, operations.Value)
+
+        Assert.DoesNotContain("i32.shr_s", operations.Value)
+
+        let comparison = Regex.Match(wat, @"(?s)\(func \$f\d+_unsignedCompare\b.*?\n  \)")
+
+        Assert.True(comparison.Success)
+        Assert.Contains("i32.lt_u", comparison.Value)
+
+    [<Fact>]
     let ``float and unit compound assignments use their base machine operations`` () =
         let source =
             """

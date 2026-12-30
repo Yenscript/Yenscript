@@ -96,6 +96,7 @@ module ScalarReplacement =
         and walkExpr (expr: Expr) =
             match expr.Kind with
             | Integer _
+            | UnsignedInteger _
             | Float _
             | Text _
             | Boolean _
@@ -283,6 +284,7 @@ module ScalarReplacement =
         and walkExpr (expr: Expr) =
             match expr.Kind with
             | Integer _
+            | UnsignedInteger _
             | Float _
             | Text _
             | Boolean _

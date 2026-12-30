@@ -35,12 +35,16 @@ type NumericOp =
     | CheckedMultiply
     | Divide
     | Remainder
+    | UnsignedDivide
+    | UnsignedRemainder
     | Equal
     | NotEqual
     | LessThan
     | GreaterThan
     | LessOrEqual
     | GreaterOrEqual
+    | UnsignedLessThan
+    | UnsignedLessOrEqual
     | UnsignedGreaterOrEqual
     | UnsignedGreaterThan
     | BitwiseOr

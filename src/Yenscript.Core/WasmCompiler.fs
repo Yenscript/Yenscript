@@ -29,9 +29,38 @@ module WasmCompiler =
     /// Compile-time value of a folded constant expression.
     type private ConstValue =
         | CVInt of int
+        | CVUInt of uint32
         | CVBool of bool
         | CVFloat of single
         | CVString of string
+
+    let private tryUnsignedPair (left: ConstValue) (right: ConstValue) =
+        match left, right with
+        | CVUInt x, CVUInt y -> Some(x, y)
+        | CVUInt x, CVInt y -> Some(x, uint32 y)
+        | CVInt x, CVUInt y -> Some(uint32 x, y)
+        | _ -> None
+
+    let private evalUnsignedBinary op (x: uint32) (y: uint32) =
+        match op with
+        | "+" -> Some(CVUInt(x + y))
+        | "-" -> Some(CVUInt(x - y))
+        | "*" -> Some(CVUInt(x * y))
+        | "/" -> if y = 0u then None else Some(CVUInt(x / y))
+        | "%" -> if y = 0u then None else Some(CVUInt(x % y))
+        | "&" -> Some(CVUInt(x &&& y))
+        | "|" -> Some(CVUInt(x ||| y))
+        | "^" -> Some(CVUInt(x ^^^ y))
+        | "<<" -> Some(CVUInt(x <<< (int y &&& 31)))
+        | ">>" -> Some(CVUInt(x >>> (int y &&& 31)))
+        | ">>>" -> Some(CVUInt(x >>> (int y &&& 31)))
+        | "==" -> Some(CVBool(x = y))
+        | "!=" -> Some(CVBool(x <> y))
+        | "<" -> Some(CVBool(x < y))
+        | ">" -> Some(CVBool(x > y))
+        | "<=" -> Some(CVBool(x <= y))
+        | ">=" -> Some(CVBool(x >= y))
+        | _ -> None
 
     /// A local option/result whose tag and payload live in Wasm locals instead
     /// of a temporary heap record. Only primitive payloads are scalarized.
@@ -401,11 +430,12 @@ module WasmCompiler =
 
             match key with
             | Ty.Int
+            | Ty.UInt
             | Ty.String
             | Ty.Bool
             | Ty.Enum _
             | Ty.UserEnum _ -> ()
-            | _ -> abort "E105" "map key type must be int, string, bool, or enum" pos
+            | _ -> abort "E105" "map key type must be int, uint, string, bool, or enum" pos
 
             if value = Ty.Void then
                 abort "E104" "map value cannot be void" pos
@@ -416,11 +446,12 @@ module WasmCompiler =
 
             match t with
             | Ty.Int
+            | Ty.UInt
             | Ty.String
             | Ty.Bool
             | Ty.Enum _
             | Ty.UserEnum _ -> ()
-            | _ -> abort "E105" "set element type must be int, string, bool, or enum" pos
+            | _ -> abort "E105" "set element type must be int, uint, string, bool, or enum" pos
 
             Ty.Set t
         | OptionType element ->
@@ -445,9 +476,11 @@ module WasmCompiler =
                 abort "E104" "result error cannot be void" pos
 
             Ty.Result(ok, error)
-        | NamedType [ t ] when List.contains t [ "int"; "bool"; "float"; "string"; "void" ] ->
+        | NamedType [ t ] when List.contains t [ "int"; "uint"; "u32"; "bool"; "float"; "string"; "void" ] ->
             match t with
             | "int" -> Ty.Int
+            | "uint"
+            | "u32" -> Ty.UInt
             | "bool" -> Ty.Bool
             | "float" -> Ty.Float
             | "string" -> Ty.String
@@ -654,9 +687,15 @@ module WasmCompiler =
     let private globalConstType cv =
         match cv with
         | CVInt _ -> Ty.Int
+        | CVUInt _ -> Ty.UInt
         | CVBool _ -> Ty.Bool
         | CVFloat _ -> Ty.Float
         | CVString _ -> Ty.String
+
+    let private coerceConstValue (expected: Ty) (cv: ConstValue) =
+        match expected, cv with
+        | Ty.UInt, CVInt n -> CVUInt(uint32 n)
+        | _ -> cv
 
     let rec private evalGlobalConstAt (lookup: string -> ConstValue option) depth (expr: Expr) : ConstValue option =
         if depth > 32 then
@@ -664,6 +703,7 @@ module WasmCompiler =
         else
             match expr.Kind with
             | Integer n -> Some(CVInt n)
+            | UnsignedInteger n -> Some(CVUInt n)
             | Boolean b -> Some(CVBool b)
             | Float f -> Some(CVFloat f)
             | Text s -> Some(CVString s)
@@ -672,6 +712,7 @@ module WasmCompiler =
                 evalGlobalConstAt lookup (depth + 1) operand
                 |> Option.bind (function
                     | CVInt n when n <> System.Int32.MinValue -> Some(CVInt(-n))
+                    | CVUInt n -> Some(CVUInt(0u - n))
                     | CVFloat f -> Some(CVFloat(-f))
                     | _ -> None)
             | Unary("!", operand) ->
@@ -683,6 +724,19 @@ module WasmCompiler =
                 evalGlobalConstAt lookup (depth + 1) operand
                 |> Option.bind (function
                     | CVInt n -> Some(CVInt(~~~n))
+                    | CVUInt n -> Some(CVUInt(~~~n))
+                    | _ -> None)
+            | Call({ Kind = Name name }, [ argument ]) when ignoreCaseEquals name "uint" || ignoreCaseEquals name "u32" ->
+                evalGlobalConstAt lookup (depth + 1) argument
+                |> Option.bind (function
+                    | CVInt n -> Some(CVUInt(uint32 n))
+                    | CVUInt n -> Some(CVUInt n)
+                    | _ -> None)
+            | Call({ Kind = Name name }, [ argument ]) when ignoreCaseEquals name "int" ->
+                evalGlobalConstAt lookup (depth + 1) argument
+                |> Option.bind (function
+                    | CVInt n -> Some(CVInt n)
+                    | CVUInt n -> Some(CVInt(int n))
                     | _ -> None)
             | Binary(op, left, right) ->
                 match evalGlobalConstAt lookup (depth + 1) left, evalGlobalConstAt lookup (depth + 1) right with
@@ -697,58 +751,61 @@ module WasmCompiler =
             else
                 Some(CVInt(int result))
 
-        match a, b with
-        | CVInt x, CVInt y ->
-            match op with
-            | "+" -> checkedInt (int64 x + int64 y)
-            | "-" -> checkedInt (int64 x - int64 y)
-            | "*" -> checkedInt (int64 x * int64 y)
-            | "/" ->
-                if y = 0 || (x = System.Int32.MinValue && y = -1) then
-                    None
-                else
-                    Some(CVInt(x / y))
-            | "%" -> if y = 0 then None else Some(CVInt(x % y))
-            | "&" -> Some(CVInt(x &&& y))
-            | "|" -> Some(CVInt(x ||| y))
-            | "^" -> Some(CVInt(x ^^^ y))
-            | "<<" -> Some(CVInt(x <<< y))
-            | ">>" -> Some(CVInt(x >>> y))
-            | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
-            | "==" -> Some(CVBool(x = y))
-            | "!=" -> Some(CVBool(x <> y))
-            | "<" -> Some(CVBool(x < y))
-            | ">" -> Some(CVBool(x > y))
-            | "<=" -> Some(CVBool(x <= y))
-            | ">=" -> Some(CVBool(x >= y))
+        match tryUnsignedPair a b with
+        | Some(x, y) -> evalUnsignedBinary op x y
+        | None ->
+            match a, b with
+            | CVInt x, CVInt y ->
+                match op with
+                | "+" -> checkedInt (int64 x + int64 y)
+                | "-" -> checkedInt (int64 x - int64 y)
+                | "*" -> checkedInt (int64 x * int64 y)
+                | "/" ->
+                    if y = 0 || (x = System.Int32.MinValue && y = -1) then
+                        None
+                    else
+                        Some(CVInt(x / y))
+                | "%" -> if y = 0 then None else Some(CVInt(x % y))
+                | "&" -> Some(CVInt(x &&& y))
+                | "|" -> Some(CVInt(x ||| y))
+                | "^" -> Some(CVInt(x ^^^ y))
+                | "<<" -> Some(CVInt(x <<< y))
+                | ">>" -> Some(CVInt(x >>> y))
+                | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
+                | "==" -> Some(CVBool(x = y))
+                | "!=" -> Some(CVBool(x <> y))
+                | "<" -> Some(CVBool(x < y))
+                | ">" -> Some(CVBool(x > y))
+                | "<=" -> Some(CVBool(x <= y))
+                | ">=" -> Some(CVBool(x >= y))
+                | _ -> None
+            | CVFloat x, CVFloat y ->
+                match op with
+                | "+" -> Some(CVFloat(x + y))
+                | "-" -> Some(CVFloat(x - y))
+                | "*" -> Some(CVFloat(x * y))
+                | "/" -> Some(CVFloat(x / y))
+                | "==" -> Some(CVBool(x = y))
+                | "!=" -> Some(CVBool(x <> y))
+                | "<" -> Some(CVBool(x < y))
+                | ">" -> Some(CVBool(x > y))
+                | "<=" -> Some(CVBool(x <= y))
+                | ">=" -> Some(CVBool(x >= y))
+                | _ -> None
+            | CVBool x, CVBool y ->
+                match op with
+                | "&&" -> Some(CVBool(x && y))
+                | "||" -> Some(CVBool(x || y))
+                | "==" -> Some(CVBool(x = y))
+                | "!=" -> Some(CVBool(x <> y))
+                | _ -> None
+            | CVString x, CVString y ->
+                match op with
+                | "+" -> Some(CVString(x + y))
+                | "==" -> Some(CVBool(x = y))
+                | "!=" -> Some(CVBool(x <> y))
+                | _ -> None
             | _ -> None
-        | CVFloat x, CVFloat y ->
-            match op with
-            | "+" -> Some(CVFloat(x + y))
-            | "-" -> Some(CVFloat(x - y))
-            | "*" -> Some(CVFloat(x * y))
-            | "/" -> Some(CVFloat(x / y))
-            | "==" -> Some(CVBool(x = y))
-            | "!=" -> Some(CVBool(x <> y))
-            | "<" -> Some(CVBool(x < y))
-            | ">" -> Some(CVBool(x > y))
-            | "<=" -> Some(CVBool(x <= y))
-            | ">=" -> Some(CVBool(x >= y))
-            | _ -> None
-        | CVBool x, CVBool y ->
-            match op with
-            | "&&" -> Some(CVBool(x && y))
-            | "||" -> Some(CVBool(x || y))
-            | "==" -> Some(CVBool(x = y))
-            | "!=" -> Some(CVBool(x <> y))
-            | _ -> None
-        | CVString x, CVString y ->
-            match op with
-            | "+" -> Some(CVString(x + y))
-            | "==" -> Some(CVBool(x = y))
-            | "!=" -> Some(CVBool(x <> y))
-            | _ -> None
-        | _ -> None
 
     let private resolveGlobalConstants (packages: Map<string, WasmPackage>) (syntax: CompilationUnit) =
         let declarations =
@@ -798,11 +855,11 @@ module WasmCompiler =
                         if t = Ty.Void then
                             diagnostics.Add(diagnostic "E104" "A constant cannot have type void" span.Start)
                             None
-                        elif t <> Ty.Int && t <> Ty.Float && t <> Ty.Bool && t <> Ty.String then
+                        elif t <> Ty.Int && t <> Ty.UInt && t <> Ty.Float && t <> Ty.Bool && t <> Ty.String then
                             diagnostics.Add(
                                 diagnostic
                                     "E105"
-                                    "Global constants support only int, float, bool, and string types"
+                                    "Global constants support only int, uint, float, bool, and string types"
                                     span.Start
                             )
 
@@ -828,6 +885,8 @@ module WasmCompiler =
                     for name, t, initial, span in pending do
                         match evalGlobalConstAt (fun n -> Map.tryFind n resolved) 0 initial with
                         | Some cv ->
+                            let cv = coerceConstValue t cv
+
                             if not (compatible t (globalConstType cv)) then
                                 diagnostics.Add(
                                     diagnostic
@@ -1084,6 +1143,7 @@ module WasmCompiler =
                   [ "strings._concat", "concat", [ "left", "string"; "right", "string" ]
                     "strings._append", "concat_append", [ "left", "string"; "right", "string" ]
                     "convert.intToString", "int_to_string", [ "value", "int" ]
+                    "convert.uintToString", "uint_to_string", [ "value", "uint" ]
                     "convert.boolToString", "bool_to_string", [ "value", "bool" ]
                     "convert.floatToString", "float_to_string", [ "value", "float" ] ] ->
                   let signature: HostSignature =
@@ -2298,6 +2358,7 @@ module WasmCompiler =
                 else
                     match expr.Kind with
                     | Integer n -> Some(CVInt n)
+                    | UnsignedInteger n -> Some(CVUInt n)
                     | Boolean b -> Some(CVBool b)
                     | Float f -> Some(CVFloat f)
                     | Text s -> Some(CVString s)
@@ -2306,6 +2367,7 @@ module WasmCompiler =
                         tryConstEvalAt (depth + 1) operand
                         |> Option.bind (function
                             | CVInt n when n <> System.Int32.MinValue -> Some(CVInt(-n))
+                            | CVUInt n -> Some(CVUInt(0u - n))
                             | CVFloat f -> Some(CVFloat(-f))
                             | _ -> None)
                     | Unary("!", operand) ->
@@ -2317,6 +2379,21 @@ module WasmCompiler =
                         tryConstEvalAt (depth + 1) operand
                         |> Option.bind (function
                             | CVInt n -> Some(CVInt(~~~n))
+                            | CVUInt n -> Some(CVUInt(~~~n))
+                            | _ -> None)
+                    | Call({ Kind = Name name }, [ argument ]) when
+                        ignoreCaseEquals name "uint" || ignoreCaseEquals name "u32"
+                        ->
+                        tryConstEvalAt (depth + 1) argument
+                        |> Option.bind (function
+                            | CVInt n -> Some(CVUInt(uint32 n))
+                            | CVUInt n -> Some(CVUInt n)
+                            | _ -> None)
+                    | Call({ Kind = Name name }, [ argument ]) when ignoreCaseEquals name "int" ->
+                        tryConstEvalAt (depth + 1) argument
+                        |> Option.bind (function
+                            | CVInt n -> Some(CVInt n)
+                            | CVUInt n -> Some(CVInt(int n))
                             | _ -> None)
                     | Binary(op, left, right) ->
                         match tryConstEvalAt (depth + 1) left, tryConstEvalAt (depth + 1) right with
@@ -2429,6 +2506,7 @@ module WasmCompiler =
                                 CVBool(
                                     match ty with
                                     | Ty.Int
+                                    | Ty.UInt
                                     | Ty.Bool
                                     | Ty.Float -> true
                                     | _ -> false
@@ -2468,64 +2546,68 @@ module WasmCompiler =
                     else
                         Some(CVInt(int result))
 
-                match a, b with
-                | CVInt x, CVInt y ->
-                    match op with
-                    | "+" -> checkedInt (int64 x + int64 y)
-                    | "-" -> checkedInt (int64 x - int64 y)
-                    | "*" -> checkedInt (int64 x * int64 y)
-                    | "/" ->
-                        if y = 0 || (x = System.Int32.MinValue && y = -1) then
-                            None
-                        else
-                            Some(CVInt(x / y))
-                    | "%" -> if y = 0 then None else Some(CVInt(x % y))
-                    | "&" -> Some(CVInt(x &&& y))
-                    | "|" -> Some(CVInt(x ||| y))
-                    | "^" -> Some(CVInt(x ^^^ y))
-                    | "<<" -> Some(CVInt(x <<< y))
-                    | ">>" -> Some(CVInt(x >>> y))
-                    | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
-                    | "==" -> Some(CVBool(x = y))
-                    | "!=" -> Some(CVBool(x <> y))
-                    | "<" -> Some(CVBool(x < y))
-                    | ">" -> Some(CVBool(x > y))
-                    | "<=" -> Some(CVBool(x <= y))
-                    | ">=" -> Some(CVBool(x >= y))
+                match tryUnsignedPair a b with
+                | Some(x, y) -> evalUnsignedBinary op x y
+                | None ->
+                    match a, b with
+                    | CVInt x, CVInt y ->
+                        match op with
+                        | "+" -> checkedInt (int64 x + int64 y)
+                        | "-" -> checkedInt (int64 x - int64 y)
+                        | "*" -> checkedInt (int64 x * int64 y)
+                        | "/" ->
+                            if y = 0 || (x = System.Int32.MinValue && y = -1) then
+                                None
+                            else
+                                Some(CVInt(x / y))
+                        | "%" -> if y = 0 then None else Some(CVInt(x % y))
+                        | "&" -> Some(CVInt(x &&& y))
+                        | "|" -> Some(CVInt(x ||| y))
+                        | "^" -> Some(CVInt(x ^^^ y))
+                        | "<<" -> Some(CVInt(x <<< y))
+                        | ">>" -> Some(CVInt(x >>> y))
+                        | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
+                        | "==" -> Some(CVBool(x = y))
+                        | "!=" -> Some(CVBool(x <> y))
+                        | "<" -> Some(CVBool(x < y))
+                        | ">" -> Some(CVBool(x > y))
+                        | "<=" -> Some(CVBool(x <= y))
+                        | ">=" -> Some(CVBool(x >= y))
+                        | _ -> None
+                    | CVFloat x, CVFloat y ->
+                        match op with
+                        | "+" -> Some(CVFloat(x + y))
+                        | "-" -> Some(CVFloat(x - y))
+                        | "*" -> Some(CVFloat(x * y))
+                        | "/" -> Some(CVFloat(x / y))
+                        // Keep float equality out of constant folding so the
+                        // E115 direct-comparison check still sees the expression.
+                        | "=="
+                        | "!=" -> None
+                        | "<" -> Some(CVBool(x < y))
+                        | ">" -> Some(CVBool(x > y))
+                        | "<=" -> Some(CVBool(x <= y))
+                        | ">=" -> Some(CVBool(x >= y))
+                        | _ -> None
+                    | CVBool x, CVBool y ->
+                        match op with
+                        | "&&" -> Some(CVBool(x && y))
+                        | "||" -> Some(CVBool(x || y))
+                        | "==" -> Some(CVBool(x = y))
+                        | "!=" -> Some(CVBool(x <> y))
+                        | _ -> None
+                    | CVString x, CVString y ->
+                        match op with
+                        | "+" -> Some(CVString(x + y))
+                        | "==" -> Some(CVBool(x = y))
+                        | "!=" -> Some(CVBool(x <> y))
+                        | _ -> None
                     | _ -> None
-                | CVFloat x, CVFloat y ->
-                    match op with
-                    | "+" -> Some(CVFloat(x + y))
-                    | "-" -> Some(CVFloat(x - y))
-                    | "*" -> Some(CVFloat(x * y))
-                    | "/" -> Some(CVFloat(x / y))
-                    // Keep float equality out of constant folding so the
-                    // E115 direct-comparison check still sees the expression.
-                    | "=="
-                    | "!=" -> None
-                    | "<" -> Some(CVBool(x < y))
-                    | ">" -> Some(CVBool(x > y))
-                    | "<=" -> Some(CVBool(x <= y))
-                    | ">=" -> Some(CVBool(x >= y))
-                    | _ -> None
-                | CVBool x, CVBool y ->
-                    match op with
-                    | "&&" -> Some(CVBool(x && y))
-                    | "||" -> Some(CVBool(x || y))
-                    | "==" -> Some(CVBool(x = y))
-                    | "!=" -> Some(CVBool(x <> y))
-                    | _ -> None
-                | CVString x, CVString y ->
-                    match op with
-                    | "+" -> Some(CVString(x + y))
-                    | "==" -> Some(CVBool(x = y))
-                    | "!=" -> Some(CVBool(x <> y))
-                    | _ -> None
-                | _ -> None
 
             let constOutput cv =
                 match cv with
                 | CVInt n -> Ty.Int, [ i32 n ]
+                | CVUInt n -> Ty.UInt, [ i32 (int n) ]
                 | CVBool b -> Ty.Bool, [ i32 (if b then 1 else 0) ]
                 | CVFloat f -> Ty.Float, [ Constant(WasmConstant.F32 f) ]
                 | CVString s -> Ty.String, [ i32 (stringLiteral s) ]
@@ -2533,6 +2615,7 @@ module WasmCompiler =
             let constValueType cv =
                 match cv with
                 | CVInt _ -> Ty.Int
+                | CVUInt _ -> Ty.UInt
                 | CVBool _ -> Ty.Bool
                 | CVFloat _ -> Ty.Float
                 | CVString _ -> Ty.String
@@ -2707,6 +2790,7 @@ module WasmCompiler =
                 | LabeledBlock(_, body) -> loopBreaksOut body
                 | DaoReset(receiver, _) -> expressionBreaksOut receiver
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _
@@ -3496,6 +3580,7 @@ module WasmCompiler =
                     match value.Kind with
                     | Name name -> parameterNames.Contains name
                     | Integer _
+                    | UnsignedInteger _
                     | Float _
                     | Text _
                     | Boolean _
@@ -3599,6 +3684,7 @@ module WasmCompiler =
                     || (endIndex |> Option.exists expressionContainsErrorPropagation)
                 | LabeledBlock(_, body) -> List.exists statementContainsErrorPropagation body
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _
@@ -3700,6 +3786,7 @@ module WasmCompiler =
                     || (endIndex |> Option.exists expressionRequiresInlineControlTarget)
                 | LabeledBlock(_, body) -> List.exists statementRequiresInlineControlTarget body
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _
@@ -4145,6 +4232,7 @@ module WasmCompiler =
 
                                         match f.Ty with
                                         | Ty.Int
+                                        | Ty.UInt
                                         | Ty.Bool
                                         | Ty.Float
                                         | Ty.Enum _
@@ -4215,7 +4303,8 @@ module WasmCompiler =
                     let simpleInt (value: Expr) =
                         match value.Kind with
                         | Name _
-                        | Integer _ -> Some value
+                        | Integer _
+                        | UnsignedInteger _ -> Some value
                         | _ -> None
 
                     let integerCode (value: Expr) =
@@ -4439,6 +4528,7 @@ module WasmCompiler =
                                 match ty with
                                 | Ty.String -> code
                                 | Ty.Int -> code @ [ HostFunctionCall(builtinCall "convert.intToString") ]
+                                | Ty.UInt -> code @ [ HostFunctionCall(builtinCall "convert.uintToString") ]
                                 | Ty.Bool -> code @ [ HostFunctionCall(builtinCall "convert.boolToString") ]
                                 | Ty.Float -> code @ [ HostFunctionCall(builtinCall "convert.floatToString") ]
                                 | _ ->
@@ -5001,6 +5091,7 @@ module WasmCompiler =
                     elif ignoreCaseEquals name "isPrimitive" then
                         (match ty with
                          | Ty.Int
+                         | Ty.UInt
                          | Ty.Bool
                          | Ty.Float -> true
                          | _ -> false)
@@ -5053,6 +5144,7 @@ module WasmCompiler =
                 | PipeVariant _ -> abort "E022" "|> Variant shorthand is only valid in a switch case" expr.Span.Start
                 | Lambda _ -> abort "E105" "A lambda must be called directly or passed to map/filter" expr.Span.Start
                 | Integer n -> Ty.Int, [ i32 n ]
+                | UnsignedInteger n -> Ty.UInt, [ i32 (int n) ]
                 | Float value -> Ty.Float, [ Constant(WasmConstant.F32 value) ]
                 | Boolean b -> Ty.Bool, [ i32 (if b then 1 else 0) ]
                 | Call({ Kind = Lambda(parameters, body) }, args) ->
@@ -5454,15 +5546,35 @@ module WasmCompiler =
                             ("Unit constructor " + name + " expects its primitive base type")
                             argument.Span.Start
                 | Call({ Kind = Name name }, [ argument ]) when
-                    ignoreCaseEquals name "int" || ignoreCaseEquals name "float"
+                    ignoreCaseEquals name "int"
+                    || ignoreCaseEquals name "float"
+                    || ignoreCaseEquals name "uint"
+                    || ignoreCaseEquals name "u32"
                     ->
-                    let target = if ignoreCaseEquals name "int" then Ty.Int else Ty.Float
+                    let target =
+                        if ignoreCaseEquals name "int" then Ty.Int
+                        elif ignoreCaseEquals name "float" then Ty.Float
+                        else Ty.UInt
 
                     let actualType, code = expression locals argument
 
-                    match actualType with
-                    | Ty.Unit(_, baseType, _) when baseType = target -> target, code
-                    | _ -> abort "E105" "Explicit unit conversion requires a matching unit" expr.Span.Start
+                    match target, actualType with
+                    | Ty.Int, Ty.Int
+                    | Ty.UInt, Ty.UInt
+                    | Ty.Float, Ty.Float
+                    | Ty.UInt, Ty.Int
+                    | Ty.Int, Ty.UInt -> target, code
+                    | Ty.Int, Ty.Unit(_, Ty.Int, _)
+                    | Ty.UInt, Ty.Unit(_, Ty.Int, _)
+                    | Ty.Float, Ty.Unit(_, Ty.Float, _) -> target, code
+                    | _ ->
+                        abort
+                            "E105"
+                            ("Explicit conversion to "
+                             + format target
+                             + " does not accept "
+                             + format actualType)
+                            expr.Span.Start
                 | Call({ Kind = Name name }, args) ->
                     if Map.containsKey name locals then
                         abort "E108" "A local value is not callable" expr.Span.Start
@@ -5956,6 +6068,7 @@ module WasmCompiler =
                                 )
                             )
                         | Integer _
+                        | UnsignedInteger _
                         | Float _
                         | Text _
                         | Boolean _
@@ -7791,6 +7904,7 @@ module WasmCompiler =
                                 else
                                     NumericOp.CheckedSubtract
                             ) ]
+                    | Ty.UInt -> Ty.UInt, i32 0 :: code @ [ Numeric(ValType.I32, NumericOp.Subtract) ]
                     | Ty.Float -> Ty.Float, code @ [ Numeric(ValType.F32, NumericOp.Negate) ]
                     | _ -> abort "E105" ("Expected int or float, got " + format t) expr.Span.Start
                 | Unary("!", operand) ->
@@ -7802,6 +7916,7 @@ module WasmCompiler =
 
                     match t with
                     | Ty.Int -> Ty.Int, code @ [ i32 (-1); Numeric(ValType.I32, NumericOp.BitwiseXor) ]
+                    | Ty.UInt -> Ty.UInt, code @ [ i32 (-1); Numeric(ValType.I32, NumericOp.BitwiseXor) ]
                     | _ -> abort "E105" ("Expected int, got " + format t) expr.Span.Start
                 | Binary(("&&" | "||" as op), left, right) ->
                     let lt, lc = expression locals left
@@ -7835,6 +7950,12 @@ module WasmCompiler =
                 | Binary(op, left, right) ->
                     let lt, lc = expression locals left
                     let rt, rc = expression locals right
+
+                    let lt, rt =
+                        match lt, rt with
+                        | Ty.Int, Ty.UInt
+                        | Ty.UInt, Ty.Int -> Ty.UInt, Ty.UInt
+                        | _ -> lt, rt
 
                     if
                         not (
@@ -7874,10 +7995,15 @@ module WasmCompiler =
                     let isUserModule =
                         owner |> Option.exists (fun reference -> not (WasmPackages.isBuiltin reference))
 
-                    if (owner.IsNone || isUserModule) && (op = "/" || op = "%") && lt = Ty.Int then
+                    if
+                        (owner.IsNone || isUserModule)
+                        && (op = "/" || op = "%")
+                        && (lt = Ty.Int || lt = Ty.UInt)
+                    then
                         let constantNonZero =
                             match tryConstEval right with
                             | Some(CVInt value) -> value <> 0
+                            | Some(CVUInt value) -> value <> 0u
                             | _ -> false
 
                         if not constantNonZero then
@@ -8061,6 +8187,7 @@ module WasmCompiler =
                         let requireNumeric (result: Ty) (instruction: NumericOp) =
                             match lt with
                             | Ty.Int
+                            | Ty.UInt
                             | Ty.Float -> result, instruction
                             | _ -> abort "E105" "Operator requires int or float operands" expr.Span.Start
 
@@ -8128,6 +8255,21 @@ module WasmCompiler =
                                     expr.Span.Start
                             | _ ->
                                 match op with
+                                | "+" when lt = Ty.UInt -> Ty.UInt, NumericOp.Add
+                                | "-" when lt = Ty.UInt -> Ty.UInt, NumericOp.Subtract
+                                | "*" when lt = Ty.UInt -> Ty.UInt, NumericOp.Multiply
+                                | "/" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedDivide
+                                | "%" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedRemainder
+                                | "&" when lt = Ty.UInt -> Ty.UInt, NumericOp.BitwiseAnd
+                                | "|" when lt = Ty.UInt -> Ty.UInt, NumericOp.BitwiseOr
+                                | "^" when lt = Ty.UInt -> Ty.UInt, NumericOp.BitwiseXor
+                                | "<<" when lt = Ty.UInt -> Ty.UInt, NumericOp.ShiftLeft
+                                | ">>" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedShiftRight
+                                | ">>>" when lt = Ty.UInt -> Ty.UInt, NumericOp.UnsignedShiftRight
+                                | "<" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedLessThan
+                                | ">" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedGreaterThan
+                                | "<=" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedLessOrEqual
+                                | ">=" when lt = Ty.UInt -> Ty.Bool, NumericOp.UnsignedGreaterOrEqual
                                 | "+" when lt = Ty.Int ->
                                     Ty.Int,
                                     if uncheckedArithmetic then
@@ -9386,6 +9528,7 @@ module WasmCompiler =
 
                 match discType with
                 | Ty.Int
+                | Ty.UInt
                 | Ty.Bool
                 | Ty.String
                 | Ty.Enum _
@@ -9464,6 +9607,7 @@ module WasmCompiler =
                                     | _ ->
                                         match value.Kind with
                                         | Integer _
+                                        | UnsignedInteger _
                                         | Boolean _
                                         | Text _
                                         | Unary("-", { Kind = Integer _ })
@@ -9562,6 +9706,7 @@ module WasmCompiler =
                 let scalarPayloadType (ty: Ty) =
                     match ty with
                     | Ty.Int
+                    | Ty.UInt
                     | Ty.Bool
                     | Ty.Float
                     | Ty.Enum _ -> true
@@ -9883,6 +10028,7 @@ module WasmCompiler =
                                         |> Option.bind (fun f ->
                                             match f.Ty with
                                             | Ty.Int
+                                            | Ty.UInt
                                             | Ty.Bool
                                             | Ty.Float
                                             | Ty.Enum _
@@ -9988,6 +10134,7 @@ module WasmCompiler =
                 | LabeledBlock(_, body) -> List.exists (statementWritesName name) body
                 | DaoReset(receiver, _) -> expressionWritesName name receiver
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _
@@ -10012,6 +10159,7 @@ module WasmCompiler =
             let rec forbiddenDeferExpression (expr: Expr) =
                 match expr.Kind with
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _
@@ -10132,6 +10280,26 @@ module WasmCompiler =
                     match compoundNumericOp uncheckedArithmetic operator with
                     | Some numeric -> Ty.Int, numeric
                     | None -> abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
+                | Ty.UInt ->
+                    if not (compatible Ty.UInt rhsType) then
+                        abort "E105" ("Expected uint, got " + format rhsType) rhs.Span.Start
+
+                    let numeric =
+                        match operator with
+                        | "+" -> NumericOp.Add
+                        | "-" -> NumericOp.Subtract
+                        | "*" -> NumericOp.Multiply
+                        | "/" -> NumericOp.UnsignedDivide
+                        | "%" -> NumericOp.UnsignedRemainder
+                        | "&" -> NumericOp.BitwiseAnd
+                        | "|" -> NumericOp.BitwiseOr
+                        | "^" -> NumericOp.BitwiseXor
+                        | "<<" -> NumericOp.ShiftLeft
+                        | ">>"
+                        | ">>>" -> NumericOp.UnsignedShiftRight
+                        | _ -> abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
+
+                    Ty.UInt, numeric
                 | Ty.Float ->
                     if not (compatible Ty.Float rhsType) then
                         abort "E105" ("Expected float, got " + format rhsType) rhs.Span.Start
@@ -11190,6 +11358,8 @@ module WasmCompiler =
                                     "E105"
                                     ("Expected " + format t + ", got " + format (constValueType cv))
                                     statement.Span.Start
+
+                            let cv = coerceConstValue t cv
 
                             constNames.Add n
                             knownConsts.Value <- Map.add n cv knownConsts.Value
@@ -12502,6 +12672,7 @@ module WasmCompiler =
                     | LabeledBlock(_, body) -> assignedList body
                     | DaoReset(receiver, _) -> assignedInExpr receiver
                     | Integer _
+                    | UnsignedInteger _
                     | Float _
                     | Text _
                     | Boolean _
@@ -12678,6 +12849,7 @@ module WasmCompiler =
             match expr.Kind with
             | Name name -> name = "aom" || name = "AomHandle"
             | Integer _
+            | UnsignedInteger _
             | Float _
             | Text _
             | Boolean _

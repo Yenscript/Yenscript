@@ -26,6 +26,14 @@ compiler; see [roadmap.md](roadmap.md).
   `#release`) are intentionally not part of the language.
 - Named loops and value blocks: `#name: for/while`, `break #name`,
   `continue #name`, and `#name: { ... break #name value; }`.
+- Unsigned 32-bit `uint` (`u32`) type. Integer literals that fit signed i32
+  remain `int`; larger u32 literals are typed as `uint`, and `int` expressions
+  can initialize or combine with `uint` by modulo-2^32 reinterpretation.
+  Arithmetic wraps, `/` and `%` are unsigned, `>>` is logical for `uint`,
+  comparisons use unsigned ordering, and `uint` works in tables, records,
+  options, switches, and map/set keys. Explicit `int()`/`uint()` conversions,
+  `convert:uintToString`, `convert:uintToFloat`, and `convert:floatToUint` cover
+  conversion and printing; interpolation stringifies `uint` automatically.
 - Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
   ranges `table[start..end]`, and lightweight index-selection
   `table[|> field condition]`.

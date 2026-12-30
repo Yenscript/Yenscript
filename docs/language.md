@@ -102,7 +102,7 @@ registered with `using package` before a `from ... import *;` for it.
   `: void` may be written explicitly or omitted.
 - Executable statements are not allowed at top level (`E200`); top-level `const`
   declarations are the exception. They declare compile-time constants of type `int`,
-  `float`, `bool`, or `string`, must use a compile-time constant expression, and may
+  `uint`, `float`, `bool`, or `string`, must use a compile-time constant expression, and may
   reference other top-level constants in any declaration order. They are visible in
   every function and cannot be assigned (`E218`).
 - Functions may call functions declared later in the file; mutual recursion and direct
@@ -226,7 +226,8 @@ documentation.
 
 | Literal | Syntax | Notes |
 | --- | --- | --- |
-| int | `0`, `42`, `-17`, `-2147483648` | Signed 32-bit decimal; must fit in i32. No hex, binary, separators, or suffix. |
+| int | `0`, `42`, `-17`, `-2147483648` | Signed 32-bit decimal; values outside i32 but inside u32 are `uint` literals. No hex, binary, separators, or suffix. |
+| uint | `0`, `42`, `2147483648`, `4294967295` | Unsigned 32-bit decimal; values above `2147483647` are typed as `uint` (`u32` is an alias). |
 | float | `1.5`, `2e-3`, `-2.5`, `1E3` | IEEE-754 f32. A decimal point and/or exponent is required to make it a float; `1` is an int. |
 | string | `"text"` | UTF-8. Escapes: `\"`, `\\`, `\n`, `\r`, `\t`. Raw newlines and carriage returns are rejected. |
 | bool | `true`, `false` | |
@@ -240,6 +241,7 @@ negation.
 | Type | Representation | Initialization |
 | --- | --- | --- |
 | `int` | signed i32 | explicit initializer required |
+| `uint` (`u32`) | unsigned i32, wrapping modulo 2^32 | explicit initializer required |
 | `float` | IEEE-754 f32 | explicit initializer required |
 | `bool` | i32, canonical `0`/`1` | explicit initializer required |
 | `string` | immutable UTF-8 descriptor reference | explicit initializer required |
@@ -266,7 +268,18 @@ Type annotations are mandatory: `var n = 2;` is invalid. Types are nominal for p
 types and enums: two native types or two enums from different packages are not
 interchangeable, even when both are represented as i32.
 
-There are no implicit conversions between `int`, `float`, `bool`, and `string`.
+`uint` and `u32` are two spellings of the same unsigned 32-bit type. An `int`
+expression is accepted where a `uint` is expected and its 32-bit pattern is
+reinterpreted modulo 2^32 (so `const n: uint = 9;` and `const all: uint = -1;`
+are both valid). A `uint` is not implicitly accepted where `int` is expected;
+use `int(value)` to reinterpret it. `uint(value)` converts an `int` or `uint`
+to `uint`; `convert:uintToFloat(value)` and `convert:floatToUint(value)` convert
+between unsigned values and f32 (the latter truncates toward zero and traps on
+NaN or an out-of-range value). `uint` is a numeric type, distinct from `unit`
+measurement types.
+
+Apart from the `int`-to-`uint` rule above, there are no implicit conversions
+between `int`, `uint`, `float`, `bool`, and `string`.
 There is no `null` literal: references and handles are non-null values, and absence or
 failure is represented explicitly with `option<T>` or `result<T, E>`. An empty table
 literal gets its element type from its expected type.
@@ -321,9 +334,13 @@ fn main() {
 - For `int` variables and properties, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
   `|=`, `^=`, `<<=`, `>>=`, and `>>>=` are supported; the right-hand side must be an
   `int`.
+- For `uint` variables and properties, the same compound operators are supported.
+  `+=`, `-=`, and `*=` wrap modulo 2^32; `/=` and `%=` use unsigned division and
+  remainder; `>>=` and `>>>=` both perform a logical right shift. A right-hand
+  `int` is reinterpreted as `uint` when needed.
 - For `float` variables and properties, `+=`, `-=`, `*=`, and `/=` are
   supported with a `float` right-hand side. `%=` and bitwise compound
-  assignments remain int-only.
+  assignments are not supported for `float`.
 - For `unit` variables and properties, `+=`, `-=`, `*=`, and `/=` use the same
   unit rules as the corresponding binary operators. `+=` and `-=` require an
   identical unit; `*=` and `/=` must produce a result unit compatible with the
@@ -368,49 +385,58 @@ Parentheses group expressions. `&&` and `||` require `bool` operands and short-c
 the right operand is not evaluated when the result is already known (`false && ...`,
 `true || ...`).
 
-- `+`, `-`, `*`, `/` require both operands to have the same numeric type (`int` or
-  `float`). Mixing `int` and `float` is a type error (`E105`).
-- `%` requires two `int` operands. `%` on floats is rejected.
-- Unary `-` accepts `int` or `float`. Unary `!` accepts `bool`. Unary `~`
-  accepts `int`.
-- `&`, `|`, and `^` are 32-bit bitwise AND, OR, and XOR on `int` operands.
+- `+`, `-`, `*`, `/` require numeric operands. `int` and `float` do not mix
+  (`E105`); `uint` with an `int` or `uint` operand uses unsigned semantics and
+  yields `uint`.
+- `%` requires `int` or `uint` operands. `%` on floats is rejected.
+- Unary `-` accepts `int`, `uint`, or `float`; unsigned negation wraps modulo
+  2^32. Unary `!` accepts `bool`. Unary `~` accepts `int` or `uint`.
+- `&`, `|`, and `^` are 32-bit bitwise AND, OR, and XOR on `int` or `uint` operands.
   They do not short-circuit, and they do not accept `bool`, `float`, units,
   enums, or strings; use `&&`/`||` for boolean short-circuit logic and explicit
   conversions for units.
-- `<<`, `>>`, and `>>>` require `int` operands. `<<` shifts left and discards high
-  bits; `>>` is an arithmetic, sign-propagating right shift; `>>>` is a logical
-  right shift that fills high bits with zero. The shift count is masked to its
-  low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl`, `i32.shr_s`, and
-  `i32.shr_u`). For example, `(-1) >>> 24` is `255` and `(-8) >>> 1` is
-  `2147483644`, while `(-8) >> 1` is `-4`. Bitwise and shift operations never
-  trap on overflow.
+- `<<`, `>>`, and `>>>` require `int` or `uint` operands. The shift count may be
+  `int`; combining it with a `uint` value promotes the operation to `uint`. `<<`
+  shifts left and discards high bits. For `int`, `>>` is an arithmetic,
+  sign-propagating right shift and `>>>` is logical. For `uint`, both `>>` and
+  `>>>` are logical and fill high bits with zero. The shift count is masked to
+  its low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl`, `i32.shr_s`,
+  and `i32.shr_u`). For example, `(-1) >>> 24` is `255` and `(-8) >>> 1` is
+  `2147483644`, while `(-8) >> 1` is `-4`; `uint(2147483648) >> 31` is `1`.
+  Bitwise and shift operations never trap on overflow.
 - Bitwise operators follow C-style precedence: `&` binds tighter than `^`, which
   binds tighter than `|`; all three bind looser than comparisons. Shifts bind
   tighter than comparisons and looser than `+`/`-`. Parenthesize before a
   comparison, for example `(flags & mask) != 0`.
-- Int `+`, `-`, `*` and unary `-` trap on signed 32-bit overflow. Int `/` truncates
-  toward zero and traps on division by zero or signed overflow (`-2147483648 / -1`).
-  Int `%` traps when the divisor is zero. `math:abs`, `math:pow`, and
-  `math:factorial` returns `result<int, InvalidFactorial>` for negative input or
-  integer overflow instead of trapping.
+- `int` `+`, `-`, `*` and unary `-` trap on signed 32-bit overflow. `int` `/`
+  truncates toward zero and traps on division by zero or signed overflow
+  (`-2147483648 / -1`). `int` `%` traps when the divisor is zero. `math:abs`,
+  `math:pow`, and `math:factorial` returns `result<int, InvalidFactorial>` for
+  negative input or integer overflow instead of trapping.
+- `uint` `+`, `-`, `*`, and unary `-` wrap modulo 2^32 without trapping. `uint`
+  `/` and `%` use unsigned division/remainder and trap only when the divisor is
+  zero.
 - A top-level `@UncheckedArithmetic;` directive opts a compilation unit into
   two's-complement wrapping for int `+`, `-`, `*`, unary `-`, compound assignment,
   and constant-offset arithmetic. Division/remainder by zero still traps. Use it
   only when the program has independently established that overflow cannot occur
   or wrapping is intended; the default checked mode remains recommended.
+- `uint` arithmetic always wraps modulo 2^32 regardless of `@UncheckedArithmetic`;
+  the directive only changes `int` overflow behavior.
 - Float arithmetic is IEEE-754 f32: division by zero yields infinity or NaN and NaN
   compares unequal to everything, including itself. There is no `%` operator for float.
-- Ordering comparisons (`<`, `>`, `<=`, `>=`) accept two `int` or two `float` operands.
-  They do not accept strings, enums, native handles, or tables.
-- Equality (`==`, `!=`) accepts matching numeric types, two bools, two strings, two
+- Ordering comparisons (`<`, `>`, `<=`, `>=`) accept two `int`, two `uint`, or two
+  `float` operands; `int`/`uint` mixing uses unsigned comparison. They do not
+  accept strings, enums, native handles, or tables.
+- Equality (`==`, `!=`) accepts matching numeric types (including `uint`), two bools, two strings, two
   values of the same enum type, or two values of the same native type. Strings compare
   UTF-8 bytes (same semantics as `strings:equals`). Tables, maps, and sets have no
   equality operator.
 - Enum and native equality compares i32 values after static type checking. Host-produced
   bool values must be canonical `0` or `1`.
-- There are no string ordering operators, no casts, and no `?:` operator. Use `+`
-  for string concatenation and the built-in `convert` functions for numeric
-  conversions.
+- There are no string ordering operators and no `?:` operator. Use `+` for string
+  concatenation, `int(value)`/`uint(value)` for int/uint reinterpretation, and
+  the built-in `convert` functions for other numeric conversions and printing.
 - Calls, method calls, and member access bind tighter than unary operators; `f(x).Name`
   and `object:Method()` are valid expression forms.
 
@@ -496,10 +522,10 @@ var label: string = switch (x) {
 };
 ```
 
-- The discriminant is a parenthesized expression of type `int`, `bool`, `string`, or an
+- The discriminant is a parenthesized expression of type `int`, `uint`, `bool`, `string`, or an
   enum (package or user-defined); other types are rejected (E105). It is evaluated
   exactly once.
-- Case values are constants: int literals (including negatives), `true`/`false`, string
+- Case values are constants: int/uint literals (including negatives for `int`), `true`/`false`, string
   literals, and enum cases (`Color.Red`). Several values per arm are comma-separated.
   Non-constant cases are rejected (E216); case types must match the discriminant (E105);
   duplicate cases are rejected (E215).
@@ -563,7 +589,7 @@ fn factorial(n: int): int {
 - Parameters are passed by position; there are no defaults, named arguments, varargs,
   or overloads. Parameter names must be unique and cannot be declared again directly in
   the function body's top-level block (`E112`).
-- Arguments are passed by value. `int`, `float`, `bool`, and enum values are copied;
+- Arguments are passed by value. `int`, `uint`, `float`, `bool`, and enum values are copied;
   strings are immutable references; tables and native handles are references/handles, so
   mutations through one alias are visible through another.
 - A `void` function may finish at the closing brace or use `return;` (a bare return).
@@ -670,7 +696,7 @@ seen:Add("player");
 const present: bool = seen:Contains("player");
 ```
 
-- Keys must be `int`, `string`, `bool`, or an enum (package or user-defined). Other key types are
+- Keys must be `int`, `uint`, `string`, `bool`, or an enum (package or user-defined). Other key types are
   rejected (`E105`); `float` and user records are not hashable keys yet.
 - Map values may be any non-void type, including `float`, strings, records, tables,
   native handles, and nested maps/sets. There is no null value; use `option<V>` when
@@ -1017,8 +1043,8 @@ fn main() {
   `strings:sliceBytes`, and `strings:fromBytes`.
 - `left + right` concatenates two `string` operands and builds a new string; `+=`
   updates a string variable. Both operands must be strings; there is no implicit
-  conversion from int/bool/float. `-`, `*`, `/`, `%` and ordering are not defined for
-  strings. `convert:intToString`,
+  conversion from int/uint/bool/float. `-`, `*`, `/`, `%` and ordering are not defined for
+  strings. `convert:intToString`, `convert:uintToString`,
   `convert:boolToString`, and `convert:floatToString` produce strings;
   `convert:stringToInt`, `convert:stringToFloat`, and `convert:stringToBool` parse
   strings strictly and trap on invalid input.
@@ -1042,7 +1068,7 @@ console:print($"Мне {age} лет");         // Мне 20 лет
 console:print($"{1 + 2} {true} {1.5}");  // 3 true 1.5
 ```
 
-- Holes accept any expression of type `string`, `int`, `bool`, or `float`; scalars are
+- Holes accept any expression of type `string`, `int`, `uint`, `bool`, or `float`; scalars are
   stringified with the matching `convert` function. Other types are a compile error
   (E105). No imports are required — interpolation lowers to the built-in runtime.
 - `{{` and `}}` produce literal `{` and `}`; a lone `}` in literal text is a parse error.
@@ -1087,7 +1113,7 @@ from host import *;
   and `doc.length` resolve to the same declarations as their canonical casing. This
   applies to built-in functions, object/native-type methods, properties, statics,
   object/type/enum names, enum cases, and built-in `Length`/`Get`/`Set` members.
-  Package aliases and references, primitive type names (`int`, `float`, `bool`,
+  Package aliases and references, primitive type names (`int`, `uint`, `u32`, `float`, `bool`,
   `string`, `void`), and every name declared in source or custom `.ysp` packages
   remain case-sensitive. User-defined functions such as `helper` and `Helper` are
   distinct functions.
@@ -1180,7 +1206,7 @@ be a quoted string or an identifier.
 | `#fieldType(T, name)` | `string`: canonical formatted field type |
 | `#isManaged(T)` | `bool`: whether the current ownership mode manages `T` |
 | `#isRecord(T)` | `bool` |
-| `#isPrimitive(T)` | `bool`: true for `int`, `bool`, and `float` |
+| `#isPrimitive(T)` | `bool`: true for `int`, `uint`, `bool`, and `float` |
 | `#isEnum(T)` | `bool` |
 | `#variants(T)` | `string`: comma-separated enum case names |
 | `#variantCount(T)` | `int` |

@@ -252,6 +252,56 @@ fn main() {
         expectCode "E105" "fn main() { var x: float = 1.0; x >>>= 1; }"
 
     [<Fact>]
+    let ``uint follows unsigned arithmetic, comparison, and conversion rules`` () =
+        compileOk
+            """
+const MAX: uint = 4294967295;
+const WRAPPED: uint = MAX + 1;
+
+fn half(value: uint): uint {
+    return value / 2;
+}
+
+fn main() {
+    const small: uint = 9;
+    const alias: u32 = 10;
+    const mixed: uint = 1 + small;
+    const allBits: uint = -1;
+    const cast: int = int(MAX);
+    const back: uint = uint(-1);
+    const flag: bool = MAX > 2147483647;
+    const no: bool = alias < 2;
+    const values: table<uint> = { 1, 2, 3 };
+    const counters: table<uint> = { 1, 2 };
+    const maybe: option<uint> = some(7);
+    const names: map<uint, string> = map:new();
+    const seen: set<uint> = set:new();
+
+    var x: uint = small + alias;
+    x += 1;
+    x -= 2;
+    x *= 2;
+    x /= 2;
+    x %= 5;
+    x &= 7;
+    x |= 8;
+    x ^= 1;
+    x <<= 2;
+    x >>= 1;
+    x >>>= 1;
+    counters[0] += 1;
+    counters[1] >>= 1;
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const x: uint = 1.0; }"
+        expectCode "E105" "fn main() { const x: uint = true; }"
+        expectCode "E105" "fn main() { const x: int = 4294967295; }"
+        expectCode "E105" "fn main() { const x: uint = \"9\"; }"
+        expectCode "E105" "fn main() { const x: int = uint(1); }"
+
+    [<Fact>]
     let ``float and unit compound assignments follow numeric type rules`` () =
         compileOk
             """

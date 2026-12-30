@@ -101,7 +101,7 @@ maps/sets, `option`/`result`, `for-in`, user-defined enums, strict diagnostics,
 the embedded `config` package, and `operating_system` filesystem/date-time
 helpers.
 
-Still planned for v0.2: `u32` and bitwise operations; user-defined generics;
+Still planned for v0.2: user-defined generics;
 module globals; byte/codepoint string operations; core-opcode float math; and
 the remaining language/package work in the v0.2 checklist.
 Transcendental functions without core WASM opcodes require explicit host/software

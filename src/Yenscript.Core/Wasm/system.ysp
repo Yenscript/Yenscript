@@ -61,9 +61,12 @@ native object strings {
 
 native object convert {
     method intToString(value: int): string @host "__yenscript" "int_to_string";
+    method uintToString(value: uint): string @host "__yenscript" "uint_to_string";
     method boolToString(value: bool): string @host "__yenscript" "bool_to_string";
     method intToFloat(value: int): float @host "__yenscript" "int_to_float";
+    method uintToFloat(value: uint): float @host "__yenscript" "uint_to_float";
     method floatToInt(value: float): int @host "__yenscript" "float_to_int";
+    method floatToUint(value: float): uint @host "__yenscript" "float_to_uint";
     method stringToInt(value: string): int @host "__yenscript" "string_to_int";
     method stringToFloat(value: string): float @host "__yenscript" "string_to_float";
     method stringToBool(value: string): bool @host "__yenscript" "string_to_bool";

@@ -1,0 +1,87 @@
+using package system;
+from system import *;
+
+const MAX: uint = 4294967295;
+const ONE: uint = 1;
+const ZERO: uint = MAX + ONE;
+
+record Counter { value: uint; }
+
+fn describe(value: uint): string {
+    return switch (value) {
+        0 => "zero",
+        1 => "one",
+        else => "other",
+    };
+}
+
+fn half(value: uint): uint {
+    return value / 2;
+}
+
+fn main() {
+    const n: uint = 9;
+    const alias: u32 = 10;
+    const box: Counter = Counter { value: n };
+    const boxes: table<Counter> = { box };
+    var value: uint = n;
+
+    console:print(convert:uintToString(n));
+    console:print(convert:uintToString(alias));
+    console:print(convert:uintToString(MAX));
+    console:print(convert:uintToString(ZERO));
+    console:print(convert:uintToString(ONE + MAX));
+    console:print(convert:uintToString(n - 10));
+    console:print(convert:uintToString(MAX * 2));
+    console:print(convert:uintToString(half(2147483648)));
+    console:print(convert:uintToString(MAX / 2));
+    console:print(convert:uintToString(MAX % 10));
+    console:print(convert:uintToString(MAX >> 31));
+    console:print(convert:uintToString(MAX >>> 31));
+    console:print(convert:uintToString(~ONE));
+    console:print(convert:uintToString(ONE << 31));
+    console:print(convert:uintToString(-ONE));
+    console:print(convert:uintToString(uint(2147483648)));
+    console:print(convert:uintToString(4294967295));
+    console:print($"interp={n}");
+    console:print(describe(n));
+    console:print(convert:uintToString(boxes[0].value));
+    if (#isPrimitive(uint) && #isPrimitive(u32)) { console:print("primitive"); }
+    if (MAX > 2147483647) { console:print("greater"); }
+    if (ONE < 2) { console:print("less"); }
+
+    const maybe: option<uint> = some(7);
+    if (maybe:IsSome()) { console:print(convert:uintToString(maybe:Unwrap())); }
+
+    value += 3;
+    value -= 2;
+    value *= 4;
+    value /= 2;
+    value %= 11;
+    value |= 8;
+    value &= 15;
+    value ^= 1;
+    value <<= 2;
+    value >>= 1;
+    value >>>= 1;
+    console:print(convert:uintToString(value));
+
+    const counters: table<uint> = { 1, 2, 3 };
+    counters[0] += 10;
+    counters[1] >>>= 1;
+    console:print(convert:uintToString(counters[0]));
+    console:print(convert:uintToString(counters[1]));
+
+    const names: map<uint, string> = map:new();
+    names:Set(n, "nine");
+    if (names:Contains(n)) { console:print("map-key"); }
+    console:print(names:Get(n));
+
+    const seen: set<uint> = set:new();
+    seen:Add(n);
+    if (seen:Contains(n)) { console:print("set-key"); }
+
+    console:print(convert:floatToString(convert:uintToFloat(MAX)));
+    console:print(convert:uintToString(convert:floatToUint(2147483648.0)));
+    console:print(convert:intToString(int(MAX)));
+}

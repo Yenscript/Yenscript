@@ -52,6 +52,7 @@ module ErrorEncoding =
 [<RequireQualifiedAccess>]
 type Ty =
     | Int
+    | UInt
     | Bool
     | Float
     | String
@@ -112,6 +113,7 @@ module Ty =
     let rec format (ty: Ty) =
         match ty with
         | Ty.Int -> "int"
+        | Ty.UInt -> "uint"
         | Ty.Bool -> "bool"
         | Ty.Float -> "float"
         | Ty.String -> "string"
@@ -144,6 +146,7 @@ module Ty =
     let rec compatible (expected: Ty) (actual: Ty) =
         expected = actual
         || actual = Ty.Unknown
+        || (expected = Ty.UInt && actual = Ty.Int)
         || (match expected, actual with
             | Ty.Record expectedName, Ty.Record actualName ->
                 match VariantEncoding.layoutVariant expectedName, VariantEncoding.caseParts actualName with

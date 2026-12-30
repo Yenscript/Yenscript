@@ -512,13 +512,15 @@ version "1.0.0";
 using package system;
 from system import convert;
 fn show(value: int): string { return convert:intToString(value); }
+fn showU(value: uint): string { return convert:uintToString(value); }
 """
 
         let source =
-            "using package uses_system as u; from u import show; fn main() { const s: string = show(7); }"
+            "using package uses_system as u; from u import show, showU; fn main() { const s: string = show(7); const t: string = showU(7); }"
 
         let ir =
             WasmCompiler.lowerWithPackages (Map.ofList [ "uses_system", package ]) source
             |> TestHelpers.unwrap
 
         Assert.Contains(ir.Hosts, fun host -> host.Module = "__yenscript" && host.Name = "int_to_string")
+        Assert.Contains(ir.Hosts, fun host -> host.Module = "__yenscript" && host.Name = "uint_to_string")

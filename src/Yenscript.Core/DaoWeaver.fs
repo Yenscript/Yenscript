@@ -90,6 +90,7 @@ module DaoWeaver =
                 match expr.Kind with
                 | Name _
                 | Integer _
+                | UnsignedInteger _
                 | Float _
                 | Text _
                 | Boolean _

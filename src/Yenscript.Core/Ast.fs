@@ -37,6 +37,8 @@ type Expr = { Kind: ExprKind; Span: SourceSpan }
 
 and ExprKind =
     | Integer of int
+    /// An integer literal that does not fit signed 32-bit `int` but fits `uint`.
+    | UnsignedInteger of uint32
     | Float of single
     | Text of string
     | Boolean of bool

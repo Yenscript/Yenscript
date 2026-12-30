@@ -140,6 +140,18 @@ module Parser =
             .>> notFollowedBy (satisfy (fun c -> System.Char.IsLetterOrDigit c || c = '_'))
         )
 
+    let private integerLiteral: Parser<ExprKind, ParserState> =
+        lexeme (
+            pint64
+            >>= fun value ->
+                if value >= int64 System.Int32.MinValue && value <= int64 System.Int32.MaxValue then
+                    preturn (Integer(int value))
+                elif value >= 0L && value <= int64 System.UInt32.MaxValue then
+                    preturn (UnsignedInteger(uint32 value))
+                else
+                    fail "integer literal is outside the int/uint range"
+        )
+
     let private interpolationPart: Parser<InterpolationPart, ParserState> =
         choice
             [ attempt (pstring "{{" >>% LiteralPart "{")
@@ -262,7 +274,7 @@ module Parser =
               locatedExpr (keyword "true" >>% Boolean true)
               locatedExpr (keyword "false" >>% Boolean false)
               locatedExpr (floatLiteral |>> ExprKind.Float)
-              locatedExpr (lexeme pint32 |>> Integer)
+              locatedExpr integerLiteral
               locatedExpr (
                   nested (between (symbol "{") (symbol "}") (sepBy expression (symbol ",")))
                   |>> Table

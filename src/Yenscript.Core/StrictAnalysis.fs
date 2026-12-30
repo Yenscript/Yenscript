@@ -226,6 +226,7 @@ module StrictAnalysis =
         and walkExpr (expr: Expr) =
             match expr.Kind with
             | Integer _
+            | UnsignedInteger _
             | Float _
             | Text _
             | Boolean _
@@ -341,6 +342,7 @@ module StrictAnalysis =
         let rec addExpr (expr: Expr) =
             match expr.Kind with
             | Integer _
+            | UnsignedInteger _
             | Float _
             | Text _
             | Boolean _
