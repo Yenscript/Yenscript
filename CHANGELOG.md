@@ -91,6 +91,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Integer map/set hashing computes its multiplicative mix once per operation.
   The `map_string` benchmark now uses automatic ownership so the complete
   benchmark suite can run on the current compiler.
+- The cross-language benchmark suite now includes Java and Kotlin and adds
+  `sort`, `primes`, and `matrix` workloads with shared checksums. The refreshed
+  Yenscript-vs-C# and cross-language results are recorded in their respective
+  benchmark reports.
 - Pipeline operator `|>` (left-associative, lowest precedence) that forwards
   its left operand as the first argument of the next stage.
 - Inline short lambdas (`\x: int => expression`) with mandatory parameter

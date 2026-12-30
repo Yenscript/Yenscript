@@ -267,8 +267,9 @@ and C# workloads, validates their checksums, and records end-to-end wall-clock
 results.
 
 The separate [cross-language benchmark repository](https://github.com/Yenscript/benchmark)
-also compares Yenscript with C#, F#, Lua, Python, Ruby, JavaScript, PHP,
-VBScript, and PowerShell across the base and newer enum/result/map/set/record
+also compares Yenscript with C#, F#, Java, Kotlin, Lua, Python, Ruby,
+JavaScript, PHP, VBScript, and PowerShell across the base and newer
+enum/result/map/set/record workloads, plus heap-sort, prime-sieve, and matrix
 workloads.
 
 ```sh

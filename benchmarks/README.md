@@ -2,8 +2,9 @@
 
 This directory is the end-to-end Yenscript-vs-C# suite. The broader
 [cross-language benchmark repository](https://github.com/Yenscript/benchmark)
-compares C#, F#, Lua, Python, Ruby, JavaScript, PHP, VBScript, and PowerShell as
-well, and includes the enum/switch/result, map/set, and record workloads.
+compares C#, F#, Java, Kotlin, Lua, Python, Ruby, JavaScript, PHP, VBScript, and
+PowerShell as well, and includes the enum/switch/result, map/set, and record
+workloads plus heap-sort, prime-sieve, and matrix workloads.
 
 The benchmark suite compares Yenscript programs with matching C# programs.
 Every workload is compiled once and then executed as a separate process; the
@@ -77,17 +78,20 @@ The pre-optimization and post-optimization measurements are kept in
 `results/baseline.*` and `results/latest.*`.
 
 Three-run medians on the development machine (same C# binaries, same
-workloads):
+workloads; C#/Yenscript below 1 means C# was faster):
 
-| Benchmark | Baseline | Current | Change |
+| Benchmark | Yenscript | C# | C# / Yenscript |
 | --- | ---: | ---: | ---: |
-| `map_string` | 0.3828s | 0.2369s | 38.1% faster |
-| `string_builder` | 0.1731s | 0.1648s | 4.8% faster |
-| `allocations` | 0.2200s | 0.2010s | 8.6% faster |
-| `map_int` | 0.2296s | 0.1668s | 27.4% faster |
-| `set_int` | 0.3408s | 0.2986s | 12.4% faster |
+| `arith` | 0.2173s | 0.0750s | 0.35x |
+| `fib` | 0.5148s | 0.2972s | 0.58x |
+| `sort` | 0.1454s | 0.0393s | 0.27x |
+| `map_int` | 0.1564s | 0.0414s | 0.26x |
+| `map_string` | 0.1790s | 0.1045s | 0.58x |
+| `set_int` | 0.2170s | 0.0540s | 0.25x |
+| `string_builder` | 0.1409s | 0.0721s | 0.51x |
+| `allocations` | 0.1830s | 0.0517s | 0.28x |
 
-The other workloads did not show a meaningful change beyond run-to-run
-noise. Run the suite locally for your machine and compiler build; raw
-individual timings, checksums, compiler hashes, and environment details are
-in the JSON reports.
+Run the suite locally for your machine and compiler build; raw individual
+timings, checksums, compiler hashes, and environment details are in the JSON
+reports. The pre-optimization reference measurements remain in
+`results/baseline.*`, while `results/latest.*` records the current run.
