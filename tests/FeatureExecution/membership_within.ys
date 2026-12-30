@@ -1,0 +1,82 @@
+@AutomaticOwnershipManagment;
+
+using package system;
+from system import *;
+
+unit Count = int;
+unit UCount = uint;
+
+fn show(value: bool) {
+    console:print(convert:boolToString(value));
+}
+
+fn bump(counter: table<int>, value: int): int {
+    counter[0] += 1;
+    return value;
+}
+
+fn main() {
+    const maxInt: int = 2147483647;
+    const minInt: int = -2147483648;
+
+    show(5 within 1..10);
+    show(10 within 1..10);
+    show(10 within 1..=10);
+    show(minInt within -2147483648..=-2147483648);
+    show(maxInt within 2147483646..=maxInt);
+    show(maxInt within 2147483646..maxInt);
+    show(5 !within 1..5);
+    show(-2147483648 !within -2147483648..=-2147483648);
+
+    const maxU: uint = 4294967295;
+    const zeroU: uint = uint(0);
+    show(zeroU within uint(0)..=maxU);
+    show(maxU within uint(0)..=maxU);
+    show(maxU within uint(0)..maxU);
+    show(maxU within uint(1)..maxU);
+    show(zeroU !within uint(1)..=maxU);
+    show(maxU !within uint(0)..maxU);
+
+    const count5: Count = Count(5);
+    show(count5 within Count(1)..=Count(5));
+    show(Count(5) within Count(1)..Count(5));
+    const countMax: Count = Count(2147483647);
+    show(countMax within Count(2147483646)..=Count(2147483647));
+    show(Count(2147483647) within Count(2147483646)..Count(2147483647));
+    const uMax: UCount = UCount(maxU);
+    show(uMax within UCount(uint(1))..=UCount(maxU));
+    show(UCount(zeroU) within UCount(uint(1))..=UCount(maxU));
+
+    const calls: table<int> = {0};
+    show(bump(calls, 5) within bump(calls, 1)..=bump(calls, 5));
+    console:print(convert:intToString(calls[0]));
+
+    const ints: table<int> = {1, 2, 3};
+    const intSet: set<int> = set:new();
+    intSet:Add(2);
+    show(2 within intSet);
+    show(4 within intSet);
+    show(4 !within intSet);
+
+    const ages: map<string, int> = map:new();
+    ages:Set("ada", 36);
+    show("ada" within ages);
+    show(("a" + "da") within ages);
+    show("bob" within ages);
+
+    show(2 within ints);
+    show(4 within ints);
+    const text: table<string> = {"a", "b"};
+    show("b" within text);
+    show(("a" + "c") within text);
+
+    const all: slice<int> = ints[0..3];
+    const part: slice<int> = ints[1..=2];
+    show(2 within all);
+    show(4 within all);
+    show(1 within part);
+    show(3 within part);
+    const textSlice: slice<string> = text[0..2];
+    show("b" within textSlice);
+    show(("a" + "c") within textSlice);
+}

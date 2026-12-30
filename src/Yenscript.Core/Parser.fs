@@ -42,6 +42,7 @@ module Parser =
               "enum"
               "variant"
               "unit"
+              "within"
               "class"
               "interface" ]
 
@@ -348,7 +349,16 @@ module Parser =
                   (pipe2 expression (opt (rangeOperator .>>. opt expression)) (fun first last receiver ->
                       match last with
                       | Some(inclusive, finalIndex) -> RangeSlice(receiver, Some first, finalIndex, inclusive)
-                      | None -> ColonCall(receiver, "Get", [ first ]))) ]
+                      | None ->
+                          match first.Kind with
+                          | Binary((".." | "..=" as op), startIndex, finalIndex) ->
+                              let endIndex =
+                                  match finalIndex.Kind with
+                                  | Name "$range_end" -> None
+                                  | _ -> Some finalIndex
+
+                              RangeSlice(receiver, Some startIndex, endIndex, op = "..=")
+                          | _ -> ColonCall(receiver, "Get", [ first ]))) ]
         .>> symbol "]"
 
     let private suffix: Parser<Expr -> Expr, ParserState> =
@@ -440,6 +450,39 @@ module Parser =
 
     let private operators = OperatorPrecedenceParser<Expr, unit, ParserState>()
 
+    let private baseTerm =
+        pipe2 atom (many suffix) (fun first rest -> List.fold (fun value apply -> apply value) first rest)
+
+    let private rangeEndExpression =
+        getPosition
+        |>> fun current ->
+            let current = position current
+
+            ({ Kind = Name "$range_end"
+               Span = { Start = current; End = current } }
+            : Expr)
+
+    let private clearRangeEndPending =
+        getUserState
+        >>= fun state ->
+            state.RangeEndPending <- false
+            preturn ()
+
+    let private markRangeEndPending =
+        getUserState
+        >>= fun state ->
+            state.RangeEndPending <- true
+            preturn ()
+
+    let private rangeEndTerm =
+        getUserState
+        >>= fun state ->
+            if state.RangeEndPending then
+                clearRangeEndPending
+                >>. (attempt (followedBy (pchar ']') >>. rangeEndExpression) <|> baseTerm)
+            else
+                baseTerm
+
     let private pipeline (left: Expr) (right: Expr) : Expr =
         let pipelineSpan =
             { Start = left.Span.Start
@@ -461,8 +504,7 @@ module Parser =
               Span = pipelineSpan }
 
     do
-        operators.TermParser <-
-            pipe2 atom (many suffix) (fun first rest -> List.fold (fun value apply -> apply value) first rest)
+        operators.TermParser <- rangeEndTerm
 
         for op, precedence in
             [ "|>", 1
@@ -476,6 +518,10 @@ module Parser =
               "!=", 8
               "<=", 9
               ">=", 9
+              "!within", 9
+              "within", 9
+              "..=", 10
+              "..", 10
               "<<", 10
               ">>>", 10
               ">>", 10
@@ -489,7 +535,10 @@ module Parser =
             operators.AddOperator(
                 InfixOperator(
                     op,
-                    whitespace,
+                    (if op = ".." || op = "..=" then
+                         markRangeEndPending >>. whitespace
+                     else
+                         whitespace),
                     precedence,
                     (if op = "??" then
                          Associativity.Right
@@ -503,6 +552,15 @@ module Parser =
                               Span =
                                 { Start = left.Span.Start
                                   End = right.Span.End } }
+                        elif op = "!within" then
+                            let withinExpr: Expr =
+                                { Kind = Binary("within", left, right)
+                                  Span =
+                                    { Start = left.Span.Start
+                                      End = right.Span.End } }
+
+                            { Kind = Unary("!", withinExpr)
+                              Span = withinExpr.Span }
                         else
                             { Kind = Binary(op, left, right)
                               Span =
@@ -757,12 +815,16 @@ module Parser =
         attempt (
             keyword "for"
             >>. symbol "("
-            >>. pipe4
+            >>. pipe3
                 (name .>> keyword "in")
-                (pipe2 expression rangeOperator (fun startExpr inclusive -> startExpr, inclusive))
-                (expression .>> symbol ")")
-                body
-                (fun itemName (startExpr, inclusive) finishExpr loopBody ->
+                (expression
+                 >>= fun rangeExpr ->
+                     match rangeExpr.Kind with
+                     | Binary((".." | "..=" as op), startExpr, finishExpr) ->
+                         preturn (startExpr, finishExpr, op = "..=")
+                     | _ -> fail "expected range")
+                (symbol ")" >>. body)
+                (fun itemName (startExpr, finishExpr, inclusive) loopBody ->
                     ForRange(itemName, startExpr, finishExpr, inclusive, loopBody))
         )
 
@@ -1103,6 +1165,8 @@ module Parser =
         let atom =
             (attempt (between (symbol "(") (symbol ")") unitExpr))
             <|> (keyword "int" >>% UnitBase "int")
+            <|> (keyword "uint" >>% UnitBase "uint")
+            <|> (keyword "u32" >>% UnitBase "uint")
             <|> (keyword "float" >>% UnitBase "float")
             <|> (name |>> UnitReference)
 

@@ -79,6 +79,23 @@ module ParserTests =
         | Error [ d ] -> Assert.Equal("E020", d.Code)
         | _ -> failwith "Expected a syntax error"
 
+    [<Fact>]
+    let ``within is reserved and range membership parses at comparison precedence`` () =
+        let source =
+            """
+fn main() {
+    const a: bool = 5 within 1..10;
+    const b: bool = 5 !within 1..=10 && true;
+    const c: bool = 5 within 1..10 == true;
+}
+"""
+
+        Assert.True(Parser.parse source |> Result.isOk)
+
+        match Parser.parse "fn main() { const within: int = 1; }" with
+        | Error [ diagnostic ] -> Assert.Equal("E020", diagnostic.Code)
+        | _ -> failwith "Expected within to be reserved"
+
     [<Theory>]
     [<InlineData("record R { x: int; } fn main() { const r: option<R> = none(); const x: option<int> = r?.x; }")>]
     [<InlineData("fn main() { const t: table<int> = {1}; const mt: option<table<int>> = some(t); const x: option<int> = mt?:Get(0); }")>]

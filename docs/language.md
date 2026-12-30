@@ -6,6 +6,7 @@
 
 ```yenscript
 unit PlayerId = int;
+unit Quantity = uint;
 unit Meter = float;
 unit Second = float;
 unit Velocity = Meter / Second;
@@ -20,8 +21,9 @@ const speed: Velocity = Meter(10.0) / Second(2.0);
 const meters: int = int(id);
 ```
 
-Nominal wrappers are not implicitly interchangeable with bare `int`/`float` or
-other units. `+`/`-` require equal units; `*`/`/` combine normalized dimension
+Nominal wrappers are not implicitly interchangeable with bare `int`/`uint`/`float`
+or other units. Unit bases may be `int`, `uint`, or `float`; `uint`-based units
+use unsigned arithmetic and comparisons. `+`/`-` require equal units; `*`/`/` combine normalized dimension
 maps, and empty dimensions collapse back to the base primitive. Cyclic unit
 declarations and cyclic managed references under automatic ownership report
 `E028`. Units have the same `i32`/`f32` machine
@@ -221,7 +223,9 @@ documentation.
   digits, or `_`. Cyrillic characters are not allowed in variable or parameter names (`E213`).
 - Reserved words cannot be used as names: `using`, `package`, `as`, `from`, `import`,
   `var`, `fn`, `export`, `return`, `true`, `false`, `null`, `if`, `else`, `while`, `for`,
-  `break`, `continue`, `enum`, `class`, and `interface`.
+  `break`, `continue`, `enum`, `class`, `interface`, and `within`.
+  `in` is recognized only in `for` headers (`for (x in range)` and
+  `for (const item: T in collection)`) and is not an expression operator.
   `null` is reserved but is no longer a literal; absence and failure use `option`/`result`.
 - `//` starts a line comment. `/* ... */` is a block comment.
 - Statements end with `;`. Blocks and function bodies use `{ ... }` and need no trailing
@@ -385,8 +389,8 @@ Precedence from low to high:
 | 6 | `^` | left |
 | 7 | `&` | left |
 | 8 | `==`, `!=` | left |
-| 9 | `<`, `>`, `<=`, `>=` | left |
-| 10 | `<<`, `>>`, `>>>` | left |
+| 9 | `<`, `>`, `<=`, `>=`, `within`, `!within` | left |
+| 10 | `<<`, `>>`, `>>>`, `..`, `..=` | left |
 | 11 | `+`, `-` | left |
 | 12 | `*`, `/`, `%` | left |
 | 13 | unary `!`, `-`, `~` | prefix |
@@ -395,6 +399,28 @@ Precedence from low to high:
 Parentheses group expressions. `&&` and `||` require `bool` operands and short-circuit:
 the right operand is not evaluated when the result is already known (`false && ...`,
 `true || ...`).
+
+- `value within target` and `value !within target` test membership and return a
+  `bool`; `!within` is the logical negation of `within`. They are left-associative
+  at the same precedence as ordering comparisons.
+- With a range right operand, `value within start..end` checks
+  `value >= start && value < end`, and `value within start..=end` checks
+  `value >= start && value <= end`. `value`, `start`, and `end` are evaluated
+  once each, in that order, and the range is not materialized as an object.
+  All three operands must have the same type: `int`, `uint`, or a unit based on
+  `int`/`uint` (`E105` otherwise). Comparisons are signed for `int`/int-based
+  units and unsigned for `uint`/uint-based units. The inclusive form uses `<=`
+  for the upper bound and does not overflow at `2147483647` or `4294967295`.
+  Range construction (`..`/`..=`) is left-associative at level 10, tighter than
+  `within` and comparisons but looser than arithmetic. Bounds may contain
+  arithmetic operators and any parenthesized expression.
+- With a collection right operand, `within` supports `set<T>`, `map<K, V>`,
+  `table<T>`, and `slice<T>`. The left value must be compatible with `T` (or `K`
+  for a map), otherwise `E105`. `within` lowers to `set:Contains`,
+  `map:ContainsKey`, `table:Find(value) != -1`, and a linear equality scan for
+  `slice<T>`. Under automatic ownership, temporary managed left values are
+  released immediately after the check. Any other right-operand type is rejected
+  with `E105`.
 
 - `+`, `-`, `*`, `/` require numeric operands of the same type. `int`, `uint`,
   and `float` do not mix (`E105`); use an explicit conversion.

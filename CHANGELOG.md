@@ -62,6 +62,13 @@ compiler; see [roadmap.md](roadmap.md).
   works in tables, records, options, switches, and map/set keys.
   `convert:uintToString`, `convert:uintToFloat`, and `convert:floatToUint` cover
   conversion and printing; interpolation stringifies `uint` automatically.
+- `unit` bases now also accept `uint`/`u32`; uint-based units use unsigned
+  arithmetic and comparisons.
+- Range and collection membership operators `within` and `!within` at comparison
+  precedence. Integer/uint/unit ranges lower to direct lower/upper-bound
+  comparisons with each operand evaluated once and no range object; `set`, `map`,
+  `table`, and `slice` membership reuse `Contains`, `ContainsKey`, `Find`, and a
+  linear slice scan. Missing or unsupported operand types report `E105`.
 - Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
   ranges `table[start..end]`, and lightweight index-selection
   `table[|> field condition]`.

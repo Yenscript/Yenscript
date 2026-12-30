@@ -14,7 +14,8 @@ module Lexer =
     /// the mutable counter is never shared between concurrent compilations.
     type ParserState =
         { mutable Depth: int
-          mutable DepthExceeded: bool }
+          mutable DepthExceeded: bool
+          mutable RangeEndPending: bool }
 
     let private nestingMessage =
         "Nesting depth exceeds the supported limit of " + string MaxNestingDepth
@@ -44,7 +45,12 @@ module Lexer =
 
     let runDiagnostic code (parser: Parser<'a, ParserState>) (source: string) : Result<'a, Diagnostic list> =
         use stream = new CharStream<ParserState>(source, 0, source.Length, 0L)
-        stream.UserState <- { Depth = 0; DepthExceeded = false }
+
+        stream.UserState <-
+            { Depth = 0
+              DepthExceeded = false
+              RangeEndPending = false }
+
         let reply = parser stream
 
         if reply.Status = ReplyStatus.Ok then

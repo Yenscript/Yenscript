@@ -37,6 +37,22 @@ CASES = [
     ),
     ("ranges_auto.ys", ["6500"], True),
     (
+        "membership_within.ys",
+        [
+            "true", "false", "true", "true", "true", "false", "true", "false",
+            "true", "true", "false", "false", "true", "true",
+            "true", "false", "true", "false", "true", "false",
+            "true", "3",
+            "true", "false", "true",
+            "true", "true", "false",
+            "true", "false",
+            "true", "false",
+            "true", "false", "false", "true",
+            "true", "false",
+        ],
+        True,
+    ),
+    (
         "optimizations.ys",
         [
             "2",

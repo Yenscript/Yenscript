@@ -399,6 +399,8 @@ module WasmCompiler =
 
             match unitExpr with
             | UnitBase "int" -> Ty.Int
+            | UnitBase "uint"
+            | UnitBase "u32" -> Ty.UInt
             | UnitBase "float" -> Ty.Float
             | UnitBase name -> abort "E102" ("Unknown unit base type: " + name) pos
             | UnitReference name ->
@@ -5771,7 +5773,9 @@ module WasmCompiler =
                     | Ty.UInt, Ty.Int
                     | Ty.Int, Ty.UInt -> target, code
                     | Ty.Int, Ty.Unit(_, Ty.Int, _)
+                    | Ty.Int, Ty.Unit(_, Ty.UInt, _)
                     | Ty.UInt, Ty.Unit(_, Ty.Int, _)
+                    | Ty.UInt, Ty.Unit(_, Ty.UInt, _)
                     | Ty.Float, Ty.Unit(_, Ty.Float, _) -> target, code
                     | _ ->
                         abort
@@ -6800,6 +6804,85 @@ module WasmCompiler =
                                 @ releaseOld
                                 @ [ LocalGet addressLocal; LocalGet valueLocal; Store(storageType element, 0) ]
                                 @ releaseReceiver ()
+                        | _, [ itemArg ] when ignoreCaseEquals name "__Within" ->
+                            let actualItem, itemCode, itemCleanup = managedArgument locals itemArg element
+
+                            if not (compatible element actualItem) then
+                                abort
+                                    "E105"
+                                    ("Expected " + format element + ", got " + format actualItem)
+                                    itemArg.Span.Start
+
+                            let itemLocal = allocateLocal (storageType element)
+                            let lengthLocal = allocateLocal ValType.I32
+                            let resultLocal = allocateLocal ValType.I32
+                            let addressLocal = allocateLocal ValType.I32
+                            let leftLocal = allocateLocal ValType.I32
+
+                            let comparison =
+                                match element with
+                                | Ty.Record rname ->
+                                    [ LocalGet addressLocal
+                                      LocalSet leftLocal
+                                      LocalGet leftLocal
+                                      LocalGet itemLocal ]
+                                    @ recordEqualCode rname leftLocal itemLocal expr.Span.Start
+                                | Ty.String ->
+                                    [ LocalGet addressLocal; Load(ValType.I32, 0); LocalGet itemLocal; StringEqual ]
+                                | _ ->
+                                    [ LocalGet addressLocal
+                                      Load(storageType element, 0)
+                                      LocalGet itemLocal
+                                      Numeric(storageType element, NumericOp.Equal) ]
+
+                            let loopBody =
+                                [ LocalGet sliceLocal
+                                  LoadNonNull(ValType.I32, 4)
+                                  LocalGet indexLocal
+                                  i32 elementSize
+                                  Numeric(ValType.I32, NumericOp.Multiply)
+                                  Numeric(ValType.I32, NumericOp.Add)
+                                  LocalSet addressLocal ]
+                                @ comparison
+                                @ [ IfBlock(
+                                        [ i32 1; LocalSet resultLocal; LocalGet lengthLocal; LocalSet indexLocal ],
+                                        []
+                                    )
+                                    LocalGet indexLocal
+                                    i32 1
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalSet indexLocal ]
+
+                            Ty.Bool,
+                            value
+                            @ [ LocalSet sliceLocal ]
+                            @ itemCode
+                            @ [ LocalSet itemLocal
+                                LocalGet sliceLocal
+                                LoadNonNull(ValType.I32, 0)
+                                LocalSet sourceLocal
+                                LocalGet sourceLocal
+                                LoadNonNull(ValType.I32, 12)
+                                LocalGet sliceLocal
+                                LoadNonNull(ValType.I32, 12)
+                                Numeric(ValType.I32, NumericOp.NotEqual)
+                                IfBlock([ Unreachable ], [])
+                                LocalGet sliceLocal
+                                LoadNonNull(ValType.I32, 8)
+                                LocalSet lengthLocal
+                                i32 0
+                                LocalSet resultLocal
+                                i32 0
+                                LocalSet indexLocal ]
+                            @ [ WhileBlock(
+                                    [ LocalGet indexLocal
+                                      LocalGet lengthLocal
+                                      Numeric(ValType.I32, NumericOp.LessThan) ],
+                                    loopBody
+                                ) ]
+                            @ itemCleanup
+                            @ releaseReceiver ()
+                            @ [ LocalGet resultLocal ]
                         | _ ->
                             abort
                                 "E105"
@@ -8187,6 +8270,186 @@ module WasmCompiler =
                                 IfValue(ValType.I32, [ i32 1 ], rc)
 
                         Ty.Bool, lc @ [ branches ]
+                | Binary("within", value, target) ->
+                    let prepareOperand (operand: Expr) =
+                        let operandType, operandCode = expression locals operand
+
+                        match operand.Kind with
+                        | Name name when Map.containsKey name locals ->
+                            let local, _ = Map.find name locals
+
+                            let reference: Expr =
+                                { Kind = Name name
+                                  Span = operand.Span }
+
+                            operandType, local, reference, [], [], Map.empty
+                        | _ ->
+                            let local = allocateLocal (storageType operandType)
+                            let tempName = "$within_" + string local.Index
+
+                            let setup =
+                                if automatic && isManaged operandType then
+                                    managedValueCode locals operand operandType operandCode @ [ LocalSet local ]
+                                else
+                                    operandCode @ [ LocalSet local ]
+
+                            let cleanup =
+                                if automatic && isManaged operandType then
+                                    [ LocalGet local ] @ managedReleaseCode operandType expr.Span.Start
+                                else
+                                    []
+
+                            let reference: Expr =
+                                { Kind = Name tempName
+                                  Span = operand.Span }
+
+                            operandType,
+                            local,
+                            reference,
+                            setup,
+                            cleanup,
+                            Map.ofList [ tempName, (local, operandType) ]
+
+                    let mk (kind: ExprKind) : Expr = { Kind = kind; Span = expr.Span }
+
+                    match target.Kind with
+                    | Binary((".." | "..=" as rangeOp), start, finish) ->
+                        let valueType, valueLocal, _, valueSetup, _, _ = prepareOperand value
+                        let startType, startLocal, _, startSetup, _, _ = prepareOperand start
+                        let finishType, finishLocal, _, finishSetup, _, _ = prepareOperand finish
+
+                        let isRangeType =
+                            match valueType with
+                            | Ty.Int
+                            | Ty.UInt
+                            | Ty.Unit(_, Ty.Int, _)
+                            | Ty.Unit(_, Ty.UInt, _) -> true
+                            | _ -> false
+
+                        if not isRangeType then
+                            abort
+                                "E105"
+                                ("within range requires int, uint, or int/uint-based unit operands, got "
+                                 + format valueType)
+                                expr.Span.Start
+
+                        if valueType <> startType || valueType <> finishType then
+                            abort
+                                "E105"
+                                ("within range operands must have the same type, got "
+                                 + format valueType
+                                 + ", "
+                                 + format startType
+                                 + ", and "
+                                 + format finishType)
+                                expr.Span.Start
+
+                        let unsigned =
+                            match valueType with
+                            | Ty.UInt
+                            | Ty.Unit(_, Ty.UInt, _) -> true
+                            | _ -> false
+
+                        let lowerOp =
+                            if unsigned then
+                                NumericOp.UnsignedGreaterOrEqual
+                            else
+                                NumericOp.GreaterOrEqual
+
+                        let upperOp =
+                            if rangeOp = "..=" then
+                                if unsigned then
+                                    NumericOp.UnsignedLessOrEqual
+                                else
+                                    NumericOp.LessOrEqual
+                            else if unsigned then
+                                NumericOp.UnsignedLessThan
+                            else
+                                NumericOp.LessThan
+
+                        Ty.Bool,
+                        valueSetup
+                        @ startSetup
+                        @ finishSetup
+                        @ [ LocalGet valueLocal
+                            LocalGet startLocal
+                            Numeric(storageType valueType, lowerOp)
+                            LocalGet valueLocal
+                            LocalGet finishLocal
+                            Numeric(storageType valueType, upperOp)
+                            Numeric(ValType.I32, NumericOp.BitwiseAnd) ]
+                    | _ ->
+                        let valueType, _, valueRef, valueSetup, valueCleanup, valueBindings =
+                            prepareOperand value
+
+                        let targetType, _, targetRef, targetSetup, targetCleanup, targetBindings =
+                            prepareOperand target
+
+                        let localMap =
+                            (locals, valueBindings)
+                            ||> Map.fold (fun state key value -> Map.add key value state)
+                            |> fun state ->
+                                (state, targetBindings)
+                                ||> Map.fold (fun map key value -> Map.add key value map)
+
+                        let elementInfo =
+                            match targetType with
+                            | Ty.Set element -> Some("set element", element)
+                            | Ty.Map(key, _) -> Some("map key", key)
+                            | Ty.Table element -> Some("table element", element)
+                            | Ty.Slice element -> Some("slice element", element)
+                            | _ -> None
+
+                        match elementInfo with
+                        | None ->
+                            abort
+                                "E105"
+                                "within requires an integer/unit range or a set, map, table, or slice target"
+                                expr.Span.Start
+                        | Some(label, expectedType) ->
+                            if not (compatible expectedType valueType) then
+                                abort
+                                    "E105"
+                                    ("within "
+                                     + label
+                                     + " type mismatch: expected "
+                                     + format expectedType
+                                     + ", got "
+                                     + format valueType)
+                                    value.Span.Start
+
+                            let checkExpression =
+                                match targetType with
+                                | Ty.Set _ -> mk (ColonCall(targetRef, "Contains", [ valueRef ]))
+                                | Ty.Map _ -> mk (ColonCall(targetRef, "ContainsKey", [ valueRef ]))
+                                | Ty.Table _ ->
+                                    let find = mk (ColonCall(targetRef, "Find", [ valueRef ]))
+
+                                    mk (Binary("!=", find, mk (Integer -1)))
+                                | Ty.Slice _ -> mk (ColonCall(targetRef, "__Within", [ valueRef ]))
+                                | _ ->
+                                    abort
+                                        "E105"
+                                        "within requires an integer/unit range or a set, map, table, or slice target"
+                                        expr.Span.Start
+
+                            let resultType, checkCode = expression localMap checkExpression
+
+                            if resultType <> Ty.Bool then
+                                abort "E204" "within collection check did not produce bool" expr.Span.Start
+
+                            let resultLocal = allocateLocal ValType.I32
+
+                            Ty.Bool,
+                            valueSetup
+                            @ targetSetup
+                            @ checkCode
+                            @ [ LocalSet resultLocal ]
+                            @ valueCleanup
+                            @ targetCleanup
+                            @ [ LocalGet resultLocal ]
+                | Binary((".." | "..="), _, _) ->
+                    abort "E105" "Range expressions are only valid as the right operand of within" expr.Span.Start
                 | Binary(op, left, right) ->
                     let lt, lc = expression locals left
                     let rt, rc = expression locals right
@@ -8428,27 +8691,34 @@ module WasmCompiler =
                         let resultType, instruction =
                             match lt, rt with
                             | Ty.Unit _, Ty.Unit _ ->
+                                let unsigned =
+                                    match lt with
+                                    | Ty.Unit(_, Ty.UInt, _) -> true
+                                    | _ -> false
+
                                 match op with
                                 | "+"
                                 | "-" ->
                                     match Ty.unitBinaryOperation op lt rt with
-                                    | Some result when
-                                        match lt with
-                                        | Ty.Unit(_, Ty.Float, _) -> true
-                                        | _ -> false
-                                        ->
-                                        result, (if op = "+" then NumericOp.Add else NumericOp.Subtract)
                                     | Some result ->
-                                        result,
-                                        (if op = "+" then
-                                             if uncheckedArithmetic then
-                                                 NumericOp.Add
-                                             else
-                                                 NumericOp.CheckedAdd
-                                         elif uncheckedArithmetic then
-                                             NumericOp.Subtract
-                                         else
-                                             NumericOp.CheckedSubtract)
+                                        let numeric =
+                                            match lt with
+                                            | Ty.Unit(_, Ty.Float, _) ->
+                                                if op = "+" then NumericOp.Add else NumericOp.Subtract
+                                            | _ when uncheckedArithmetic ->
+                                                if op = "+" then NumericOp.Add else NumericOp.Subtract
+                                            | _ when unsigned ->
+                                                if op = "+" then
+                                                    NumericOp.CheckedUnsignedAdd
+                                                else
+                                                    NumericOp.CheckedUnsignedSubtract
+                                            | _ ->
+                                                if op = "+" then
+                                                    NumericOp.CheckedAdd
+                                                else
+                                                    NumericOp.CheckedSubtract
+
+                                        result, numeric
                                     | None ->
                                         abort
                                             "E105"
@@ -8458,7 +8728,21 @@ module WasmCompiler =
                                 | "/" ->
                                     match Ty.unitBinaryOperation op lt rt with
                                     | Some result ->
-                                        result, (if op = "*" then NumericOp.Multiply else NumericOp.Divide)
+                                        let numeric =
+                                            if op = "*" then
+                                                if unsigned then
+                                                    if uncheckedArithmetic then
+                                                        NumericOp.Multiply
+                                                    else
+                                                        NumericOp.CheckedUnsignedMultiply
+                                                else
+                                                    NumericOp.Multiply
+                                            elif unsigned then
+                                                NumericOp.UnsignedDivide
+                                            else
+                                                NumericOp.Divide
+
+                                        result, numeric
                                     | None ->
                                         abort
                                             "E105"
@@ -8475,11 +8759,18 @@ module WasmCompiler =
                                 | "<="
                                 | ">=" when compatible lt rt ->
                                     Ty.Bool,
-                                    (match op with
-                                     | "<" -> NumericOp.LessThan
-                                     | ">" -> NumericOp.GreaterThan
-                                     | "<=" -> NumericOp.LessOrEqual
-                                     | _ -> NumericOp.GreaterOrEqual)
+                                    (if unsigned then
+                                         match op with
+                                         | "<" -> NumericOp.UnsignedLessThan
+                                         | ">" -> NumericOp.UnsignedGreaterThan
+                                         | "<=" -> NumericOp.UnsignedLessOrEqual
+                                         | _ -> NumericOp.UnsignedGreaterOrEqual
+                                     else
+                                         match op with
+                                         | "<" -> NumericOp.LessThan
+                                         | ">" -> NumericOp.GreaterThan
+                                         | "<=" -> NumericOp.LessOrEqual
+                                         | _ -> NumericOp.GreaterOrEqual)
                                 | _ -> abort "E105" "Unsupported unit operator" expr.Span.Start
                             | Ty.Unit _, _
                             | _, Ty.Unit _ ->
@@ -10576,15 +10867,27 @@ module WasmCompiler =
                                 | "+" ->
                                     if baseType = Ty.Float || uncheckedArithmetic then
                                         NumericOp.Add
+                                    elif baseType = Ty.UInt then
+                                        NumericOp.CheckedUnsignedAdd
                                     else
                                         NumericOp.CheckedAdd
                                 | "-" ->
                                     if baseType = Ty.Float || uncheckedArithmetic then
                                         NumericOp.Subtract
+                                    elif baseType = Ty.UInt then
+                                        NumericOp.CheckedUnsignedSubtract
                                     else
                                         NumericOp.CheckedSubtract
-                                | "*" -> NumericOp.Multiply
-                                | _ -> NumericOp.Divide
+                                | "*" ->
+                                    if baseType = Ty.UInt && not uncheckedArithmetic then
+                                        NumericOp.CheckedUnsignedMultiply
+                                    else
+                                        NumericOp.Multiply
+                                | _ ->
+                                    if baseType = Ty.UInt then
+                                        NumericOp.UnsignedDivide
+                                    else
+                                        NumericOp.Divide
 
                             resultType, numeric
                         | Some resultType ->

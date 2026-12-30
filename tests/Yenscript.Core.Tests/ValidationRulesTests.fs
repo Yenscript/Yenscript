@@ -271,6 +271,67 @@ fn main() {
         expectCode "E105" "fn main() { var x: float = 1.0; x >>>= 1; }"
 
     [<Fact>]
+    let ``within ranges require matching int, uint, or unit operands`` () =
+        compileOk
+            """
+unit Count = int;
+unit UCount = uint;
+fn main() {
+    const x: int = 5;
+    const a: bool = x within 1..10;
+    const b: bool = x !within 1..=10;
+    const u: uint = uint(5);
+    const c: bool = u within uint(1)..uint(10);
+    const d: bool = u within uint(1)..=4294967295;
+    const count: Count = Count(5);
+    const e: bool = count within Count(1)..=Count(5);
+    const ucount: UCount = UCount(uint(5));
+    const f: bool = ucount within UCount(uint(1))..=UCount(4294967295);
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const x: bool = 5 within 1..uint(3); }"
+        expectCode "E105" "fn main() { const x: bool = 5 within 1..=3.0; }"
+        expectCode "E105" "fn main() { const x: bool = 5.0 within 1..3; }"
+        expectCode "E105" "fn main() { const u: uint = uint(5); const x: bool = u within 1..3; }"
+
+        expectCode "E105" "unit A = int; unit B = int; fn main() { const x: bool = A(1) within B(1)..B(2); }"
+
+    [<Fact>]
+    let ``within collections require compatible element or key types`` () =
+        compileOk
+            """
+fn main() {
+    const s: set<int> = set:new();
+    const a: bool = 2 within s;
+    const m: map<string, int> = map:new();
+    const b: bool = "key" within m;
+    const t: table<int> = {1, 2};
+    const c: bool = 2 within t;
+    const sl: slice<int> = t[0..2];
+    const d: bool = 2 within sl;
+}
+"""
+        |> ignore
+
+        expectCode "E105" "fn main() { const s: set<int> = set:new(); const x: bool = \"a\" within s; }"
+        expectCode "E105" "fn main() { const m: map<string, int> = map:new(); const x: bool = 1 within m; }"
+        expectCode "E105" "fn main() { const t: table<int> = {1, 2}; const x: bool = \"a\" within t; }"
+
+        expectCode
+            "E105"
+            "fn main() { const t: table<int> = {1, 2}; const sl: slice<int> = t[0..2]; const x: bool = \"a\" within sl; }"
+
+        expectCode "E105" "fn main() { const x: bool = 5 within 10; }"
+        expectCode "E105" "fn main() { const x: bool = 5 within \"text\"; }"
+        expectCode "E105" "fn main() { const x: bool = 5 within true; }"
+        expectCode "E105" "fn main() { const x: bool = 5 within some(1); }"
+
+        compileOk "fn main() { const s: set<int> = set:new(); const x: bool = 2 !within s; }"
+        |> ignore
+
+    [<Fact>]
     let ``uint follows unsigned arithmetic, comparison, and conversion rules`` () =
         compileOk
             """

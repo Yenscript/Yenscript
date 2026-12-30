@@ -1695,6 +1695,30 @@ fn main() {}
                 Assert.Contains(opcode, function'.Value)
 
     [<Fact>]
+    let ``within ranges lower to direct comparisons without allocation`` () =
+        let source =
+            """
+export fn inRange(x: int): bool { return x within 1..10; }
+export fn notInRange(x: uint): bool { return x !within uint(1)..=uint(10); }
+fn main() {}
+"""
+
+        let wat = (compileWat source).Replace("\r\n", "\n")
+
+        let inside = Regex.Match(wat, @"(?s)\(func \$f\d+_inRange\b.*?\n  \)")
+        Assert.True(inside.Success)
+        Assert.DoesNotContain("managed_alloc", inside.Value)
+        Assert.Contains("i32.ge_s", inside.Value)
+        Assert.Contains("i32.lt_s", inside.Value)
+
+        let outside = Regex.Match(wat, @"(?s)\(func \$f\d+_notInRange\b.*?\n  \)")
+        Assert.True(outside.Success)
+        Assert.DoesNotContain("managed_alloc", outside.Value)
+        Assert.Contains("i32.ge_u", outside.Value)
+        Assert.Contains("i32.le_u", outside.Value)
+        Assert.Contains("i32.eqz", outside.Value)
+
+    [<Fact>]
     let ``uint operations lower to unsigned wasm instructions`` () =
         let source =
             """
