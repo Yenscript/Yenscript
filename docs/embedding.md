@@ -317,14 +317,16 @@ fixtures, verify expected traps, and pack/run a module.
 ### Default-host compatibility pin
 
 The CI default-host jobs check out Yenrun at commit
-`eba4f9ece95350d59e43e32c4702f5c64ca60075`. This revision is the tested host ABI
+`d8e3aa28841bbdb3e00529dd8757fcbf069088b9`. This revision is the tested host ABI
 baseline for the current compiler line: it includes the expanded
 `env.console_write` / `env.console_control` imports and the existing console,
 OS, and AOM imports. Update the pin only together with host-import/ABI docs and
 the default-host jobs; an older host fails to instantiate modules that use the
-new console APIs. `yenrun --version` currently prints the same `0.1.0` for older
-and newer host builds, so the commit pin is the authoritative compatibility
-marker.
+new console APIs. `yenrun --version` reports the assembly informational version,
+including the source revision (for example `0.1.0+<commit>`), and the same build
+metadata is embedded in packed host executables, so old and new `0.1.0` host
+builds can be distinguished. The commit pin remains the authoritative tested ABI
+baseline.
 
 ## .NET embedding
 

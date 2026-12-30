@@ -44,6 +44,10 @@ compiler; see [roadmap.md](roadmap.md).
 - Yenrun now applies console raw mode and echo through Unix termios / Windows
   Console API, enables VT processing on Windows console output, and restores
   terminal modes on normal exit, traps, and Ctrl+C.
+- `yenrun --version` now reports the assembly informational version including
+  the source revision (for example `0.1.0+<commit>`), and packed host
+  executables embed the same metadata, so old and new `0.1.0` hosts can be
+  distinguished.
 - Date/time arithmetic (`addSeconds`, `addDays`, `addDuration`, and offset
   conversion) now uses split day/second fields and works beyond 2038; the
   i32-epoch APIs remain explicitly bounded and the negative-day epoch
