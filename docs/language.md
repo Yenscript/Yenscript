@@ -1154,13 +1154,15 @@ transforms `map` and `filter`. A bare lambda value is rejected with `E105`.
 
 - `map(table<T>, \x: T => expression)` returns a new `table<R>` with the mapped
   values. The table is traversed and appended without a closure/function object.
+  `R` may be a record; the result then uses the flat record-table layout and
+  copies each result record into the new table. Under automatic ownership,
+  managed fields are retained or copied with the usual record rules.
 - `filter(table<T>, \x: T => bool)` returns a new `table<T>` containing matching
   elements. Managed elements are retained in the result; record elements are
   copied into the result table.
 - The transforms apply only when no user function named `map`/`filter` shadows
   them. A lambda call and both transforms are inlined into loops/expressions; no
-  function value or dynamic dispatch is created. Map over a record table currently
-  rejects a record result type (`E105`).
+  function value or dynamic dispatch is created.
 
 ### Compile-time type queries
 
@@ -1197,17 +1199,27 @@ iteration. Labels are resolved statically; an unknown label is `E208`.
 Duplicate labels in the same lexical nesting are rejected (`E112`).
 
 `#name: { ... }` is an expression block. `break #name expr;` exits it with `expr`.
-For now the value-block result type is `int`; a different value type, a missing
-value, an unlabeled break inside a value block, and `continue` targeting a value
-block are rejected. A value block must terminate through a matching labeled
-break. Labels compile to ordinary Wasm `br` targets; there are no label objects.
+The result type is determined by the first value-carrying `break`: it may be any
+non-void type, including `float`, records, managed values, options/results, and
+tables. Every matching `break #name expr` must have a compatible type, and the
+value is copied or retained according to normal assignment rules. A missing
+value, a `void` value, an unlabeled break inside a value block, and `continue`
+targeting a value block are rejected. A value block must terminate through a
+matching labeled break. Labels compile to ordinary Wasm `br` targets; there are
+no label objects.
 
 ### Indexing, slices, and table selection
 
 `values[i]` is shorthand for `values:Get(i)` and requires an `int` index. For a
 record-table element the existing value-copy semantics of `Get` apply.
-`values[i] = value` is shorthand for `values:Set(i, value)`. Compound assignment
-through `[]` is not currently supported.
+`values[i] = value` is shorthand for `values:Set(i, value)`. Compound assignments
+through `[]` are supported for table elements with the same type rules as
+variables and properties: `int` supports arithmetic, bitwise, and shift
+compounds; `float` supports `+=`, `-=`, `*=`, and `/=`; units follow unit
+dimension rules; `string` supports `+=`. The table expression and index are
+evaluated once, the old element is read before the right-hand side, and the
+result is stored back. Record elements have no compound assignment operators and
+report `E105`.
 
 `values[start..end]` creates a `slice<T>` for a half-open range
 `[start, end)`. A slice is a 16-byte descriptor containing the source table, a
@@ -1246,8 +1258,11 @@ and keeps only the bounds check; source length changes still bump generation for
 all other slices.
 
 `slice:Get(i)` copies an element value (records use the existing record-copy rules);
-`slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` is supported
-for unmanaged scalar elements. `slice.Length` is the fixed slice length.
+`slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` stores any
+compatible element. Record elements are copied field-by-field; under automatic
+ownership new managed fields are retained/copied and replaced managed fields are
+released. Managed scalar elements such as `string` are retained/copied and their
+previous values released. `slice.Length` is the fixed slice length.
 
 `table[|> condition]` is a selection, distinct from a slice and from the pipeline
 operator. For a `table<Record>`, unqualified field names in `condition` refer to
@@ -1631,12 +1646,10 @@ Limitations of the newer abstractions:
 
 - lambdas are inline-only (not first-class values); `map`/`filter` are compiler
   transforms, with user functions of those names taking precedence;
-- `map` rejects record-valued results; `filter` over record tables copies matching
-  records; `table[|> condition]` returns an index list rather than element values;
-- named value blocks currently return `int` only;
-- `slice<Record>` uses `GetView` for in-place mutation; `slice:Set` covers unmanaged
-  scalar elements only;
-- `table[i] op= value` compound assignment is not supported;
+- `filter` over record tables copies matching records; `table[|> condition]`
+  returns an index list rather than element values;
+- escaping slices retain bounds and generation checks; `slice:GetView` is the
+  borrowed in-place record view, while `slice:Set` copies values into elements;
 - no operating-system, architecture, build-mode, or target introspection
   intrinsics are exposed.
 

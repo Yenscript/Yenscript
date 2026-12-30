@@ -35,6 +35,13 @@ compiler; see [roadmap.md](roadmap.md).
   `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`/`i32.shr_u`; `>>` is
   arithmetic, `>>>` is logical, and shift counts use Wasm's low-five-bit
   masking.
+- The newer abstractions no longer stop at their earlier placeholder limits:
+  `map` can return record tables using the flat record layout; named value
+  blocks accept any non-void result type with checked `break` types; `slice:Set`
+  copies record elements and replaces managed scalar elements under automatic
+  ownership; and `table[i]` supports the same arithmetic, bitwise, shift, unit,
+  float, and string compound assignments as variables while evaluating the
+  table and index once.
 - Optional-chaining postfix operators `.?field` and `:?Method(args)` for
   `option<T>` receivers. They short-circuit on `none` (including lazy method
   arguments), flatten nested optional field/method results, and lower chains

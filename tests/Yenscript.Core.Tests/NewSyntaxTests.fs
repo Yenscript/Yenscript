@@ -54,6 +54,29 @@ module NewSyntaxTests =
         Assert.DoesNotContain("$lambda", wat)
 
     [<Fact>]
+    let ``map supports record results with record table layout`` () =
+        let wat =
+            compileOk
+                """
+record Row { name: string; score: int; }
+record Named { label: string; value: int; }
+fn main() {
+    const rows: table<Row> = { Row { name: "a"; score: 1 }, Row { name: "b"; score: 2 } };
+    const mapped: table<Named> =
+        rows |> map(\row: Row => Named { label: row.name; value: row.score + 1 });
+    const label: string = mapped[0].label;
+    const value: int = mapped[1].value;
+}
+"""
+
+        Assert.DoesNotContain("$lambda", wat)
+        Assert.Contains("$f0_main", wat)
+
+        expectCode
+            "E105"
+            "fn main() { const values: table<int> = {1}; const mapped: table<int> = map(values, \\x: int => 1.0); }"
+
+    [<Fact>]
     let ``filter predicate type is checked`` () =
         expectCode
             "E105"
@@ -97,11 +120,26 @@ module NewSyntaxTests =
             "fn main() { #same: for (var i: int = 0; i < 2; i += 1) { #same: while (true) { break #same; } } }"
 
     [<Fact>]
-    let ``labeled value blocks require int break values`` () =
-        compileOk "fn main() { const value: int = #answer: { if (true) { break #answer 10; } break #answer -1; }; }"
+    let ``labeled value blocks preserve typed break values`` () =
+        compileOk
+            """
+record ResultValue { name: string; score: int; }
+fn main() {
+    const number: int = #answer: { if (true) { break #answer 10; } break #answer -1; };
+    const text: string = #word: { const candidate: string = "ok"; break #word candidate; };
+    const real: float = #ratio: { break #ratio 1.5; };
+    const recordValue: ResultValue =
+        #make: { const value: ResultValue = ResultValue { name: "r"; score: 7 }; break #make value; };
+}
+"""
         |> ignore
 
         expectCode "E105" "fn main() { const value: int = #answer: { break #answer \"no\"; }; }"
+
+        expectCode
+            "E105"
+            "fn main() { const value: int = #answer: { if (true) { break #answer 1; } break #answer \"no\"; }; }"
+
         expectCode "E105" "fn main() { const value: int = #answer: { break #answer; }; }"
         expectCode "E105" "fn main() { #loop: for (var i: int = 0; i < 2; i += 1) { break #loop 1; } }"
         expectCode "E208" "fn main() { const value: int = #answer: { continue #answer; }; }"
@@ -117,6 +155,58 @@ module NewSyntaxTests =
         expectCode "E106" "fn main() { const value: int = 1[0]; }"
         expectCode "E105" "fn main() { const values: table<int> = {1}; const x: int = values[\"bad\"]; }"
         expectCode "E105" "fn main() { const x: slice<int> = 1[0..1]; }"
+
+    [<Fact>]
+    let ``table indexed compound assignments follow element type rules`` () =
+        let wat =
+            compileOk
+                """
+unit Count = int;
+fn main() {
+    const ints: table<int> = { 1, 2 };
+    ints[0] += 3;
+    ints[1] >>>= 1;
+    const floats: table<float> = { 1.0, 2.0 };
+    floats[0] *= 2.0;
+    const counts: table<Count> = { Count(1) };
+    counts[0] += Count(2);
+    const texts: table<string> = { "a" };
+    texts[0] += "b";
+}
+"""
+
+        Assert.Contains("$f0_main", wat)
+
+        expectCode "E105" "fn main() { const values: table<int> = {1}; values[0] += 1.0; }"
+
+        expectCode "E105" "fn main() { const values: table<float> = {1.0}; values[0] >>>= 1; }"
+
+        expectCode
+            "E105"
+            "record R { x: int; } fn main() { const values: table<R> = { R { x: 1 } }; values[0] += R { x: 2 }; }"
+
+        expectCode "E105" "fn main() { const values: table<int> = {1}; values[\"bad\"] += 1; }"
+
+        expectCode "E105" "fn main() { const values: table<bool> = {true}; values[0] += true; }"
+
+    [<Fact>]
+    let ``slice Set supports records and managed elements`` () =
+        let wat =
+            compileOk
+                """
+@AutomaticOwnershipManagment;
+record Entry { text: string; count: int; }
+fn main() {
+    const entries: table<Entry> = { Entry { text: "a"; count: 1 }, Entry { text: "b"; count: 2 } };
+    const part: slice<Entry> = entries[0..2];
+    part:Set(0, Entry { text: "changed"; count: 3 });
+    const texts: table<string> = { "x", "y" };
+    const textPart: slice<string> = texts[0..2];
+    textPart:Set(1, "changed");
+}
+"""
+
+        Assert.Contains("$f0_main", wat)
 
     [<Fact>]
     let ``table selection requires a record field condition and yields indices`` () =

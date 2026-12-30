@@ -83,7 +83,7 @@ module WasmCompiler =
           ContinueDepth: int option
           CleanupDepth: int
           DeferDepth: int
-          BlockResult: (WasmLocal * WasmLocal * Ty) option }
+          BlockResult: (WasmLocal * WasmLocal * Ty option ref) option }
 
     type private InlineReturnTarget =
         { ResultLocal: WasmLocal
@@ -5288,73 +5288,152 @@ module WasmCompiler =
                     else
                         let resultType, bodyCode = expression lambdaLocals body
 
-                        if
-                            (match resultType with
-                             | Ty.Record _ -> true
-                             | _ -> false)
-                        then
-                            abort "E105" "map currently does not support returning record values" body.Span.Start
-
                         if resultType = Ty.Void then
                             abort "E104" "map lambda cannot return void" body.Span.Start
 
-                        let ownedBodyCode, bodyCleanup =
-                            if automatic && isManaged resultType then
-                                let owned = managedValueCode lambdaLocals body resultType bodyCode
-                                owned, []
-                            else
-                                bodyCode, []
+                        match resultType with
+                        | Ty.Record rname ->
+                            let fields = recordFields rname body.Span.Start
+                            let elementSize = 4 * fields.Length
+                            let resultTable = allocateLocal ValType.I32
+                            let resultTableTemp = allocateLocal ValType.I32
+                            let sourceLength = allocateLocal ValType.I32
+                            let sourceRecordLocal = allocateLocal ValType.I32
+                            let resultAddress = allocateLocal ValType.I32
 
-                        let resultTable = allocateLocal ValType.I32
-                        let resultTableTemp = allocateLocal ValType.I32
-                        let sourceLength = allocateLocal ValType.I32
-                        let valueLocal = allocateLocal (storageType resultType)
+                            let ownedBodyCode =
+                                copyRecordValue lambdaLocals body resultType resultType bodyCode body.Span.Start
 
-                        let loopBody =
-                            readItem
-                            @ ownedBodyCode
-                            @ [ LocalSet valueLocal
-                                LocalGet resultTable
-                                LoadNonNull(ValType.I32, 8)
-                                LocalGet indexLocal
-                                i32 4
-                                Numeric(ValType.I32, NumericOp.Multiply)
-                                Numeric(ValType.I32, NumericOp.Add)
-                                LocalGet valueLocal
-                                Store(storageType resultType, 0) ]
-                            @ bodyCleanup
+                            let fieldOps =
+                                fields
+                                |> List.collect (fun field ->
+                                    let tmp = allocateLocal field.Storage
+                                    let load = [ LocalGet sourceRecordLocal; Load(field.Storage, field.Offset) ]
 
-                        Ty.Table resultType,
-                        collectionRawCode
-                        @ [ LocalSet collectionLocal
-                            LocalGet collectionLocal
-                            Load(ValType.I32, 0)
-                            LocalSet sourceLength
-                            (if automatic then
-                                 NewManagedTable(resultTableTemp, storageType resultType, [])
-                             else
-                                 NewTable(resultTableTemp, storageType resultType, []))
-                            LocalSet resultTable
-                            LocalGet resultTable
-                            LocalGet sourceLength
-                            TableGrow 4
-                            i32 0
-                            LocalSet indexLocal
-                            WhileBlock(
-                                [ LocalGet indexLocal
-                                  LocalGet sourceLength
-                                  Numeric(ValType.I32, NumericOp.LessThan) ],
-                                loopBody
-                                @ [ LocalGet indexLocal
-                                    i32 1
+                                    let copied =
+                                        match field.Ty with
+                                        | Ty.Record sub when automatic && recordIsLeaf sub body.Span.Start ->
+                                            load @ managedRetainCode field.Ty body.Span.Start
+                                        | Ty.Record sub -> copyRecord sub load body.Span.Start
+                                        | _ when automatic && isManaged field.Ty ->
+                                            load @ managedRetainCode field.Ty body.Span.Start
+                                        | _ -> load
+
+                                    copied
+                                    @ [ LocalSet tmp
+                                        LocalGet resultAddress
+                                        LocalGet tmp
+                                        Store(field.Storage, field.Offset) ])
+
+                            let sourceRelease =
+                                if automatic then
+                                    [ LocalGet sourceRecordLocal ] @ managedReleaseCode resultType body.Span.Start
+                                else
+                                    []
+
+                            let loopBody =
+                                readItem
+                                @ ownedBodyCode
+                                @ [ LocalSet sourceRecordLocal
+                                    LocalGet resultTable
+                                    LoadNonNull(ValType.I32, 8)
+                                    LocalGet indexLocal
+                                    i32 elementSize
+                                    Numeric(ValType.I32, NumericOp.Multiply)
                                     Numeric(ValType.I32, NumericOp.Add)
-                                    LocalSet indexLocal ]
-                            )
-                            LocalGet resultTable
-                            LocalGet sourceLength
-                            Store(ValType.I32, 0)
-                            LocalGet resultTable ]
-                        @ collectionCleanup
+                                    LocalSet resultAddress ]
+                                @ fieldOps
+                                @ sourceRelease
+
+                            Ty.Table resultType,
+                            collectionRawCode
+                            @ [ LocalSet collectionLocal
+                                LocalGet collectionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet sourceLength
+                                (if automatic then
+                                     NewManagedTable(resultTableTemp, storageType resultType, [])
+                                 else
+                                     NewTable(resultTableTemp, storageType resultType, []))
+                                LocalSet resultTable
+                                LocalGet resultTable
+                                LocalGet sourceLength
+                                TableGrow elementSize
+                                i32 0
+                                LocalSet indexLocal
+                                WhileBlock(
+                                    [ LocalGet indexLocal
+                                      LocalGet sourceLength
+                                      Numeric(ValType.I32, NumericOp.LessThan) ],
+                                    loopBody
+                                    @ [ LocalGet indexLocal
+                                        i32 1
+                                        Numeric(ValType.I32, NumericOp.Add)
+                                        LocalSet indexLocal ]
+                                )
+                                LocalGet resultTable
+                                LocalGet sourceLength
+                                Store(ValType.I32, 0)
+                                LocalGet resultTable ]
+                            @ collectionCleanup
+                        | _ ->
+                            let ownedBodyCode, bodyCleanup =
+                                if automatic && isManaged resultType then
+                                    let owned = managedValueCode lambdaLocals body resultType bodyCode
+                                    owned, []
+                                else
+                                    bodyCode, []
+
+                            let resultTable = allocateLocal ValType.I32
+                            let resultTableTemp = allocateLocal ValType.I32
+                            let sourceLength = allocateLocal ValType.I32
+                            let valueLocal = allocateLocal (storageType resultType)
+
+                            let loopBody =
+                                readItem
+                                @ ownedBodyCode
+                                @ [ LocalSet valueLocal
+                                    LocalGet resultTable
+                                    LoadNonNull(ValType.I32, 8)
+                                    LocalGet indexLocal
+                                    i32 4
+                                    Numeric(ValType.I32, NumericOp.Multiply)
+                                    Numeric(ValType.I32, NumericOp.Add)
+                                    LocalGet valueLocal
+                                    Store(storageType resultType, 0) ]
+                                @ bodyCleanup
+
+                            Ty.Table resultType,
+                            collectionRawCode
+                            @ [ LocalSet collectionLocal
+                                LocalGet collectionLocal
+                                Load(ValType.I32, 0)
+                                LocalSet sourceLength
+                                (if automatic then
+                                     NewManagedTable(resultTableTemp, storageType resultType, [])
+                                 else
+                                     NewTable(resultTableTemp, storageType resultType, []))
+                                LocalSet resultTable
+                                LocalGet resultTable
+                                LocalGet sourceLength
+                                TableGrow 4
+                                i32 0
+                                LocalSet indexLocal
+                                WhileBlock(
+                                    [ LocalGet indexLocal
+                                      LocalGet sourceLength
+                                      Numeric(ValType.I32, NumericOp.LessThan) ],
+                                    loopBody
+                                    @ [ LocalGet indexLocal
+                                        i32 1
+                                        Numeric(ValType.I32, NumericOp.Add)
+                                        LocalSet indexLocal ]
+                                )
+                                LocalGet resultTable
+                                LocalGet sourceLength
+                                Store(ValType.I32, 0)
+                                LocalGet resultTable ]
+                            @ collectionCleanup
                 | Call({ Kind = Name name }, [ argument ]) when
                     (syntax.Members
                      |> List.exists (function
@@ -6037,14 +6116,8 @@ module WasmCompiler =
                                [])
                     | Ty.Record rname, [ indexArg ] when ignoreCaseEquals methodName "GetView" ->
                         Ty.Record rname, prepare indexArg
-                    | _, [ indexArg; valueArg ] when
-                        ignoreCaseEquals methodName "Set"
-                        && (match info.ElementType with
-                            | Ty.Record _ -> false
-                            | _ when automatic && isManaged info.ElementType -> false
-                            | _ -> true)
-                        ->
-                        let actualValue, valueCode = expression locals valueArg
+                    | _, [ indexArg; valueArg ] when ignoreCaseEquals methodName "Set" ->
+                        let actualValue, rawValueCode = expression locals valueArg
 
                         if not (compatible info.ElementType actualValue) then
                             abort
@@ -6052,16 +6125,88 @@ module WasmCompiler =
                                 ("Expected " + format info.ElementType + ", got " + format actualValue)
                                 valueArg.Span.Start
 
-                        let valueLocal = allocateLocal (storageType info.ElementType)
+                        match info.ElementType with
+                        | Ty.Record rname ->
+                            if actualValue = Ty.Null then
+                                abort "E105" "slice<record> cannot contain null elements" valueArg.Span.Start
 
-                        Ty.Void,
-                        prepare indexArg
-                        @ [ LocalSet addressLocal ]
-                        @ valueCode
-                        @ [ LocalSet valueLocal
-                            LocalGet addressLocal
-                            LocalGet valueLocal
-                            Store(storageType info.ElementType, 0) ]
+                            let fields = recordFields rname expr.Span.Start
+                            let srcLocal = allocateLocal ValType.I32
+
+                            let fieldOps =
+                                fields
+                                |> List.collect (fun field ->
+                                    let tmp = allocateLocal field.Storage
+                                    let load = [ LocalGet srcLocal; Load(field.Storage, field.Offset) ]
+
+                                    let newValue =
+                                        match field.Ty with
+                                        | Ty.Record sub when automatic && recordIsLeaf sub expr.Span.Start ->
+                                            load @ managedRetainCode field.Ty expr.Span.Start
+                                        | Ty.Record sub -> copyRecord sub load expr.Span.Start
+                                        | _ when automatic && isManaged field.Ty ->
+                                            load @ managedRetainCode field.Ty expr.Span.Start
+                                        | _ -> load
+
+                                    let oldRelease =
+                                        if automatic && isManaged field.Ty then
+                                            [ LocalGet addressLocal; LoadNonNull(field.Storage, field.Offset) ]
+                                            @ managedReleaseCode field.Ty expr.Span.Start
+                                        else
+                                            []
+
+                                    newValue
+                                    @ [ LocalSet tmp ]
+                                    @ oldRelease
+                                    @ [ LocalGet addressLocal; LocalGet tmp; Store(field.Storage, field.Offset) ])
+
+                            let itemRelease =
+                                if automatic then
+                                    [ LocalGet srcLocal ] @ managedReleaseCode (Ty.Record rname) expr.Span.Start
+                                else
+                                    []
+
+                            let valueCode =
+                                copyRecordValue
+                                    locals
+                                    valueArg
+                                    info.ElementType
+                                    actualValue
+                                    rawValueCode
+                                    valueArg.Span.Start
+
+                            Ty.Void,
+                            prepare indexArg
+                            @ [ LocalSet addressLocal ]
+                            @ valueCode
+                            @ [ LocalSet srcLocal ]
+                            @ fieldOps
+                            @ itemRelease
+                        | _ ->
+                            let valueLocal = allocateLocal (storageType info.ElementType)
+
+                            let valueCode =
+                                if automatic then
+                                    managedValueCode locals valueArg info.ElementType rawValueCode
+                                else
+                                    rawValueCode
+
+                            let releaseOld =
+                                if automatic && isManaged info.ElementType then
+                                    [ LocalGet addressLocal; LoadNonNull(storageType info.ElementType, 0) ]
+                                    @ managedReleaseCode info.ElementType expr.Span.Start
+                                else
+                                    []
+
+                            Ty.Void,
+                            prepare indexArg
+                            @ [ LocalSet addressLocal ]
+                            @ valueCode
+                            @ [ LocalSet valueLocal ]
+                            @ releaseOld
+                            @ [ LocalGet addressLocal
+                                LocalGet valueLocal
+                                Store(storageType info.ElementType, 0) ]
                     | _ ->
                         abort
                             "E105"
@@ -6251,14 +6396,8 @@ module WasmCompiler =
                                 abort "E204" "slice:GetView requires a local slice" expr.Span.Start
 
                             Ty.Record rname, prepare indexArg @ [ LocalGet addressLocal ]
-                        | _, [ indexArg; valueArg ] when
-                            ignoreCaseEquals name "Set"
-                            && (match element with
-                                | Ty.Record _ -> false
-                                | _ when automatic && isManaged element -> false
-                                | _ -> true)
-                            ->
-                            let valueType, valueCode = expression locals valueArg
+                        | _, [ indexArg; valueArg ] when ignoreCaseEquals name "Set" ->
+                            let valueType, rawValueCode = expression locals valueArg
 
                             if not (compatible element valueType) then
                                 abort
@@ -6266,16 +6405,80 @@ module WasmCompiler =
                                     ("Expected " + format element + ", got " + format valueType)
                                     valueArg.Span.Start
 
-                            let valueLocal = allocateLocal (storageType element)
+                            match element with
+                            | Ty.Record rname ->
+                                if valueType = Ty.Null then
+                                    abort "E105" "slice<record> cannot contain null elements" valueArg.Span.Start
 
-                            Ty.Void,
-                            prepare indexArg
-                            @ valueCode
-                            @ [ LocalSet valueLocal
-                                LocalGet addressLocal
-                                LocalGet valueLocal
-                                Store(storageType element, 0) ]
-                            @ releaseReceiver ()
+                                let fields = recordFields rname expr.Span.Start
+                                let srcLocal = allocateLocal ValType.I32
+
+                                let fieldOps =
+                                    fields
+                                    |> List.collect (fun field ->
+                                        let tmp = allocateLocal field.Storage
+                                        let load = [ LocalGet srcLocal; Load(field.Storage, field.Offset) ]
+
+                                        let newValue =
+                                            match field.Ty with
+                                            | Ty.Record sub when automatic && recordIsLeaf sub expr.Span.Start ->
+                                                load @ managedRetainCode field.Ty expr.Span.Start
+                                            | Ty.Record sub -> copyRecord sub load expr.Span.Start
+                                            | _ when automatic && isManaged field.Ty ->
+                                                load @ managedRetainCode field.Ty expr.Span.Start
+                                            | _ -> load
+
+                                        let oldRelease =
+                                            if automatic && isManaged field.Ty then
+                                                [ LocalGet addressLocal; LoadNonNull(field.Storage, field.Offset) ]
+                                                @ managedReleaseCode field.Ty expr.Span.Start
+                                            else
+                                                []
+
+                                        newValue
+                                        @ [ LocalSet tmp ]
+                                        @ oldRelease
+                                        @ [ LocalGet addressLocal; LocalGet tmp; Store(field.Storage, field.Offset) ])
+
+                                let itemRelease =
+                                    if automatic then
+                                        [ LocalGet srcLocal ] @ managedReleaseCode (Ty.Record rname) expr.Span.Start
+                                    else
+                                        []
+
+                                let valueCode =
+                                    copyRecordValue locals valueArg element valueType rawValueCode valueArg.Span.Start
+
+                                Ty.Void,
+                                prepare indexArg
+                                @ valueCode
+                                @ [ LocalSet srcLocal ]
+                                @ fieldOps
+                                @ itemRelease
+                                @ releaseReceiver ()
+                            | _ ->
+                                let valueLocal = allocateLocal (storageType element)
+
+                                let valueCode =
+                                    if automatic then
+                                        managedValueCode locals valueArg element rawValueCode
+                                    else
+                                        rawValueCode
+
+                                let releaseOld =
+                                    if automatic && isManaged element then
+                                        [ LocalGet addressLocal; LoadNonNull(storageType element, 0) ]
+                                        @ managedReleaseCode element expr.Span.Start
+                                    else
+                                        []
+
+                                Ty.Void,
+                                prepare indexArg
+                                @ valueCode
+                                @ [ LocalSet valueLocal ]
+                                @ releaseOld
+                                @ [ LocalGet addressLocal; LocalGet valueLocal; Store(storageType element, 0) ]
+                                @ releaseReceiver ()
                         | _ ->
                             abort
                                 "E105"
@@ -9915,6 +10118,76 @@ module WasmCompiler =
             and forbiddenDeferStatementList (statements: Statement list) =
                 statements |> List.tryPick forbiddenDeferStatement
 
+            let resolveCompound (statement: Statement) (rhs: Expr) (targetType: Ty) (rhsType: Ty) =
+                let operator =
+                    match statement.Kind with
+                    | CompoundAssignment(_, operator, _) -> operator
+                    | _ -> "?"
+
+                match targetType with
+                | Ty.Int ->
+                    if not (compatible Ty.Int rhsType) then
+                        abort "E105" ("Expected int, got " + format rhsType) rhs.Span.Start
+
+                    match compoundNumericOp uncheckedArithmetic operator with
+                    | Some numeric -> Ty.Int, numeric
+                    | None -> abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
+                | Ty.Float ->
+                    if not (compatible Ty.Float rhsType) then
+                        abort "E105" ("Expected float, got " + format rhsType) rhs.Span.Start
+
+                    match operator with
+                    | "+" -> Ty.Float, NumericOp.Add
+                    | "-" -> Ty.Float, NumericOp.Subtract
+                    | "*" -> Ty.Float, NumericOp.Multiply
+                    | "/" -> Ty.Float, NumericOp.Divide
+                    | _ ->
+                        abort "E105" "Float compound assignment supports only +=, -=, *=, and /=" statement.Span.Start
+                | Ty.Unit(_, baseType, _) ->
+                    match operator with
+                    | "+"
+                    | "-"
+                    | "*"
+                    | "/" ->
+                        match Ty.unitBinaryOperation operator targetType rhsType with
+                        | Some resultType when compatible targetType resultType ->
+                            let numeric =
+                                match operator with
+                                | "+" ->
+                                    if baseType = Ty.Float || uncheckedArithmetic then
+                                        NumericOp.Add
+                                    else
+                                        NumericOp.CheckedAdd
+                                | "-" ->
+                                    if baseType = Ty.Float || uncheckedArithmetic then
+                                        NumericOp.Subtract
+                                    else
+                                        NumericOp.CheckedSubtract
+                                | "*" -> NumericOp.Multiply
+                                | _ -> NumericOp.Divide
+
+                            resultType, numeric
+                        | Some resultType ->
+                            abort
+                                "E105"
+                                ("Compound assignment changes unit type from "
+                                 + format targetType
+                                 + " to "
+                                 + format resultType)
+                                statement.Span.Start
+                        | None ->
+                            abort
+                                "E105"
+                                ("Compound assignment requires compatible units for "
+                                 + format targetType
+                                 + ", got "
+                                 + format rhsType)
+                                statement.Span.Start
+                    | _ ->
+                        abort "E105" "Unit compound assignment supports only +=, -=, *=, and /=" statement.Span.Start
+                | _ ->
+                    abort "E105" ("Compound assignment is not supported for " + format targetType) statement.Span.Start
+
             let rec statementCompile (locals, offset, data) loops (statement: Statement) =
                 match statement.Kind with
                 | Defer body ->
@@ -10610,14 +10883,40 @@ module WasmCompiler =
                                 []
 
                         match target.BlockResult, value with
-                        | Some(resultLocal, flagLocal, _), Some valueExpr ->
+                        | Some(resultLocal, flagLocal, resultTypeCell), Some valueExpr ->
                             let actual, valueCode = expression locals valueExpr
 
-                            if actual <> Ty.Int then
+                            if actual = Ty.Void then
                                 abort
                                     "E105"
-                                    ("Value block break must return int, got " + format actual)
+                                    ("Value block break requires a non-void value, got " + format actual)
                                     valueExpr.Span.Start
+
+                            let resultType =
+                                match resultTypeCell.Value with
+                                | Some expected ->
+                                    if not (compatible expected actual) then
+                                        abort
+                                            "E105"
+                                            ("Value block break must return "
+                                             + format expected
+                                             + ", got "
+                                             + format actual)
+                                            valueExpr.Span.Start
+
+                                    expected
+                                | None ->
+                                    resultTypeCell.Value <- Some actual
+                                    resultLocal.Type <- storageType actual
+                                    actual
+
+                            let ownedValueCode =
+                                match resultType with
+                                | Ty.Record _ ->
+                                    copyRecordValue locals valueExpr resultType actual valueCode valueExpr.Span.Start
+                                | _ when automatic && isManaged resultType ->
+                                    managedValueCode locals valueExpr resultType valueCode
+                                | _ -> valueCode
 
                             let _, deferredOffset, deferredCode, deferredData =
                                 emitDeferredScopes locals offset data loops target.DeferDepth
@@ -10625,7 +10924,7 @@ module WasmCompiler =
                             locals,
                             deferredOffset,
                             code
-                            @ valueCode
+                            @ ownedValueCode
                             @ [ LocalSet resultLocal; i32 0; LocalSet flagLocal ]
                             @ deferredCode
                             @ cleanup
@@ -11033,82 +11332,147 @@ module WasmCompiler =
                     @ [ LocalGet newTemp; LocalSet index ]
                     @ rhsCleanup,
                     data
-                | CompoundAssignment(target, operator, rhs) ->
-                    let resolveCompound (targetType: Ty) (rhsType: Ty) =
-                        match targetType with
-                        | Ty.Int ->
-                            if not (compatible Ty.Int rhsType) then
-                                abort "E105" ("Expected int, got " + format rhsType) rhs.Span.Start
+                | CompoundAssignment({ Kind = ColonCall(receiver, methodName, [ indexArg ]) }, operator, rhs) when
+                    ignoreCaseEquals methodName "Get"
+                    ->
+                    let receiverIsSimple =
+                        match receiver.Kind with
+                        | Name n when Map.containsKey n locals -> true
+                        | Null -> true
+                        | _ -> false
 
-                            match compoundNumericOp uncheckedArithmetic operator with
-                            | Some numeric -> Ty.Int, numeric
-                            | None ->
-                                abort "E204" ("Unsupported compound assignment: " + operator) statement.Span.Start
-                        | Ty.Float ->
-                            if not (compatible Ty.Float rhsType) then
-                                abort "E105" ("Expected float, got " + format rhsType) rhs.Span.Start
+                    let receiverBorrowedChain =
+                        automatic && not receiverIsSimple && canBorrowTableChain locals receiver
 
-                            match operator with
-                            | "+" -> Ty.Float, NumericOp.Add
-                            | "-" -> Ty.Float, NumericOp.Subtract
-                            | "*" -> Ty.Float, NumericOp.Multiply
-                            | "/" -> Ty.Float, NumericOp.Divide
-                            | _ ->
+                    let receiverIsBorrowedRecordField =
+                        recordFieldReads.Contains receiver
+                        && not (ownedRecordFieldReads.Contains receiver)
+
+                    let tableType, tableCode =
+                        if receiverBorrowedChain then
+                            suppressManagedTableGetOwnership <- true
+
+                            try
+                                expression locals receiver
+                            finally
+                                suppressManagedTableGetOwnership <- false
+                        else
+                            expression locals receiver
+
+                    match tableType with
+                    | Ty.Table element when element <> Ty.Unknown ->
+                        let tableLocal = allocateLocal ValType.I32
+                        let indexLocal = allocateLocal ValType.I32
+                        let lenLocal = allocateLocal ValType.I32
+                        let addressLocal = allocateLocal ValType.I32
+                        let oldLocal = allocateLocal (storageType element)
+                        let newLocal = allocateLocal (storageType element)
+
+                        let receiverNeedsOwnership =
+                            automatic
+                            && not receiverIsSimple
+                            && not receiverBorrowedChain
+                            && not receiverIsBorrowedRecordField
+
+                        let releaseReceiver () =
+                            if receiverNeedsOwnership then
+                                [ LocalGet tableLocal ]
+                                @ managedReleaseCode (Ty.Table element) statement.Span.Start
+                            else
+                                []
+
+                        let indexType, indexCode = expression locals indexArg
+
+                        if indexType <> Ty.Int then
+                            abort "E105" "Use table:Get(int) or table:Set(int, element)" indexArg.Span.Start
+
+                        let boundsAndAddress =
+                            [ LocalGet tableLocal
+                              Load(ValType.I32, 0)
+                              LocalSet lenLocal
+                              LocalGet indexLocal
+                              LocalGet lenLocal
+                              Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual)
+                              IfBlock([ Unreachable ], [])
+                              LocalGet tableLocal
+                              Load(ValType.I32, 8)
+                              LocalGet indexLocal
+                              i32 4
+                              Numeric(ValType.I32, NumericOp.Multiply)
+                              Numeric(ValType.I32, NumericOp.Add)
+                              LocalSet addressLocal
+                              LocalGet addressLocal
+                              Load(storageType element, 0)
+                              LocalSet oldLocal ]
+
+                        let setup =
+                            tableCode
+                            @ [ LocalSet tableLocal ]
+                            @ indexCode
+                            @ [ LocalSet indexLocal ]
+                            @ boundsAndAddress
+
+                        let code =
+                            match element, operator with
+                            | Ty.Record _, _ ->
                                 abort
                                     "E105"
-                                    "Float compound assignment supports only +=, -=, *=, and /="
+                                    "Compound assignment is not supported for record table elements"
                                     statement.Span.Start
-                        | Ty.Unit(_, baseType, _) ->
-                            match operator with
-                            | "+"
-                            | "-"
-                            | "*"
-                            | "/" ->
-                                match Ty.unitBinaryOperation operator targetType rhsType with
-                                | Some resultType when compatible targetType resultType ->
-                                    let numeric =
-                                        match operator with
-                                        | "+" ->
-                                            if baseType = Ty.Float || uncheckedArithmetic then
-                                                NumericOp.Add
-                                            else
-                                                NumericOp.CheckedAdd
-                                        | "-" ->
-                                            if baseType = Ty.Float || uncheckedArithmetic then
-                                                NumericOp.Subtract
-                                            else
-                                                NumericOp.CheckedSubtract
-                                        | "*" -> NumericOp.Multiply
-                                        | _ -> NumericOp.Divide
+                            | Ty.String, "+" ->
+                                let _, rhsCode, rhsCleanup = managedArgument locals rhs Ty.String
+                                let newStringLocal = allocateLocal ValType.I32
+                                let appendCall = stringAppendCall statement.Span.Start
 
-                                    resultType, numeric
-                                | Some resultType ->
+                                let releaseOld =
+                                    if automatic then
+                                        [ LocalGet oldLocal ] @ managedReleaseCode Ty.String statement.Span.Start
+                                    else
+                                        []
+
+                                setup
+                                @ [ LocalGet oldLocal ]
+                                @ rhsCode
+                                @ [ HostFunctionCall appendCall; LocalSet newStringLocal ]
+                                @ releaseOld
+                                @ [ LocalGet addressLocal; LocalGet newStringLocal; Store(ValType.I32, 0) ]
+                                @ rhsCleanup
+                            | Ty.String, _ ->
+                                abort "E105" "String compound assignment supports only +=" statement.Span.Start
+                            | _ ->
+                                let actualRhs, rhsCode = expression locals rhs
+                                let resultType, numeric = resolveCompound statement rhs element actualRhs
+
+                                if resultType <> element then
                                     abort
                                         "E105"
-                                        ("Compound assignment changes unit type from "
-                                         + format targetType
+                                        ("Compound assignment changes table element type from "
+                                         + format element
                                          + " to "
                                          + format resultType)
                                         statement.Span.Start
-                                | None ->
-                                    abort
-                                        "E105"
-                                        ("Compound assignment requires compatible units for "
-                                         + format targetType
-                                         + ", got "
-                                         + format rhsType)
-                                        statement.Span.Start
-                            | _ ->
-                                abort
-                                    "E105"
-                                    "Unit compound assignment supports only +=, -=, *=, and /="
-                                    statement.Span.Start
-                        | _ ->
-                            abort
-                                "E105"
-                                ("Compound assignment is not supported for " + format targetType)
-                                statement.Span.Start
 
+                                setup
+                                @ [ LocalGet oldLocal ]
+                                @ rhsCode
+                                @ [ Numeric(storageType element, numeric)
+                                    LocalSet newLocal
+                                    LocalGet addressLocal
+                                    LocalGet newLocal
+                                    Store(storageType element, 0) ]
+
+                        locals, offset, code @ releaseReceiver (), data
+                    | Ty.Table _ ->
+                        abort
+                            "E105"
+                            "Compound assignment is not supported for table elements of unknown type"
+                            receiver.Span.Start
+                    | _ ->
+                        abort
+                            "E105"
+                            ("Indexed compound assignment requires a table, got " + format tableType)
+                            receiver.Span.Start
+                | CompoundAssignment(target, operator, rhs) ->
                     match target.Kind with
                     | Name n ->
                         if constNames.Contains n then
@@ -11121,7 +11485,7 @@ module WasmCompiler =
                         | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
                         | Some(index, t) ->
                             let actual, value = expression locals rhs
-                            let _, numeric = resolveCompound t actual
+                            let _, numeric = resolveCompound statement rhs t actual
 
                             match numeric, rhs.Kind, t with
                             | NumericOp.CheckedAdd, Integer 1, Ty.Int ->
@@ -11174,7 +11538,7 @@ module WasmCompiler =
                                     receiver.Span.Start
 
                             let actual, value = expression locals rhs
-                            let resultType, numeric = resolveCompound getterType actual
+                            let resultType, numeric = resolveCompound statement rhs getterType actual
 
                             if not (compatible setterParameters.[1] resultType) then
                                 abort
@@ -11874,6 +12238,7 @@ module WasmCompiler =
                 fun locals expr ->
                     match expr.Kind with
                     | LabeledBlock(label, body) ->
+                        let resultTypeCell = ref None
                         let resultLocal = allocateLocal ValType.I32
                         let flagLocal = allocateLocal ValType.I32
 
@@ -11883,17 +12248,17 @@ module WasmCompiler =
                               ContinueDepth = None
                               CleanupDepth = managedScopes.Count
                               DeferDepth = deferScopes.Count
-                              BlockResult = Some(resultLocal, flagLocal, Ty.Int) }
+                              BlockResult = Some(resultLocal, flagLocal, resultTypeCell) }
 
                         let _, _, bodyCode, _ = block locals stringOffset.Value [] [ target ] body
+                        let resultType = defaultArg resultTypeCell.Value Ty.Int
 
-                        Ty.Int,
-                        [ i32 1
-                          LocalSet flagLocal
-                          i32 0
-                          LocalSet resultLocal
-                          WhileBlock([ LocalGet flagLocal ], bodyCode @ [ Unreachable ])
-                          LocalGet resultLocal ]
+                        resultType,
+                        [ i32 1; LocalSet flagLocal ]
+                        @ zeroValue resultType
+                        @ [ LocalSet resultLocal
+                            WhileBlock([ LocalGet flagLocal ], bodyCode @ [ Unreachable ])
+                            LocalGet resultLocal ]
                     | _ -> abort "E204" "Only labeled blocks can be lowered as value blocks" expr.Span.Start
 
             emitErrorPropagationReturn <-

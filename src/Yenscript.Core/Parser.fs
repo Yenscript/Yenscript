@@ -506,26 +506,36 @@ module Parser =
         | _ -> fail "increment target must be a variable or property"
 
     let private positionedLvalue: Parser<Expr, ParserState> =
-        pipe3
-            getPosition
-            (name
-             .>>. many (symbol "." >>. pipe2 name getPosition (fun n finish -> n, finish)))
-            getPosition
-            (fun start (first, members) finish ->
-                let firstExpression: Expr =
-                    { Kind = Name first
-                      Span =
-                        { Start = position start
-                          End = position finish } }
+        let segment =
+            choice
+                [ symbol "." >>. pipe2 name getPosition (fun n finish -> Choice1Of2(n, finish))
+                  between
+                      (symbol "[")
+                      (symbol "]")
+                      (pipe2 expression getPosition (fun index finish -> Choice2Of2(index, finish))) ]
 
-                members
-                |> List.fold
-                    (fun (receiver: Expr) (memberName, memberFinish) ->
+        pipe3 getPosition (name .>>. many segment) getPosition (fun start (first, segments) finish ->
+            let firstExpression: Expr =
+                { Kind = Name first
+                  Span =
+                    { Start = position start
+                      End = position finish } }
+
+            segments
+            |> List.fold
+                (fun (receiver: Expr) segment ->
+                    match segment with
+                    | Choice1Of2(memberName, memberFinish) ->
                         { Kind = Member(receiver, memberName)
                           Span =
                             { Start = position start
-                              End = position memberFinish } })
-                    firstExpression)
+                              End = position memberFinish } }
+                    | Choice2Of2(index, indexFinish) ->
+                        { Kind = ColonCall(receiver, "Get", [ index ])
+                          Span =
+                            { Start = position start
+                              End = position indexFinish } })
+                firstExpression)
 
     let private postfixIncrement =
         positionedLvalue .>>. (symbol "++" >>% "+" <|> (symbol "--" >>% "-"))
@@ -533,8 +543,16 @@ module Parser =
 
     let private lvalueAssignment =
         pipe3 positionedLvalue (choice [ compoundOperator; symbol "=" >>% "=" ]) expression (fun target operator rhs ->
-            match operator with
-            | "=" -> Assignment(target, rhs)
+            match target.Kind, operator with
+            | ColonCall(receiver, methodName, [ index ]), "=" when
+                System.String.Equals(methodName, "Get", System.StringComparison.OrdinalIgnoreCase)
+                ->
+                ExpressionStatement
+                    { Kind = ColonCall(receiver, "Set", [ index; rhs ])
+                      Span =
+                        { Start = target.Span.Start
+                          End = rhs.Span.End } }
+            | _, "=" -> Assignment(target, rhs)
             | _ -> CompoundAssignment(target, operator, rhs))
 
     let private expressionStatement =
@@ -548,20 +566,28 @@ module Parser =
                      | Member _ -> preturn ()
                      | _ -> fail "assignment target must be a variable or property"
 
-                 (symbol "=" >>. expression
-                  >>= fun rhs ->
+                 (compoundOperator .>>. expression
+                  >>= fun (operator, rhs) ->
                       match value.Kind with
-                      | ColonCall(receiver, methodName, [ index ]) when
+                      | ColonCall(_, methodName, [ _ ]) when
                           System.String.Equals(methodName, "Get", System.StringComparison.OrdinalIgnoreCase)
                           ->
-                          preturn (
-                              ExpressionStatement
-                                  { Kind = ColonCall(receiver, "Set", [ index; rhs ])
-                                    Span =
-                                      { Start = value.Span.Start
-                                        End = rhs.Span.End } }
-                          )
-                      | _ -> validateTarget >>% Assignment(value, rhs))
+                          preturn (CompoundAssignment(value, operator, rhs))
+                      | _ -> fail "compound assignment target must be a variable, property, or indexed table element")
+                 <|> (symbol "=" >>. expression
+                      >>= fun rhs ->
+                          match value.Kind with
+                          | ColonCall(receiver, methodName, [ index ]) when
+                              System.String.Equals(methodName, "Get", System.StringComparison.OrdinalIgnoreCase)
+                              ->
+                              preturn (
+                                  ExpressionStatement
+                                      { Kind = ColonCall(receiver, "Set", [ index; rhs ])
+                                        Span =
+                                          { Start = value.Span.Start
+                                            End = rhs.Span.End } }
+                              )
+                          | _ -> validateTarget >>% Assignment(value, rhs))
                  <|> (match value.Kind with
                       | Call _
                       | ColonCall _

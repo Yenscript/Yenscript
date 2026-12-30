@@ -77,6 +77,16 @@ CASES = [
         ],
         True,
     ),
+    (
+        "feature_limits.ys",
+        [
+            "2", "a!", "2", "b!", "3", "ok", "1.5", "rec", "7", "12", "local", "20",
+            "dynamic", "90", "90", "local", "20", "changed", "y", "local-string", "6",
+            "2147483647", "28", "index", "16", "3.0", "1.5", "4", "1", "3.5", "a!", "b?",
+            "3825",
+        ],
+        True,
+    ),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

@@ -1,0 +1,125 @@
+@AutomaticOwnershipManagment;
+using package system;
+from system import *;
+
+record Row { name: string; score: int; }
+record Named { label: string; value: int; }
+record Label { text: string; score: int; }
+
+unit Count = int;
+unit Meter = float;
+
+fn nextIndex(): int {
+    console:print("index");
+    return 0;
+}
+
+fn mapNamed(rows: table<Row>, suffix: string): table<Named> {
+    return map(rows, \r: Row => Named { label: r.name + suffix; value: r.score + 1; });
+}
+
+fn setDynamic(values: slice<Label>, text: string): int {
+    values:Set(0, Label { text: text; score: 90 });
+    return values:Get(0).score;
+}
+
+fn setStringDynamic(values: slice<string>): void {
+    values:Set(0, "changed");
+}
+
+fn main() {
+    const rows: table<Row> = { Row { name: "a"; score: 1 }, Row { name: "b"; score: 2 } };
+    const mapped: table<Named> = mapNamed(rows, "!");
+    console:print(convert:intToString(mapped.Length));
+    console:print(mapped[0].label);
+    console:print(convert:intToString(mapped[0].value));
+    console:print(mapped[1].label);
+    console:print(convert:intToString(mapped[1].value));
+
+    const text: string = #pick: {
+        const candidate: string = "ok";
+        if (candidate.Length > 0) { break #pick candidate; }
+        break #pick "fallback";
+    };
+    console:print(text);
+    const number: float = #number: { break #number 1.5; };
+    console:print(convert:floatToString(number));
+    const recordValue: Named = #make: {
+        const candidate: Named = Named { label: "rec"; value: 7 };
+        break #make candidate;
+    };
+    console:print(recordValue.label);
+    console:print(convert:intToString(recordValue.value));
+    const selected: int = #choose: {
+        const x: int = 4;
+        break #choose (x * 3);
+    };
+    console:print(convert:intToString(selected));
+
+    const labels: table<Label> = { Label { text: "a"; score: 1 }, Label { text: "b"; score: 2 }, Label { text: "c"; score: 3 } };
+    const local: slice<Label> = labels[0..=2];
+    local:Set(1, Label { text: "local"; score: 20 });
+    console:print(labels[1].text);
+    console:print(convert:intToString(labels[1].score));
+    const dynamic: slice<Label> = labels[0..2];
+    const dynamicScore: int = setDynamic(dynamic, "dynamic");
+    console:print(labels[0].text);
+    console:print(convert:intToString(labels[0].score));
+    console:print(convert:intToString(dynamicScore));
+    const alias: slice<Label> = labels[0..3];
+    alias:Set(0, labels:GetView(1));
+    console:print(labels[0].text);
+    console:print(convert:intToString(labels[0].score));
+
+    const texts: table<string> = { "x", "y", "z" };
+    setStringDynamic(texts[0..2]);
+    console:print(texts[0]);
+    console:print(texts[1]);
+    const textSlice: slice<string> = texts[1..3];
+    textSlice:Set(1, "local-string");
+    console:print(texts[2]);
+
+    const ints: table<int> = { 1, -1, 7 };
+    ints[0] += 5;
+    ints[1] >>>= 1;
+    ints[2] <<= 2;
+    console:print(convert:intToString(ints[0]));
+    console:print(convert:intToString(ints[1]));
+    console:print(convert:intToString(ints[2]));
+    ints[nextIndex()] += 10;
+    console:print(convert:intToString(ints[0]));
+
+    const floats: table<float> = { 1.5, 2.0 };
+    floats[0] *= 2.0;
+    floats[1] -= 0.5;
+    console:print(convert:floatToString(floats[0]));
+    console:print(convert:floatToString(floats[1]));
+    const counts: table<Count> = { Count(1), Count(2) };
+    counts[0] += Count(3);
+    counts[1] -= Count(1);
+    console:print(convert:intToString(int(counts[0])));
+    console:print(convert:intToString(int(counts[1])));
+    const meters: table<Meter> = { Meter(1.0) };
+    meters[0] += Meter(2.5);
+    console:print(convert:floatToString(float(meters[0])));
+    const moreTexts: table<string> = { "a", "b" };
+    moreTexts[0] += "!";
+    moreTexts[1] += "?";
+    console:print(moreTexts[0]);
+    console:print(moreTexts[1]);
+
+    var total: int = 0;
+    for (i in 0..50) {
+        const loopRows: table<Row> = { Row { name: "r"; score: i }, Row { name: "s"; score: i + 1 } };
+        const loopNamed: table<Named> = map(loopRows, \r: Row => Named { label: r.name; value: r.score; });
+        total += loopNamed[0].value + loopNamed[1].value;
+        const loopTexts: table<string> = { "x" };
+        loopTexts[0] += "y";
+        total += loopTexts[0].Length;
+        const loopLabels: table<Label> = { Label { text: "p"; score: i }, Label { text: "q"; score: i + 1 } };
+        const loopSlice: slice<Label> = loopLabels[0..2];
+        loopSlice:Set(1, loopLabels:GetView(0));
+        total += loopLabels[1].score;
+    }
+    console:print(convert:intToString(total));
+}

@@ -6,7 +6,7 @@ type ValType =
     | I32
     | F32
 
-type WasmLocal = { Index: int; Type: ValType }
+type WasmLocal = { Index: int; mutable Type: ValType }
 
 type FuncSig =
     { Parameters: ValType list
