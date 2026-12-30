@@ -317,7 +317,7 @@ fixtures, verify expected traps, and pack/run a module.
 ### Default-host compatibility pin
 
 The CI default-host jobs check out Yenrun at commit
-`ccb6e4ad3571c40eaeee2104005239700be1ec3d`. This revision is the tested host ABI
+`eba4f9ece95350d59e43e32c4702f5c64ca60075`. This revision is the tested host ABI
 baseline for the current compiler line: it includes the expanded
 `env.console_write` / `env.console_control` imports and the existing console,
 OS, and AOM imports. Update the pin only together with host-import/ABI docs and

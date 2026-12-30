@@ -140,6 +140,15 @@ package, exposed as methods of the same `console` object: `write`, `writeRaw`,
 applicable. The two host imports behind them are `env.console_write` and
 `env.console_control`; `console:_control` is an internal bridge.
 
+In Yenrun, `setRawMode` and `setEcho` apply the real terminal state through
+termios on Unix and the Windows Console API on Windows. Raw mode disables
+canonical line buffering and disables echo unless `setEcho(true)` was requested,
+while Ctrl+C remains a process interrupt. `enableVt` enables ANSI virtual
+terminal processing on Windows console output; `supportsAnsi` reports whether
+the current output supports it. The original input/output modes are restored on
+normal exit, traps, and Ctrl+C, and the host emits a terminal reset sequence
+when it changed terminal state.
+
 ### Console colors
 
 The `color` enum contains the C# `ConsoleColor` values in the same order:

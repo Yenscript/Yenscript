@@ -1,0 +1,11 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:setRawMode(true);
+    console:setEcho(false);
+    console:enableVt();
+    console:setEcho(true);
+    console:setRawMode(false);
+    console:print("console-control-ok");
+}

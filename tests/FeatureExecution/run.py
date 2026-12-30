@@ -88,6 +88,11 @@ CASES = [
         True,
     ),
     (
+        "console_control.ys",
+        ["console-control-ok"],
+        True,
+    ),
+    (
         "inlining_control_flow.ys",
         ["5", "-1", "15", "2"],
         True,

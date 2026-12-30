@@ -41,6 +41,9 @@ compiler; see [roadmap.md](roadmap.md).
 - DAOP now weaves direct `table:GetUnchecked` / `table:SetUnchecked` calls as
   `Read` / `Write`; `afterThrowing` on these deliberately precheck-free join
   points is rejected with `E238`.
+- Yenrun now applies console raw mode and echo through Unix termios / Windows
+  Console API, enables VT processing on Windows console output, and restores
+  terminal modes on normal exit, traps, and Ctrl+C.
 - Date/time arithmetic (`addSeconds`, `addDays`, `addDuration`, and offset
   conversion) now uses split day/second fields and works beyond 2038; the
   i32-epoch APIs remain explicitly bounded and the negative-day epoch
