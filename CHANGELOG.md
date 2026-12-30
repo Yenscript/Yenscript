@@ -29,10 +29,12 @@ compiler; see [roadmap.md](roadmap.md).
 - Table indexing `table[i]` and indexed assignment, non-copying `slice<T>`
   ranges `table[start..end]`, and lightweight index-selection
   `table[|> field condition]`.
-- Integer bitwise operators `&`, `|`, `^`, unary `~`, and shifts `<<`/`>>`,
-  plus compound assignments `&=`, `|=`, `^=`, `<<=`, and `>>=`. They lower
-  directly to Wasm `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`;
-  `>>` is arithmetic, and shift counts use Wasm's low-five-bit masking.
+- Integer bitwise operators `&`, `|`, `^`, unary `~`, and shifts
+  `<<`/`>>`/`>>>`, plus compound assignments `&=`, `|=`, `^=`, `<<=`, `>>=`,
+  and `>>>=`. They lower directly to Wasm
+  `i32.and`/`i32.or`/`i32.xor`/`i32.shl`/`i32.shr_s`/`i32.shr_u`; `>>` is
+  arithmetic, `>>>` is logical, and shift counts use Wasm's low-five-bit
+  masking.
 - Optional-chaining postfix operators `.?field` and `:?Method(args)` for
   `option<T>` receivers. They short-circuit on `none` (including lazy method
   arguments), flatten nested optional field/method results, and lower chains

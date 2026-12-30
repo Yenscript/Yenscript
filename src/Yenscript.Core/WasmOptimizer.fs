@@ -40,6 +40,7 @@ module WasmOptimizer =
             | NumericOp.BitwiseXor -> "xor"
             | NumericOp.ShiftLeft -> "shl"
             | NumericOp.ShiftRight -> "shr"
+            | NumericOp.UnsignedShiftRight -> "shru"
             | NumericOp.IsZero -> "zero"
             | NumericOp.Negate -> "neg"
 

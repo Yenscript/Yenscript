@@ -2,6 +2,7 @@ using package system;
 from system import *;
 
 const BASE: int = (1 << 4) | 3;
+const UNSIGNED_BASE: int = (-8) >>> 1;
 
 fn compound(a: int, b: int): int {
     var x: int = a;
@@ -10,6 +11,12 @@ fn compound(a: int, b: int): int {
     x ^= 2;
     x <<= 1;
     x >>= 1;
+    return x;
+}
+
+fn unsignedCompound(value: int): int {
+    var x: int = value;
+    x >>>= 8;
     return x;
 }
 
@@ -26,6 +33,11 @@ fn main() {
     console:print(convert:intToString(2147483647 << 1));
     console:print(convert:intToString(1 << 31));
     console:print(convert:intToString(7 >> 33));
+    console:print(convert:intToString((-1) >>> 24));
+    console:print(convert:intToString((-8) >>> 1));
+    console:print(convert:intToString(7 >>> 33));
+    console:print(convert:intToString(UNSIGNED_BASE));
+    console:print(convert:intToString(unsignedCompound(-256)));
     if ((5 ^ 3) == 6) {
         console:print("boolean-ok");
     } else {

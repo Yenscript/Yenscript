@@ -1578,7 +1578,7 @@ fn main() {
         let source =
             """
 export fn bits(a: int, b: int): int {
-    return (a & b) | (a ^ b) | (a << 1) | (a >> 2) | ~a;
+    return (a & b) | (a ^ b) | (a << 1) | (a >> 2) | (a >>> 3) | ~a;
 }
 export fn assign(a: int, b: int): int {
     var x: int = a;
@@ -1587,6 +1587,7 @@ export fn assign(a: int, b: int): int {
     x ^= b;
     x <<= 1;
     x >>= 2;
+    x >>>= 4;
     return x;
 }
 fn main() {}
@@ -1598,7 +1599,7 @@ fn main() {}
             let function' = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
             Assert.True(function'.Success, name)
 
-            for opcode in [ "i32.and"; "i32.or"; "i32.xor"; "i32.shl"; "i32.shr_s" ] do
+            for opcode in [ "i32.and"; "i32.or"; "i32.xor"; "i32.shl"; "i32.shr_s"; "i32.shr_u" ] do
                 Assert.Contains(opcode, function'.Value)
 
     [<Fact>]

@@ -319,7 +319,7 @@ fn main() {
   of property accesses (`object.Property`). The value must be compatible with the
   target type.
 - For `int` variables and properties, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
-  `|=`, `^=`, `<<=`, and `>>=` are supported; the right-hand side must be an
+  `|=`, `^=`, `<<=`, `>>=`, and `>>>=` are supported; the right-hand side must be an
   `int`.
 - For `float` variables and properties, `+=`, `-=`, `*=`, and `/=` are
   supported with a `float` right-hand side. `%=` and bitwise compound
@@ -358,7 +358,7 @@ Precedence from low to high:
 | 7 | `&` | left |
 | 8 | `==`, `!=` | left |
 | 9 | `<`, `>`, `<=`, `>=` | left |
-| 10 | `<<`, `>>` | left |
+| 10 | `<<`, `>>`, `>>>` | left |
 | 11 | `+`, `-` | left |
 | 12 | `*`, `/`, `%` | left |
 | 13 | unary `!`, `-`, `~` | prefix |
@@ -377,10 +377,13 @@ the right operand is not evaluated when the result is already known (`false && .
   They do not short-circuit, and they do not accept `bool`, `float`, units,
   enums, or strings; use `&&`/`||` for boolean short-circuit logic and explicit
   conversions for units.
-- `<<` and `>>` require `int` operands. `<<` shifts left and discards high bits;
-  `>>` is an arithmetic, sign-propagating right shift. The shift count is
-  masked to its low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl` /
-  `i32.shr_s`). Bitwise and shift operations never trap on overflow.
+- `<<`, `>>`, and `>>>` require `int` operands. `<<` shifts left and discards high
+  bits; `>>` is an arithmetic, sign-propagating right shift; `>>>` is a logical
+  right shift that fills high bits with zero. The shift count is masked to its
+  low five bits (`x << 33` is `x << 1`, as in Wasm `i32.shl`, `i32.shr_s`, and
+  `i32.shr_u`). For example, `(-1) >>> 24` is `255` and `(-8) >>> 1` is
+  `2147483644`, while `(-8) >> 1` is `-4`. Bitwise and shift operations never
+  trap on overflow.
 - Bitwise operators follow C-style precedence: `&` binds tighter than `^`, which
   binds tighter than `|`; all three bind looser than comparisons. Shifts bind
   tighter than comparisons and looser than `+`/`-`. Parenthesize before a

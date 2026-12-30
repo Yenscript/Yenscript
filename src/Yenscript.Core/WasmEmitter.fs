@@ -27,6 +27,7 @@ module WasmEmitter =
         | ValType.I32, NumericOp.BitwiseXor -> "i32.xor"
         | ValType.I32, NumericOp.ShiftLeft -> "i32.shl"
         | ValType.I32, NumericOp.ShiftRight -> "i32.shr_s"
+        | ValType.I32, NumericOp.UnsignedShiftRight -> "i32.shr_u"
         | ValType.I32, NumericOp.IsZero -> "i32.eqz"
         | ValType.F32, NumericOp.Add -> "f32.add"
         | ValType.F32, NumericOp.Subtract -> "f32.sub"

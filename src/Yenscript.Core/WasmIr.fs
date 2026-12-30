@@ -48,6 +48,7 @@ type NumericOp =
     | BitwiseXor
     | ShiftLeft
     | ShiftRight
+    | UnsignedShiftRight
     | IsZero
     | Negate
 

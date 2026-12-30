@@ -384,6 +384,7 @@ module Parser =
               "<=", 9
               ">=", 9
               "<<", 10
+              ">>>", 10
               ">>", 10
               "<", 9
               ">", 9
@@ -495,6 +496,7 @@ module Parser =
               symbol "|=" >>% "|"
               symbol "^=" >>% "^"
               symbol "<<=" >>% "<<"
+              symbol ">>>=" >>% ">>>"
               symbol ">>=" >>% ">>" ]
 
     let private incrementFromTarget (target: Expr) (operator: string) : Parser<StatementKind, ParserState> =

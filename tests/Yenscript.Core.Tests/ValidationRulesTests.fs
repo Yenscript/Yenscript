@@ -226,6 +226,7 @@ fn main() { }
         compileOk
             """
 const BASE: int = (1 << 4) | 3;
+const UNSIGNED_BASE: int = (-8) >>> 1;
 fn main() {
     var value: int = (12 & 10) | (5 ^ 3) | (~0) | (1 << 33) | (-8 >> 1);
     value &= 7;
@@ -233,6 +234,9 @@ fn main() {
     value ^= 2;
     value <<= 1;
     value >>= 2;
+    var logical: int = -1;
+    logical >>>= 8;
+    const shifted: int = 7 >>> 33;
     const comparison: bool = (5 ^ 3) == 6;
 }
 """
@@ -243,6 +247,9 @@ fn main() {
         expectCode "E105" "fn main() { const x: int = 1.0 & 1; }"
         expectCode "E105" "fn main() { const x: int = 1 << 1.0; }"
         expectCode "E105" "fn main() { var x: float = 1.0; x &= 1; }"
+        expectCode "E105" "fn main() { const x: int = 1.0 >>> 1; }"
+        expectCode "E105" "fn main() { const x: int = true >>> 1; }"
+        expectCode "E105" "fn main() { var x: float = 1.0; x >>>= 1; }"
 
     [<Fact>]
     let ``float and unit compound assignments follow numeric type rules`` () =

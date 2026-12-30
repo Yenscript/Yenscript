@@ -220,6 +220,7 @@ module WasmCompiler =
         | "^" -> Some NumericOp.BitwiseXor
         | "<<" -> Some NumericOp.ShiftLeft
         | ">>" -> Some NumericOp.ShiftRight
+        | ">>>" -> Some NumericOp.UnsignedShiftRight
         | _ -> None
 
     let private ownershipMode (syntax: CompilationUnit) =
@@ -713,6 +714,7 @@ module WasmCompiler =
             | "^" -> Some(CVInt(x ^^^ y))
             | "<<" -> Some(CVInt(x <<< y))
             | ">>" -> Some(CVInt(x >>> y))
+            | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
             | "==" -> Some(CVBool(x = y))
             | "!=" -> Some(CVBool(x <> y))
             | "<" -> Some(CVBool(x < y))
@@ -2483,6 +2485,7 @@ module WasmCompiler =
                     | "^" -> Some(CVInt(x ^^^ y))
                     | "<<" -> Some(CVInt(x <<< y))
                     | ">>" -> Some(CVInt(x >>> y))
+                    | ">>>" -> Some(CVInt(int (uint32 x >>> (y &&& 31))))
                     | "==" -> Some(CVBool(x = y))
                     | "!=" -> Some(CVBool(x <> y))
                     | "<" -> Some(CVBool(x < y))
@@ -7954,7 +7957,8 @@ module WasmCompiler =
                                 | "^" when lt = Ty.Int -> Ty.Int, NumericOp.BitwiseXor
                                 | "<<" when lt = Ty.Int -> Ty.Int, NumericOp.ShiftLeft
                                 | ">>" when lt = Ty.Int -> Ty.Int, NumericOp.ShiftRight
-                                | ("&" | "|" | "^" | "<<" | ">>") ->
+                                | ">>>" when lt = Ty.Int -> Ty.Int, NumericOp.UnsignedShiftRight
+                                | ("&" | "|" | "^" | "<<" | ">>" | ">>>") ->
                                     abort "E105" "Bitwise operators require int operands" expr.Span.Start
                                 | "==" -> Ty.Bool, NumericOp.Equal
                                 | "!=" -> Ty.Bool, NumericOp.NotEqual
