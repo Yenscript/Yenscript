@@ -2,6 +2,8 @@ using System.Text.Json;
 using Xunit;
 using Yenscript.Cli.Commands;
 using Yenscript.Cli.Io;
+using Yenscript.Cli.Rendering;
+using Yenscript.Core;
 
 namespace Yenscript.Cli.Tests;
 
@@ -249,7 +251,7 @@ public sealed class WasmBuildCommandTests
     }
 
     [Fact]
-    public void DiagnosticTreeIndentsCascadesAndCanHideThem()
+    public void DiagnosticTreeDrawsCascadesAndCanHideThem()
     {
         using var dir = new TestDirectory();
         var source = dir.Write("main.ys",
@@ -260,11 +262,53 @@ public sealed class WasmBuildCommandTests
 
         var lines = errors.ToString().Split('\n');
         Assert.Contains(lines, line => line.StartsWith("error[E102]", StringComparison.Ordinal));
-        Assert.Contains(lines, line => line.StartsWith("  error[E100]", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("╰─ error[E100]", StringComparison.Ordinal));
 
         var hidden = new StringWriter();
         Assert.Equal(1, WasmBuildCommand.Check(source, hidden, TextWriter.Null, showCascades: false));
         Assert.Contains("E102", hidden.ToString());
         Assert.DoesNotContain("Unknown function 'addOne'", hidden.ToString());
+    }
+
+    [Fact]
+    public void DiagnosticRendererColorsErrors()
+    {
+        var diagnostic = new Diagnostic(
+            Severity.Error,
+            "E105",
+            "Expected int",
+            new Position(1, 1),
+            null,
+            null);
+        var output = new StringWriter();
+
+        DiagnosticRenderer.Render(output, "main.ys", "const x: int = true;", diagnostic, color: true);
+
+        var rendered = output.ToString();
+        Assert.Contains("\u001b[1;31merror\u001b[0m", rendered);
+        Assert.Contains("\u001b[36m[E105]\u001b[0m", rendered);
+    }
+
+    [Fact]
+    public void DiagnosticRendererKeepsGutterAlignedForThreeDigitLines()
+    {
+        var source = string.Join('\n', Enumerable.Repeat("", 119)) + "\n    bad";
+        var diagnostic = new Diagnostic(
+            Severity.Error,
+            "E105",
+            "Expected int",
+            new Position(120, 5),
+            null,
+            null);
+        var output = new StringWriter();
+
+        DiagnosticRenderer.Render(output, "main.ys", source, diagnostic);
+
+        var gutterLines = output.ToString()
+            .Split('\n')
+            .Where(line => line.Contains('|'))
+            .ToList();
+        Assert.NotEmpty(gutterLines);
+        Assert.Single(gutterLines.Select(line => line.IndexOf('|')).Distinct());
     }
 }

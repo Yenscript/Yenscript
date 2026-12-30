@@ -1,3 +1,4 @@
+using System.Globalization;
 using Yenscript.Core;
 
 namespace Yenscript.Cli.Rendering;
@@ -6,28 +7,74 @@ public static class DiagnosticRenderer
 {
     private const int MaxLineLength = 120;
 
-    public static void Render(TextWriter writer, string path, string source, Diagnostic diagnostic)
-        => RenderAt(writer, path, source, diagnostic, 0);
+    private const string AnsiReset = "\u001b[0m";
+    private const string AnsiBoldRed = "\u001b[1;31m";
+    private const string AnsiYellow = "\u001b[1;33m";
+    private const string AnsiCyan = "\u001b[36m";
+    private const string AnsiGray = "\u001b[90m";
+
+    public static void Render(
+        TextWriter writer,
+        string path,
+        string source,
+        Diagnostic diagnostic,
+        bool? color = null)
+        => RenderAt(writer, path, source, diagnostic, "", "", ShouldUseColor(writer, color));
 
     public static void RenderTree(
         TextWriter writer,
         string path,
         string source,
         DiagnosticTree.Tree tree,
-        bool showCascades = true)
+        bool showCascades = true,
+        bool? color = null)
     {
-        void RenderNode(DiagnosticTree.Node node, int depth)
+        var useColor = ShouldUseColor(writer, color);
+
+        void RenderNode(DiagnosticTree.Node node, string basePrefix, bool root, bool isLast)
         {
-            RenderAt(writer, path, source, node.Diagnostic, depth * 2);
+            var branch = root ? "" : isLast ? "╰─ " : "├─ ";
+            var continuation = root ? basePrefix : basePrefix + (isLast ? "   " : "│  ");
+
+            RenderAt(writer, path, source, node.Diagnostic, basePrefix + branch, continuation, useColor);
+
             if (!showCascades)
                 return;
 
-            foreach (var child in node.Children)
-                RenderNode(child, depth + 1);
+            for (var index = 0; index < node.Children.Length; index++)
+                RenderNode(node.Children[index], continuation, false, index == node.Children.Length - 1);
         }
 
-        foreach (var root in tree.Roots)
-            RenderNode(root, 0);
+        for (var index = 0; index < tree.Roots.Length; index++)
+        {
+            if (index > 0)
+                writer.WriteLine();
+
+            RenderNode(tree.Roots[index], "", true, index == tree.Roots.Length - 1);
+        }
+    }
+
+    private static string Paint(bool useColor, string ansi, string text)
+        => useColor ? ansi + text + AnsiReset : text;
+
+    private static bool ShouldUseColor(TextWriter writer, bool? color)
+    {
+        if (color.HasValue)
+            return color.Value;
+
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR")))
+            return false;
+
+        if (string.Equals(Environment.GetEnvironmentVariable("TERM"), "dumb", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (ReferenceEquals(writer, Console.Error))
+            return !Console.IsErrorRedirected;
+
+        if (ReferenceEquals(writer, Console.Out))
+            return !Console.IsOutputRedirected;
+
+        return false;
     }
 
     private static void RenderAt(
@@ -35,9 +82,10 @@ public static class DiagnosticRenderer
         string path,
         string source,
         Diagnostic diagnostic,
-        int indent)
+        string headerPrefix,
+        string continuationPrefix,
+        bool color)
     {
-        var pad = new string(' ', indent);
         var line = Math.Max(1, diagnostic.Position.Line);
         var column = Math.Max(1, diagnostic.Position.Column);
         var file = diagnostic.File?.Value;
@@ -74,11 +122,32 @@ public static class DiagnosticRenderer
             displayColumn = column - windowStart + leftEllipsisLength;
         }
 
-        var label = diagnostic.Severity == Severity.Warning ? "warning" : "error";
-        writer.WriteLine($"{pad}{label}[{diagnostic.Code}]: {diagnostic.Message.TrimEnd()}");
-        writer.WriteLine($"{pad}  --> {displayPath}:{line}:{column}");
-        writer.WriteLine($"{pad}   |");
-        writer.WriteLine($"{pad}{line,2} | {displayText}");
+        var isWarning = diagnostic.Severity == Severity.Warning;
+        var label = isWarning ? "warning" : "error";
+        var severityColor = isWarning ? AnsiYellow : AnsiBoldRed;
+
+        var header =
+            Paint(color, severityColor, label)
+            + Paint(color, AnsiCyan, "[" + diagnostic.Code + "]")
+            + ": "
+            + diagnostic.Message.TrimEnd();
+
+        writer.WriteLine(headerPrefix + header);
+        writer.WriteLine(
+            continuationPrefix
+            + Paint(color, AnsiGray, "  --> " + displayPath + ":" + line + ":" + column));
+
+        var lineNumber = line.ToString(CultureInfo.InvariantCulture);
+        var numberWidth = Math.Max(2, lineNumber.Length);
+        var numberPad = new string(' ', numberWidth);
+        var gutter = Paint(color, AnsiGray, numberPad + " |");
+
+        writer.WriteLine(continuationPrefix + gutter);
+        writer.WriteLine(
+            continuationPrefix
+            + Paint(color, AnsiGray, lineNumber.PadLeft(numberWidth) + " | ")
+            + displayText);
+
         var prefix = displayText[..Math.Min(displayColumn - 1, displayText.Length)];
         var width = 1;
 
@@ -87,10 +156,15 @@ public static class DiagnosticRenderer
         if (end is not null && end.Line == line && end.Column > column)
         {
             var displayEndColumn = end.Column - windowStart + leftEllipsisLength;
-            width = Math.Min(displayEndColumn - displayColumn, Math.Max(1, displayText.Length - displayColumn + 1));
+            width = Math.Max(
+                1,
+                Math.Min(displayEndColumn - displayColumn, Math.Max(1, displayText.Length - displayColumn + 1)));
         }
 
         writer.WriteLine(
-            $"{pad}   | {new string(prefix.Select(c => c == '\t' ? '\t' : ' ').ToArray())}{new string('^', width)}");
+            continuationPrefix
+            + Paint(color, AnsiGray, numberPad + " | ")
+            + new string(prefix.Select(c => c == '\t' ? '\t' : ' ').ToArray())
+            + Paint(color, severityColor, new string('^', width)));
     }
 }

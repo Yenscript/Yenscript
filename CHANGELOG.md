@@ -38,9 +38,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Corrected the ownership directive spelling to `Management` in
   documentation, examples, tests, and benchmarks. The former `Managment`
   spelling remains accepted by the parser for compatibility.
-- DAOP now weaves `table:GetUnchecked` / `table:SetUnchecked` and record field
-  access through `GetUnchecked` as `Read` / `Write`; `afterThrowing` on these
-  deliberately precheck-free join points is rejected with `E238`.
+- DAOP now weaves direct `table:GetUnchecked` / `table:SetUnchecked` calls as
+  `Read` / `Write`; `afterThrowing` on these deliberately precheck-free join
+  points is rejected with `E238`.
 
 ### Added
 
@@ -64,6 +64,10 @@ compiler; see [roadmap.md](roadmap.md).
   context before inlining.
 - Inlined module code emits source-file markers and restores the caller file, so
   generated debug metadata retains mappings for inlined module sources.
+- CLI diagnostics now draw cascading errors as a connected tree with `├─`/`╰─`
+  branches, align gutters for multi-digit line numbers, and colorize severity,
+  error codes, locations and carets in interactive terminals (with `NO_COLOR`
+  and redirection support).
 - YenForge GVN now covers `i32` and `f32` numeric operations, including
   same-block duplicates. The default `O3` budget rises to 2048 instructions /
   16 changes; conservative `O2` uses 512 instructions / 8 changes.

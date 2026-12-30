@@ -1549,7 +1549,7 @@ Only real Yenscript table operations are mapped:
 
 | DAOP operation | Existing operation |
 | --- | --- |
-| `Read` | `table:Get(i)`, `table:GetView(i)`, `table:GetUnchecked(i)`, and the optimized record-field read over them |
+| `Read` | `table:Get(i)`, `table:GetView(i)`, `table:GetUnchecked(i)`, and the optimized record-field read over `Get`/`GetView` |
 | `Write` | `table:Set(i, value)`, `table:SetUnchecked(i, value)`, and direct/compound assignment to a table record field |
 | `Append` | `table:Append(value)` |
 | `Remove` | `table:Remove(index)` |
