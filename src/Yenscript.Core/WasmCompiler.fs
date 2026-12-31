@@ -753,6 +753,7 @@ module WasmCompiler =
                         | OwnershipDirective _ -> Ok(aliases, imported)
                         | UncheckedArithmeticDirective _ -> Ok(aliases, imported)
                         | UncheckedTablesDirective _ -> Ok(aliases, imported)
+                        | State _ -> Ok(aliases, imported)
                         | Statement { Kind = StatementKind.Constant _ } -> Ok(aliases, imported)
                         | Statement s -> failure "E200" "Executable statements must be inside fn main()" s.Span.Start)
                     state)
@@ -772,6 +773,10 @@ module WasmCompiler =
         | CVBool _ -> Ty.Bool
         | CVFloat _ -> Ty.Float
         | CVString _ -> Ty.String
+
+    type private StateGlobalInfo =
+        { Global: WasmGlobal
+          Ty: Ty }
 
     let rec private evalGlobalConstAt
         unchecked
@@ -918,6 +923,7 @@ module WasmCompiler =
                 | Function f -> Some f.Name
                 | Record r -> Some r.Name
                 | Enum e -> Some e.Name
+                | State stateDecl -> Some stateDecl.Name
                 | _ -> None)
             |> Set.ofList
 
@@ -1009,6 +1015,134 @@ module WasmCompiler =
                     Error(List.ofSeq diagnostics)
                 else
                     Ok resolved
+
+    let private resolveStateGlobals
+        (packages: Map<string, WasmPackage>)
+        (syntax: CompilationUnit)
+        (globalConsts: Map<string, ConstValue>)
+        (nextGlobalIndex: int ref)
+        (globals: ResizeArray<WasmGlobal>)
+        : Result<Map<string, StateGlobalInfo>, Diagnostic list> =
+        let declarations =
+            syntax.Members
+            |> List.choose (function
+                | State stateDecl -> Some stateDecl
+                | _ -> None)
+
+        let diagnostics = ResizeArray<Diagnostic>()
+
+        let otherTopLevelNames =
+            syntax.Members
+            |> List.choose (function
+                | Function f -> Some f.Name
+                | Record r -> Some r.Name
+                | ErrorDeclaration e -> Some e.Name
+                | Enum e -> Some e.Name
+                | Variant v -> Some v.Name
+                | Unit u -> Some u.Name
+                | Statement { Kind = StatementKind.Constant(name, _, _) } -> Some name
+                | _ -> None)
+            |> Set.ofList
+
+        for name, group in declarations |> List.groupBy (fun stateDecl -> stateDecl.Name) do
+            if group.Length > 1 then
+                diagnostics.Add(diagnostic "E112" ("Duplicate module state: " + name) group.[1].Span.Start)
+
+        for stateDecl in declarations do
+            if containsCyrillic stateDecl.Name then
+                diagnostics.Add(
+                    diagnostic
+                        "E213"
+                        ("Cyrillic characters are not allowed in module state names: " + stateDecl.Name)
+                        stateDecl.Span.Start
+                )
+
+            if otherTopLevelNames.Contains stateDecl.Name then
+                diagnostics.Add(diagnostic "E112" ("Duplicate top-level name: " + stateDecl.Name) stateDecl.Span.Start)
+
+        if diagnostics.Count > 0 then
+            Error(List.ofSeq diagnostics)
+        else
+            let typed = ResizeArray<string * Ty * ConstValue * SourceSpan>()
+
+            for stateDecl in declarations do
+                try
+                    let stateType =
+                        resolveType packages syntax None stateDecl.Span.Start stateDecl.Type
+
+                    let supported =
+                        match stateType with
+                        | Ty.Int
+                        | Ty.UInt
+                        | Ty.Bool
+                        | Ty.Float -> true
+                        | _ -> false
+
+                    if not supported then
+                        diagnostics.Add(
+                            diagnostic
+                                "E105"
+                                "Module state supports only int, uint, bool, and float types"
+                                stateDecl.Span.Start
+                        )
+                    else
+                        match
+                            evalGlobalConstAt
+                                (uncheckedArithmetic syntax)
+                                (fun name -> Map.tryFind name globalConsts)
+                                0
+                                stateDecl.Initial
+                        with
+                        | None ->
+                            diagnostics.Add(
+                                diagnostic
+                                    "E105"
+                                    "Module state initializer is not a compile-time constant"
+                                    stateDecl.Span.Start
+                            )
+                        | Some constant ->
+                            if not (compatible stateType (globalConstType constant)) then
+                                diagnostics.Add(
+                                    diagnostic
+                                        "E105"
+                                        ("Expected "
+                                         + format stateType
+                                         + ", got "
+                                         + format (globalConstType constant))
+                                        stateDecl.Span.Start
+                                )
+                            else
+                                typed.Add(stateDecl.Name, stateType, constant, stateDecl.Span)
+                with CompilationErrors errors ->
+                    diagnostics.AddRange errors
+
+            if diagnostics.Count > 0 then
+                Error(List.ofSeq diagnostics)
+            else
+                let resolved = ResizeArray<string * StateGlobalInfo>()
+
+                for name, stateType, constant, _ in typed do
+                    let storageType, initial =
+                        match constant with
+                        | CVInt n -> ValType.I32, WasmConstant.I32 n
+                        | CVUInt n -> ValType.I32, WasmConstant.I32(int n)
+                        | CVBool b -> ValType.I32, WasmConstant.I32(if b then 1 else 0)
+                        | CVFloat f -> ValType.F32, WasmConstant.F32 f
+                        | CVString _ -> failwith "Module state validation admitted a string"
+
+                    let index = nextGlobalIndex.Value
+                    nextGlobalIndex.Value <- index + 1
+
+                    let stateGlobal =
+                        { Index = index
+                          Name = "ystate" + string index
+                          Type = storageType
+                          Initial = initial }
+
+                    globals.Add stateGlobal
+                    resolved.Add(name, { Global = stateGlobal; Ty = stateType })
+
+                Ok(resolved |> Seq.map (fun (name, info) -> name, info) |> Map.ofSeq)
 
     /// Validates record declarations: unique names/fields, no Cyrillic.
     let private validateRecords (syntax: CompilationUnit) : Result<unit, Diagnostic list> =
@@ -1660,6 +1794,7 @@ module WasmCompiler =
         signatures
         bindings
         globalConsts
+        stateGlobals
         owner
         ownershipMode
         programOwnershipMode
@@ -2962,8 +3097,12 @@ module WasmCompiler =
                     | Some moduleInfo ->
                         defaultArg moduleInfo.Ownership programOwnershipMode,
                         hasUncheckedArithmeticDirective moduleInfo.Syntax,
-                        hasUncheckedTablesDirective moduleInfo.Syntax
-                    | None -> programOwnershipMode, false, false)
+                        hasUncheckedTablesDirective moduleInfo.Syntax,
+                        (moduleInfo.Syntax.Members
+                         |> List.exists (function
+                             | State _ -> true
+                             | _ -> false))
+                    | None -> programOwnershipMode, false, false, false)
 
             let allModuleFunctionDeclarations =
                 packages
@@ -3025,7 +3164,16 @@ module WasmCompiler =
                         | Some moduleInfo -> hasUncheckedTablesDirective moduleInfo.Syntax
                         | None -> hasUncheckedTablesDirective { Members = package.Imports }
 
-                    mode, unchecked, tables)
+                    let hasState =
+                        match package.Module with
+                        | Some moduleInfo ->
+                            moduleInfo.Syntax.Members
+                            |> List.exists (function
+                                | State _ -> true
+                                | _ -> false)
+                        | None -> false
+
+                    mode, unchecked, tables, hasState)
 
             let allPackageFunctionDeclarations =
                 packages
@@ -3949,17 +4097,19 @@ module WasmCompiler =
                     true
                 elif Map.containsKey name moduleFunctionDeclarations then
                     match Map.tryFind name moduleFunctionContexts with
-                    | Some(mode, unchecked, uncheckedTables) ->
+                    | Some(mode, unchecked, uncheckedTables, hasState) ->
                         mode = ownershipMode
                         && unchecked = uncheckedArithmetic
                         && uncheckedTables = tableChecksDisabled
+                        && not hasState
                     | None -> false
                 elif Map.containsKey name packageFunctionDeclarations then
                     match Map.tryFind name packageFunctionContexts with
-                    | Some(mode, unchecked, uncheckedTables) ->
+                    | Some(mode, unchecked, uncheckedTables, hasState) ->
                         mode = ownershipMode
                         && unchecked = uncheckedArithmetic
                         && uncheckedTables = tableChecksDisabled
+                        && not hasState
                     | None -> false
                 else
                     false
@@ -8604,13 +8754,16 @@ module WasmCompiler =
                     match Map.tryFind n locals with
                     | Some(index, t) -> t, [ LocalGet index ]
                     | None ->
-                        match tryVariantCase n with
-                        | Some _ ->
-                            expression
-                                locals
-                                { expr with
-                                    Kind = RecordLiteral(n, []) }
-                        | None -> abort "E100" ("Unknown variable '" + n + "'") expr.Span.Start
+                        match Map.tryFind n stateGlobals with
+                        | Some stateInfo -> stateInfo.Ty, [ GlobalGet stateInfo.Global ]
+                        | None ->
+                            match tryVariantCase n with
+                            | Some _ ->
+                                expression
+                                    locals
+                                    { expr with
+                                        Kind = RecordLiteral(n, []) }
+                            | None -> abort "E100" ("Unknown variable '" + n + "'") expr.Span.Start
                 | Unary("-", operand) ->
                     let t, code = expression locals operand
 
@@ -12889,6 +13042,12 @@ module WasmCompiler =
                         if not (Map.containsKey n locals) && globalConstNames.Contains n then
                             abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
 
+                        if not (Map.containsKey n locals) && Map.containsKey n stateGlobals then
+                            abort
+                                "E105"
+                                "Module state supports only direct assignment ('name = value'), not compound assignment"
+                                statement.Span.Start
+
                         match Map.tryFind n locals with
                         | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
                         | Some(index, t) ->
@@ -13234,7 +13393,22 @@ module WasmCompiler =
                         abort "E218" ("Cannot assign to const '" + n + "'") statement.Span.Start
 
                     match Map.tryFind n locals with
-                    | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
+                    | None ->
+                        match Map.tryFind n stateGlobals with
+                        | Some stateInfo ->
+                            let actual, value = expression locals rhs
+
+                            if not (compatible stateInfo.Ty actual) then
+                                abort
+                                    "E105"
+                                    ("Expected "
+                                     + format stateInfo.Ty
+                                     + ", got "
+                                     + format actual)
+                                    rhs.Span.Start
+
+                            locals, offset, code @ value @ [ GlobalSet stateInfo.Global ], data
+                        | None -> abort "E100" ("Unknown variable '" + n + "'") statement.Span.Start
                     | Some(index, t) ->
                         let actual, value =
                             match t with
@@ -14182,6 +14356,7 @@ module WasmCompiler =
             | Variant variant ->
                 variant.Cases
                 |> List.exists (fun case -> case.Fields |> List.exists (fun (_, typ) -> typeRef typ))
+            | State stateDecl -> typeRef stateDecl.Type || expression stateDecl.Initial
             | Unit _ -> false
             | Aspect aspect ->
                 aspect.Advices
@@ -14234,6 +14409,26 @@ module WasmCompiler =
     /// Drops functions, host imports, and string data unreachable from `main`
     /// and exported functions. Function labels stay stable, so calls remain valid
     /// after pruning.
+    let rec private containsGlobalAccess (instructions: WasmInstruction list) =
+        instructions
+        |> List.exists (function
+            | GlobalGet _
+            | GlobalSet _ -> true
+            | IfBlock(yes, no)
+            | IfValue(_, yes, no) -> containsGlobalAccess yes || containsGlobalAccess no
+            | WhileBlock(condition, body) -> containsGlobalAccess condition || containsGlobalAccess body
+            | ForBlock(condition, body, step) ->
+                containsGlobalAccess condition || containsGlobalAccess body || containsGlobalAccess step
+            | NewTable(_, _, elements)
+            | NewManagedTable(_, _, elements) -> elements |> List.exists containsGlobalAccess
+            | NewRecord(_, fields)
+            | NewManagedRecord(_, fields) ->
+                fields |> List.exists (fun (_, body) -> containsGlobalAccess body)
+            | NewRecordTable(_, _, elements)
+            | NewManagedRecordTable(_, _, elements) ->
+                elements |> List.exists (List.exists (fun (_, body) -> containsGlobalAccess body))
+            | _ -> false)
+
     let private pruneUnreachable (moduleFile: WasmModule) =
         let byIndex =
             moduleFile.Functions |> List.map (fun fn -> fn.Index, fn) |> Map.ofList
@@ -14442,6 +14637,42 @@ module WasmCompiler =
 
                                 resolvedContexts
                                 |> Result.bind (fun (packageImportContexts, moduleContexts) ->
+                                    let stateDiagnostics = ResizeArray<Diagnostic>()
+                                    let nextStateGlobal = ref 0
+                                    let stateGlobals = ResizeArray<WasmGlobal>()
+
+                                    let resolveUnitStates unitSyntax unitConsts =
+                                        match
+                                            resolveStateGlobals
+                                                packages
+                                                unitSyntax
+                                                unitConsts
+                                                nextStateGlobal
+                                                stateGlobals
+                                        with
+                                        | Ok states -> states
+                                        | Error errors ->
+                                            stateDiagnostics.AddRange errors
+                                            Map.empty
+
+                                    let mainStateGlobals =
+                                        resolveUnitStates effectiveSyntax globalConsts
+
+                                    let moduleStateGlobals =
+                                        packages
+                                        |> Map.toList
+                                        |> List.choose (fun (reference, package) ->
+                                            package.Module
+                                            |> Option.map (fun moduleInfo -> reference, moduleInfo))
+                                        |> List.map (fun (reference, moduleInfo) ->
+                                            let _, moduleConsts = moduleContexts.[reference]
+
+                                            let moduleSyntax =
+                                                effectiveSyntaxWithModuleConstants packages moduleInfo.Syntax
+
+                                            reference, resolveUnitStates moduleSyntax moduleConsts)
+                                        |> Map.ofList
+
                                     resolveExports functions
                                     |> Result.bind (fun exports ->
                                         resolveHosts packages effectiveSyntax main.Span.Start
@@ -14451,6 +14682,7 @@ module WasmCompiler =
                                             let loweredFunctions = ResizeArray<WasmFunction>()
                                             let loweredData = ResizeArray<WasmData>()
                                             let diagnostics = ResizeArray<Diagnostic>()
+                                            stateDiagnostics |> Seq.iter diagnostics.Add
                                             let mutable offset = 1024
 
                                             functions
@@ -14464,6 +14696,7 @@ module WasmCompiler =
                                                             signatureMap
                                                             bindings
                                                             globalConsts
+                                                            mainStateGlobals
                                                             None
                                                             mode
                                                             mode
@@ -14493,6 +14726,7 @@ module WasmCompiler =
                                                 let (packageSyntax,
                                                      packageBindings,
                                                      packageGlobalConsts,
+                                                     packageStateGlobals,
                                                      packageMode) =
                                                     match package.Module with
                                                     | Some moduleInfo ->
@@ -14508,6 +14742,7 @@ module WasmCompiler =
                                                             moduleInfo.Syntax,
                                                         (moduleAliases, Map.add reference AllNames moduleImports),
                                                         moduleConsts,
+                                                        moduleStateGlobals.[reference],
                                                         defaultArg moduleInfo.Ownership mode
                                                     | None ->
                                                         let importAliases, importNames =
@@ -14520,6 +14755,7 @@ module WasmCompiler =
                                                         { Members = package.Imports },
                                                         (importAliases, Map.add reference AllNames importNames),
                                                         Map.empty,
+                                                        Map.empty,
                                                         mode
 
                                                 try
@@ -14531,6 +14767,7 @@ module WasmCompiler =
                                                             Map.empty
                                                             packageBindings
                                                             packageGlobalConsts
+                                                            packageStateGlobals
                                                             (Some reference)
                                                             packageMode
                                                             mode
@@ -14556,11 +14793,16 @@ module WasmCompiler =
                                                     { Hosts = hosts
                                                       Functions =
                                                         loweredFunctions
-                                                        |> Seq.map (YenForge.optimizeFunction optimization)
+                                                        |> Seq.map (fun function' ->
+                                                            if containsGlobalAccess function'.Body then
+                                                                function'
+                                                            else
+                                                                YenForge.optimizeFunction optimization function')
                                                         |> List.ofSeq
                                                       EntryPoint = entry.Index
                                                       Exports = exports
                                                       Data = List.ofSeq loweredData
+                                                      Globals = List.ofSeq stateGlobals
                                                       MemoryPages =
                                                         max 1 (int ((int64 offset + 65535L) / 65536L))
                                                       AutomaticOwnership =

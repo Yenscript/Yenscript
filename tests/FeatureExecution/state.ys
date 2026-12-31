@@ -1,0 +1,29 @@
+using package system;
+from system import *;
+using module "state_module.ys" as stateModule;
+from stateModule import next, disable, grow, scale;
+
+state count: int = 10;
+state limit: uint = uint(7);
+state ready: bool = true;
+state ratio: float = 0.25;
+
+fn bumpLocal(): int {
+    count = count + 1;
+    return count;
+}
+
+fn main() {
+    console:print(convert:intToString(next()));
+    console:print(convert:intToString(stateModule:next()));
+    console:print(convert:intToString(count));
+    console:print(convert:intToString(bumpLocal()));
+    console:print(convert:intToString(count));
+    console:print(convert:boolToString(disable()));
+    console:print(convert:boolToString(ready));
+    console:print(convert:uintToString(grow()));
+    console:print(convert:uintToString(limit));
+    console:print(convert:floatToString(scale()));
+    ratio = 0.5;
+    console:print(convert:floatToString(ratio));
+}

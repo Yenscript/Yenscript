@@ -23,6 +23,7 @@ module Parser =
               "import"
               "var"
               "const"
+              "state"
               "fn"
               "export"
               "return"
@@ -1091,6 +1092,20 @@ module Parser =
         pipe3 getPosition (pchar '@' >>. keyword "UncheckedTables" .>> symbol ";") getPosition (fun start _ finish ->
             UncheckedTablesDirective(span start finish))
 
+    let private stateDeclaration =
+        pipe3
+            getPosition
+            (keyword "state"
+             >>. pipe3 name (symbol ":" >>. typeRef) (symbol "=" >>. expression .>> symbol ";") (fun stateName stateType initial ->
+                 stateName, stateType, initial))
+            getPosition
+            (fun start (stateName, stateType, initial) finish ->
+                State
+                    { Name = stateName
+                      Type = stateType
+                      Initial = initial
+                      Span = span start finish })
+
     let internal recordDeclaration =
         pipe3
             getPosition
@@ -1255,6 +1270,7 @@ module Parser =
             <|> importNames
             <|> attempt uncheckedArithmeticDirective
             <|> attempt uncheckedTablesDirective
+            <|> stateDeclaration
             <|> recordDeclaration
             <|> errorDeclaration
             <|> enumDeclaration

@@ -329,6 +329,16 @@ module ForgeValues =
 
                             push id
                             next ()
+                        | GlobalGet _ ->
+                            let id = ensureSite block.Id instructionIndex ValueKind.UnknownValue 1 |> List.head
+                            push id
+                            next ()
+                        | GlobalSet _ ->
+                            match pop () with
+                            | Some value ->
+                                recordConsumed instructionIndex [ Some value ]
+                                next ()
+                            | None -> ()
                         | LocalSet _
                         | LocalTee _ ->
                             match pop () with

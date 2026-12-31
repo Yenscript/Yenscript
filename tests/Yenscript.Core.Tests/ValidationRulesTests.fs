@@ -710,9 +710,9 @@ fn main() {
 }
 
 fn main() {
-    const state: EntityState = Moving { speed: 1.5, direction: 2.0 };
-    switch (state) {
-        |> Moving => { const speed: float = state.speed; },
+    const entityState: EntityState = Moving { speed: 1.5, direction: 2.0 };
+    switch (entityState) {
+        |> Moving => { const speed: float = entityState.speed; },
         |> Idle => { },
         |> Dead => { }
     }
@@ -729,9 +729,9 @@ fn main() {
         let badField =
             """variant EntityState { Idle, Moving { speed: float }, Dead }
 fn main() {
-    const state: EntityState = Idle;
-    switch (state) {
-        |> Idle => { const x: float = state.speed; },
+    const entityState: EntityState = Idle;
+    switch (entityState) {
+        |> Idle => { const x: float = entityState.speed; },
         |> Moving => { },
         |> Dead => { }
     }

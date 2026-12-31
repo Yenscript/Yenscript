@@ -65,6 +65,12 @@ type NumericOp =
     | IsZero
     | Negate
 
+type WasmGlobal =
+    { Index: int
+      Name: string
+      Type: ValType
+      Initial: WasmConstant }
+
 type WasmInstruction =
     | SourcePoint of Position
     /// Marks the source file for subsequent `SourcePoint` instructions in a function.
@@ -73,6 +79,8 @@ type WasmInstruction =
     | LocalGet of WasmLocal
     | LocalSet of WasmLocal
     | LocalTee of WasmLocal
+    | GlobalGet of WasmGlobal
+    | GlobalSet of WasmGlobal
     | Numeric of operandType: ValType * operation: NumericOp
     /// Bit-preserving numeric conversion between i32 and f32.
     | Reinterpret of sourceType: ValType * targetType: ValType
@@ -170,6 +178,7 @@ type WasmModule =
       EntryPoint: int
       Exports: WasmExport list
       Data: WasmData list
+      Globals: WasmGlobal list
       MemoryPages: int
       AutomaticOwnership: bool
       Warnings: Diagnostic list }

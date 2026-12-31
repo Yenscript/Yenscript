@@ -61,6 +61,12 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Module-local mutable state: a top-level `.ys` declaration
+  `state name: Type = constant;` supports `int`, `uint`, `bool`, and `float`,
+  requires a compile-time constant initializer, is private to its module, and
+  allows only direct assignment (`name = value`). There is no managed or `.ysp`
+  package state. `state` is now a reserved keyword and cannot be used as an
+  identifier; top-level names still share one namespace.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers

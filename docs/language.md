@@ -44,7 +44,7 @@ variant EntityState {
     Dead
 }
 
-const state: EntityState = Moving { speed: 1.5, direction: 2.0 };
+const entityState: EntityState = Moving { speed: 1.5, direction: 2.0 };
 ```
 
 Values use a flat compile-time layout (tag + payload slots); there is no runtime
@@ -58,8 +58,8 @@ Inside a `switch` arm introduced with `|> Case`, the discriminant is narrowed to
 that case and only its fields may be read:
 
 ```yenscript
-switch (state) {
-    |> Moving => { const speed: float = state.speed; },
+switch (entityState) {
+    |> Moving => { const speed: float = entityState.speed; },
     |> Idle => { },
     |> Dead => { }
 }
@@ -97,8 +97,9 @@ fn main() {
 ## Program structure
 
 A source file is a compilation unit containing package imports, top-level records,
-error declarations,
-compile-time constants, and top-level function declarations. Top-level items may appear in any order, except that a package must be
+error declarations, compile-time constants, module state declarations, and
+top-level function declarations. Top-level items may appear in any order, except
+that a package must be
 registered with `using package` before a `from ... import *;` for it.
 
 - Exactly one `fn main()` is required. It takes no arguments and returns `void`;
@@ -131,8 +132,8 @@ fn main() {
 that function, record, enum, variant, unit, or constant; `from <alias> import *;` imports all
 declarations. Imported names work both unqualified and qualified
 (`geometry:pointSum(...)`); `using` alone exposes no names. A module declares
-functions, records, enums, variants, units, and top-level constants,
-and may itself use packages and other modules. It does not need a `main` function;
+functions, records, enums, variants, units, top-level constants, and module-local
+state, and may itself use packages and other modules. It does not need a `main` function;
 the executing file must still provide the single `fn main()` entry point. Module
 files may not contain executable top-level statements.
 - Each call has fresh local variables. There are no nested functions, closures,
@@ -141,6 +142,41 @@ files may not contain executable top-level statements.
   `main`; the host invokes it once. There is no WebAssembly start section.
 - `export fn` additionally exposes a function to the host under its own name.
 - A file with package imports is self-contained; imports do not leak into other files.
+
+## Module state
+
+A `.ys` source file may declare mutable scalar state at top level. The state is
+private to that module and is read or assigned only by functions in the same file:
+
+```yenscript
+state calls: int = 0;
+state ready: bool = true;
+
+fn next(): int {
+    calls = calls + 1;
+    return calls;
+}
+```
+
+`state name: Type = constant;` has these restrictions:
+
+- It is legal only at top level in a `.ys` source file. It is rejected inside
+  functions and in `.ysp` packages.
+- Only `int`, `uint`, `bool`, and `float` are supported. Strings, records, tables,
+  options, results, maps, and sets are rejected with `E105`.
+- The initializer must be a compile-time constant compatible with the declared
+  type. It may reference top-level `const` names, but not functions or other
+  `state` names.
+- State is private to its owning module and cannot be exported or imported.
+  `export state` is a syntax error (`E020`), and an importing unit that uses the
+  module's state name reports `E100`. An imported module and the main compilation
+  unit keep independent storage even when their state names are identical.
+- Only direct assignment (`name = expression;`) is supported. Compound
+  assignment, `++`, and `--` report `E105`.
+- State names share the top-level namespace with functions and constants; duplicate
+  or conflicting names report `E112`.
+
+There is no package state, and module state cannot hold managed values.
 
 ## Ownership directives
 
@@ -223,7 +259,8 @@ documentation.
   [Packages and imports](#packages-and-imports)). An identifier starts with a letter or `_`, then letters,
   digits, or `_`. Cyrillic characters are not allowed in variable or parameter names (`E213`).
 - Reserved words cannot be used as names: `using`, `package`, `as`, `from`, `import`,
-  `var`, `fn`, `export`, `return`, `true`, `false`, `null`, `if`, `else`, `while`, `for`,
+  `var`, `state`, `fn`, `export`, `return`, `true`, `false`, `null`, `if`, `else`,
+  `while`, `for`,
   `break`, `continue`, `enum`, `class`, `interface`, and `within`.
   `in` is recognized only in `for` headers (`for (x in range)` and
   `for (const item: T in collection)`) and is not an expression operator.
@@ -1798,7 +1835,8 @@ Not implemented in the language or current built-in packages:
 - classes, closures, and exceptions;
 - generic variant and enum declarations (generic functions and records are supported);
 - type-argument inference for generic calls (use `name::<T>(...)`);
-- mutable module variables/globals (top-level compile-time `const` is supported);
+- general module globals beyond restricted scalar `state` (runtime initializers,
+  managed values, and package state remain unsupported);
 - `?:`;
 - string indexing/slicing/iteration;
 - network or general process APIs beyond the explicit `operating_system`

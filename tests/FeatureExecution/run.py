@@ -174,6 +174,7 @@ CASES = [
         True,
     ),
     ("generics.ys", ["7", "2.5", "7", "hi", "2.5", "2.5", "generic", "460"], True),
+    ("state.ys", ["1", "2", "10", "11", "11", "false", "true", "12", "7", "3.0", "0.5"], True),
     ("slice_inclusive_oob.ys", [], False),
     ("slice_inclusive_overflow.ys", [], False),
     ("slice_invalid.ys", [], False),

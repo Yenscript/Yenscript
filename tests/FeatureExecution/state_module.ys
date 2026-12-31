@@ -1,0 +1,30 @@
+const STEP: uint = uint(2);
+
+state count: int = 0;
+state limit: uint = STEP + uint(8);
+state ready: bool = true;
+state ratio: float = 1.5;
+
+fn bump(): int {
+    count = count + 1;
+    return count;
+}
+
+export fn next(): int {
+    return bump();
+}
+
+export fn disable(): bool {
+    ready = false;
+    return ready;
+}
+
+export fn grow(): uint {
+    limit = limit + STEP;
+    return limit;
+}
+
+export fn scale(): float {
+    ratio = ratio * 2.0;
+    return ratio;
+}

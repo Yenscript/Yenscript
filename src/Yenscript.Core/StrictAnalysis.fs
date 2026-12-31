@@ -515,6 +515,10 @@ module StrictAnalysis =
 
                 addTypeRef functionDecl.ReturnType
                 functionDecl.Body |> List.iter addStatement
+            | State stateDecl ->
+                identifiers.Add(stateDecl.Name) |> ignore
+                addTypeRef stateDecl.Type
+                addExpr stateDecl.Initial
             | Record record ->
                 identifiers.Add(record.Name) |> ignore
                 record.Fields |> List.iter (fun (_, typeRef) -> addTypeRef typeRef)

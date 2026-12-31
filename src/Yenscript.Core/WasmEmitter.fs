@@ -62,6 +62,8 @@ module WasmEmitter =
 
             "f32.const " + text
 
+    let private globalLabel (stateGlobal: WasmGlobal) = "$" + stateGlobal.Name
+
     let private parameters signature =
         signature.Parameters
         |> List.map (fun t -> " (param " + valueType t + ")")
@@ -287,6 +289,8 @@ module WasmEmitter =
                 | LocalGet local -> "    local.get " + string local.Index
                 | LocalSet local -> "    local.set " + string local.Index
                 | LocalTee local -> "    local.tee " + string local.Index
+                | GlobalGet stateGlobal -> "    global.get " + globalLabel stateGlobal
+                | GlobalSet stateGlobal -> "    global.set " + globalLabel stateGlobal
                 | Numeric(ValType.I32, NumericOp.CheckedAdd) when checkedScratchBase.Value >= 0 ->
                     let s1 = string checkedScratchBase.Value
                     let s2 = string (checkedScratchBase.Value + 1)
@@ -965,6 +969,16 @@ module WasmEmitter =
         + "  (memory (export \"memory\") "
         + string ir.MemoryPages
         + ")\n"
+        + (ir.Globals
+           |> List.map (fun stateGlobal ->
+               "  (global "
+               + globalLabel stateGlobal
+               + " (mut "
+               + valueType stateGlobal.Type
+               + ") ("
+               + constant stateGlobal.Initial
+               + "))\n")
+           |> String.concat "")
         + "  (func $nonnull (param $p i32) (result i32) local.get $p i32.eqz if unreachable end local.get $p)\n"
         + WasmRuntime.allocator heapStart
         + managedRuntime

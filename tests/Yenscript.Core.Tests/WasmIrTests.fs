@@ -46,6 +46,10 @@ module WasmIrTests =
             | LocalGet local
             | LocalSet local
             | LocalTee local -> Assert.Equal(locals.[local.Index], local.Type)
+            | GlobalGet stateGlobal
+            | GlobalSet stateGlobal ->
+                let defined = ir.Globals |> List.find (fun candidate -> candidate.Index = stateGlobal.Index)
+                Assert.Equal(defined.Type, stateGlobal.Type)
             | NewTable(temp, elementType, _)
             | NewManagedTable(temp, elementType, _) ->
                 Assert.Equal(ValType.I32, temp.Type)
@@ -244,6 +248,7 @@ module WasmIrTests =
               EntryPoint = 0
               Exports = []
               Data = []
+              Globals = []
               MemoryPages = 1
               AutomaticOwnership = false
               Warnings = [] }
@@ -374,6 +379,7 @@ module WasmIrTests =
                   EntryPoint = 0
                   Exports = []
                   Data = []
+                  Globals = []
                   MemoryPages = 1
                   AutomaticOwnership = false
                   Warnings = [] }

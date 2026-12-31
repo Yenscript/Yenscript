@@ -435,6 +435,7 @@ module WasmPackages =
             | TopLevel.OwnershipDirective _
             | TopLevel.UncheckedArithmeticDirective _
             | TopLevel.UncheckedTablesDirective _
+            | TopLevel.State _
             | TopLevel.UsingPackage _
             | TopLevel.Variant _
             | TopLevel.Unit _
