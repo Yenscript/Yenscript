@@ -707,3 +707,78 @@ fn main() {
 
         let wat = WasmCompiler.compile source |> TestHelpers.unwrap
         Assert.Contains("__g__appendRepeated_", wat)
+
+    [<Fact>]
+    let ``compile-time type introspection works inside packages`` () =
+        let packageSource =
+            """
+package metadata;
+version "1.0.0";
+record Point { x: int; y: int; }
+fn pointFields(): string { return #fields(Point); }
+fn pointFieldCount(): int { return #fieldCount(Point); }
+fn pointHasY(): bool { return #hasField(Point, "y"); }
+fn pointYType(): string { return #fieldType(Point, "y"); }
+fn pointIsRecord(): bool { return #isRecord(Point); }
+fn pointSize(): int { return #sizeof(Point); }
+fn pointIsManaged(): bool { return #isManaged(Point); }
+fn intIsPrimitive(): bool { return #isPrimitive(int); }
+"""
+
+        let source =
+            """
+using package metadata as metadata;
+from metadata import *;
+fn main() {
+    const fields: string = pointFields();
+    const count: int = pointFieldCount();
+    const hasY: bool = pointHasY();
+    const yType: string = pointYType();
+    const record: bool = pointIsRecord();
+    const size: int = pointSize();
+    const managed: bool = pointIsManaged();
+    const primitive: bool = intIsPrimitive();
+}
+"""
+
+        WasmCompiler.compileWithPackages (Map.ofList [ "metadata", packageSource ]) source
+        |> TestHelpers.unwrap
+        |> ignore
+
+    [<Fact>]
+    let ``compile-time type introspection works inside modules`` () =
+        let moduleSource =
+            """
+record Point { x: int; y: int; }
+enum Mode { Idle; Run; }
+fn pointFields(): string { return #fields(Point); }
+fn pointFieldCount(): int { return #fieldCount(Point); }
+fn pointHasY(): bool { return #hasField(Point, "y"); }
+fn pointYType(): string { return #fieldType(Point, "y"); }
+fn pointIsRecord(): bool { return #isRecord(Point); }
+fn pointSize(): int { return #sizeof(Point); }
+fn modeVariants(): string { return #variants(Mode); }
+fn modeHasRun(): bool { return #hasVariant(Mode, "Run"); }
+fn modeIsEnum(): bool { return #isEnum(Mode); }
+"""
+
+        let source =
+            """
+using module "metadata.ys" as metadata;
+from metadata import *;
+fn main() {
+    const fields: string = metadata:pointFields();
+    const count: int = metadata:pointFieldCount();
+    const hasY: bool = metadata:pointHasY();
+    const yType: string = metadata:pointYType();
+    const record: bool = metadata:pointIsRecord();
+    const size: int = metadata:pointSize();
+    const variants: string = metadata:modeVariants();
+    const hasRun: bool = metadata:modeHasRun();
+    const enumType: bool = metadata:modeIsEnum();
+}
+"""
+
+        WasmCompiler.compileWithPackagesAndModules Map.empty (Map.ofList [ "metadata.ys", moduleSource ]) source
+        |> TestHelpers.unwrap
+        |> ignore
