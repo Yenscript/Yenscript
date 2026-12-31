@@ -690,3 +690,20 @@ fn main() { }
         Assert.Contains(ir.Functions, fun function' -> function'.Name = "test")
 
         Assert.Contains(ir.Functions, fun function' -> function'.Name.StartsWith("$g$", StringComparison.Ordinal))
+
+    [<Fact>]
+    let ``generic helper functions in built-in packages are monomorphized`` () =
+        let source =
+            """
+using package math;
+from math import *;
+fn main() {
+    const factors: result<table<int>, NumberTheoryError> = primeFactors(360);
+    if (factors:IsOk()) {
+        const values: table<int> = factors:Unwrap();
+    }
+}
+"""
+
+        let wat = WasmCompiler.compile source |> TestHelpers.unwrap
+        Assert.Contains("__g__appendRepeated_", wat)

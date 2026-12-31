@@ -95,6 +95,14 @@ compiler; see [roadmap.md](roadmap.md).
   tables, encoding/decoding, byte offsets, codepoint slicing, UTF-8 validation,
   reversal, ASCII checks, and Unicode whitespace classification/trimming.
   Codepoint encoding rejects surrogate values and values above `U+10FFFF`.
+- `math` now includes 3x3 matrices (`Mat3` plus identity, multiplication,
+  transpose, vector transform, scale, axis rotations, `Mat4` conversion, and
+  determinant), `fneg`, and a number-theory API: `gcd`, `lcm`, `isPrime`,
+  `nextPrime`, `factorize`, `primeFactors`, `divisors`, `totient`, and `modPow`,
+  with `PrimeFactor` records and structured `NumberTheoryError` variants.
+- Generic functions and records declared in embedded `.ysp` packages now
+  participate in monomorphization instead of being skipped, so built-in package
+  generics such as the number-theory prime-factor helper compile when imported.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers

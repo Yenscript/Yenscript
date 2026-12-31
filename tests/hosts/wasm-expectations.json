@@ -439,6 +439,18 @@
       [
         "print",
         "quat-ok"
+      ],
+      [
+        "print",
+        "mat3-mul-ok"
+      ],
+      [
+        "print",
+        "mat3-transform-ok"
+      ],
+      [
+        "print",
+        "mat3-determinant-ok"
       ]
     ],
     "os": [
@@ -1128,6 +1140,10 @@
       ],
       [
         "print",
+        "fneg"
+      ],
+      [
+        "print",
         "pi"
       ],
       [
@@ -1219,6 +1235,26 @@
       [
         "print",
         "-1"
+      ],
+      [
+        "print",
+        "number-theory-basic-ok"
+      ],
+      [
+        "print",
+        "number-theory-prime-ok"
+      ],
+      [
+        "print",
+        "number-theory-factorize-ok"
+      ],
+      [
+        "print",
+        "number-theory-divisors-modular-ok"
+      ],
+      [
+        "print",
+        "number-theory-errors-ok"
       ]
     ],
     "json": [

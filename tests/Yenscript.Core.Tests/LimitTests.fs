@@ -57,6 +57,15 @@ module LimitTests =
         expectCode "E206" source
 
     [<Fact>]
+    let ``deep operator chains are rejected before generic rewriting`` () =
+        let source =
+            "using package math; from math import *; fn main() { const x: int = 1"
+            + String.replicate 5000 " + 1"
+            + "; }"
+
+        expectCode "E206" source
+
+    [<Fact>]
     let ``oversized sources are rejected before parsing`` () =
         // 4 MiB of trailing whitespace exceeds the source-size limit.
         let source = "fn main() {}" + String.replicate (4 * 1024 * 1024) " "

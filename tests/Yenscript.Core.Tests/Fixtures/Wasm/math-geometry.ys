@@ -174,4 +174,73 @@ fn main() {
         && approxEqual(quatMatrix.z, -1.0, 0.0001)) {
         console:print("quat-ok");
     }
+
+    const m3: Mat3 = Mat3 {
+        r0: vec3(1.0, 2.0, 3.0),
+        r1: vec3(0.0, 1.0, 4.0),
+        r2: vec3(5.0, 6.0, 0.0)
+    };
+    const m3IdentityValue: Mat3 = mat3Identity();
+    const m3TransposeValue: Mat3 = mat3Transpose(m3);
+    const m3Product: Mat3 = mat3Mul(m3, m3TransposeValue);
+    const m3Point: Vec3 = mat3TransformVec3(m3, vec3(1.0, 2.0, 3.0));
+    const m3TransposeOk: bool =
+        approxEqual(m3TransposeValue.r0.x, 1.0, 0.0001)
+        && approxEqual(m3TransposeValue.r0.y, 0.0, 0.0001)
+        && approxEqual(m3TransposeValue.r0.z, 5.0, 0.0001)
+        && approxEqual(m3TransposeValue.r2.x, 3.0, 0.0001)
+        && approxEqual(m3TransposeValue.r2.y, 4.0, 0.0001);
+    const m3ProductOk: bool =
+        approxEqual(m3Product.r0.x, 14.0, 0.0001)
+        && approxEqual(m3Product.r0.y, 14.0, 0.0001)
+        && approxEqual(m3Product.r0.z, 17.0, 0.0001)
+        && approxEqual(m3Product.r1.y, 17.0, 0.0001)
+        && approxEqual(m3Product.r2.z, 61.0, 0.0001);
+    const m3PointOk: bool =
+        approxEqual(m3Point.x, 14.0, 0.0001)
+        && approxEqual(m3Point.y, 14.0, 0.0001)
+        && approxEqual(m3Point.z, 17.0, 0.0001);
+    const m3IdentityOk: bool =
+        approxEqual(m3IdentityValue.r0.x, 1.0, 0.0001)
+        && approxEqual(m3IdentityValue.r1.y, 1.0, 0.0001)
+        && approxEqual(m3IdentityValue.r2.z, 1.0, 0.0001)
+        && approxEqual(mat3Mul(m3, m3IdentityValue).r2.x, 5.0, 0.0001);
+    if (m3TransposeOk && m3ProductOk && m3PointOk && m3IdentityOk) {
+        console:print("mat3-mul-ok");
+    }
+
+    const m3ScaledPoint: Vec3 = mat3TransformVec3(mat3Scale(vec3(2.0, 3.0, 4.0)), vec3(1.0, 2.0, 3.0));
+    const m3UniformPoint: Vec3 = mat3TransformVec3(mat3ScaleUniform(2.0), vec3(1.0, 2.0, 3.0));
+    const m3RotatedX: Vec3 = mat3TransformVec3(mat3RotateX(pi() * 0.5), vec3(0.0, 1.0, 0.0));
+    const m3RotatedY: Vec3 = mat3TransformVec3(mat3RotateY(pi() * 0.5), vec3(0.0, 0.0, 1.0));
+    const m3RotatedZ: Vec3 = mat3TransformVec3(mat3RotateZ(pi() * 0.5), vec3(1.0, 0.0, 0.0));
+    const m3ScaleOk: bool =
+        approxEqual(m3ScaledPoint.x, 2.0, 0.0001)
+        && approxEqual(m3ScaledPoint.y, 6.0, 0.0001)
+        && approxEqual(m3ScaledPoint.z, 12.0, 0.0001)
+        && approxEqual(m3UniformPoint.x, 2.0, 0.0001)
+        && approxEqual(m3UniformPoint.y, 4.0, 0.0001)
+        && approxEqual(m3UniformPoint.z, 6.0, 0.0001);
+    const m3RotateOk: bool =
+        approxEqual(m3RotatedX.z, 1.0, 0.0001)
+        && approxEqual(m3RotatedY.x, 1.0, 0.0001)
+        && approxEqual(m3RotatedZ.y, 1.0, 0.0001);
+    const m3ConversionOk: bool =
+        approxEqual(mat3FromMat4(mat4Identity()).r2.z, 1.0, 0.0001)
+        && approxEqual(mat3FromMat4(mat4RotateZ(pi() * 0.5)).r0.y, -1.0, 0.0001)
+        && approxEqual(mat3ToMat4(m3).r2.x, 5.0, 0.0001)
+        && approxEqual(mat3ToMat4(m3).r3.w, 1.0, 0.0001)
+        && approxEqual(mat3Zero().r2.z, 0.0, 0.0001);
+    if (m3ScaleOk && m3RotateOk && m3ConversionOk) {
+        console:print("mat3-transform-ok");
+    }
+
+    const m3DetOk: bool =
+        approxEqual(mat3Determinant(m3), 1.0, 0.0001)
+        && approxEqual(mat3Determinant(m3IdentityValue), 1.0, 0.0001)
+        && approxEqual(mat3Determinant(mat3Scale(vec3(2.0, 3.0, 4.0))), 24.0, 0.0001)
+        && approxEqual(mat3Determinant(mat3ScaleUniform(2.0)), 8.0, 0.0001);
+    if (m3DetOk) {
+        console:print("mat3-determinant-ok");
+    }
 }

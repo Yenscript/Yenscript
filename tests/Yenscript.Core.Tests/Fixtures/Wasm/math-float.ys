@@ -13,6 +13,7 @@ fn main() {
     if (math:approxEqual(math:fmin(1.0, 2.0), 1.0, 0.0001) && math:approxEqual(math:fmax(1.0, 2.0), 2.0, 0.0001)) { console:print("minmax"); }
     if (math:approxEqual(math:fclamp(5.0, 0.0, 1.0), 1.0, 0.0001)) { console:print("clamp"); }
     if (math:approxEqual(math:copysign(2.0, -1.0), -2.0, 0.0001)) { console:print("copysign"); }
+    if (math:approxEqual(math:fneg(2.5), -2.5, 0.0001) && math:approxEqual(math:fneg(-2.5), 2.5, 0.0001)) { console:print("fneg"); }
     if (math:pi() > 3.14 && math:pi() < 3.15) { console:print("pi"); }
     if (math:e() > 2.71 && math:e() < 2.72) { console:print("e"); }
 }

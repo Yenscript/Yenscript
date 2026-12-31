@@ -14692,10 +14692,25 @@ module WasmCompiler =
         (report: string -> unit)
         (optimization: YenForge.ForgeOptions)
         : Result<WasmModule, Diagnostic list> =
+        let validateSyntaxNesting (syntax: CompilationUnit) =
+            let syntaxes =
+                syntax
+                :: (packages
+                    |> Map.toList
+                    |> List.choose (fun (_, package) ->
+                        package.Module |> Option.map (fun moduleInfo -> moduleInfo.Syntax)))
+
+            match syntaxes |> List.tryPick syntaxNestingViolation with
+            | Some position ->
+                abort "E206" ("Nesting depth exceeds the supported limit of " + string MaxLoweringNesting) position
+            | None -> ()
+
         report "parse"
 
         Parser.parse source
         |> Result.bind (fun syntax ->
+            validateSyntaxNesting syntax
+
             match Generics.monomorphize packages syntax with
             | Error diagnostics -> Error diagnostics
             | Ok(packages, syntax) ->

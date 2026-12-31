@@ -226,7 +226,7 @@ unqualified and through the alias (`math:name(...)`); `using package math;` alon
 exposes nothing. Integer and float functions
 do not overload one name: int versions keep the short names (`abs`, `min`, `max`, `clamp`,
 `pow`, `sign`) and float versions use `fabs`, `fmin`, `fmax`, `fclamp`, `fpow`, `fsign`,
-plus `sqrt`/`floor`/etc.
+plus `sqrt`/`floor`/etc and `fneg`.
 
 ### Integer functions
 
@@ -240,10 +240,27 @@ plus `sqrt`/`floor`/etc.
 | `factorial(value)` | `(value: int): result<int, InvalidFactorial>` | Iterative product `1 * 2 * ... * value`; `0` and `1` return `ok(1)`; negative input or signed overflow returns `err(InvalidFactorial { value })` |
 | `sign(value)` | `(value: int): int` | Returns `-1`, `0`, or `1` |
 
-`factorial`, `sign`, and the transcendental functions below are ordinary Yenscript
-`fn`s in the embedded `math.ysp` and are compiled into the importing module. The
-remaining math functions are native bindings to core WASM/float operations (or traps
-that the current language cannot express directly, such as `abs(-2147483648)`).
+The package makes the implementation split explicit:
+
+- **Core f32 opcodes.** `sqrt`, `floor`, `ceil`, `trunc`, `round`, `fabs`, `fmin`,
+  `fmax`, `fclamp`, `copysign`, `pi`, and `e` are declared as `__yenscript` bindings
+  whose generated wrappers emit core Wasm `f32.sqrt`, `f32.floor`, `f32.ceil`,
+  `f32.trunc`, `f32.nearest`, `f32.abs`, `f32.min`, `f32.max`, `f32.copysign`, and
+  `f32.const` instructions. `fclamp` adds the `low > high` trap around `f32.min` /
+  `f32.max`; none of these bindings imports a host function. `fneg` is an ordinary
+  Yenscript `fn` whose unary negation lowers to `f32.neg`. Normal float `+`, `-`, `*`,
+  and `/` lower directly to core f32 arithmetic.
+- **Portable runtime helpers.** Integer `abs`, `min`, `max`, `clamp`, and `pow` bind to
+  `__yenscript` helpers emitted by the portable runtime because their trap behavior
+  (including `abs(-2147483648)` and `pow` overflow) cannot be represented by a bare
+  Wasm integer instruction. These are software helpers, not core integer opcodes.
+- **Software Yenscript.** `factorial`, `sign`, the transcendental and hyperbolic
+  functions, `fpow`, `hypot`, `cbrt`, `fsign`, `approxEqual`, all geometry functions,
+  and all number-theory functions are ordinary `fn`s in the embedded `math.ysp` and are
+  compiled into the importing module. They add no host imports and use f32 arithmetic
+  through the core operations above.
+- **Environment entropy.** `randomBits` directly imports `env.random_bits`; the other
+  random functions use the portable runtime generator described below.
 
 ### Float functions
 
@@ -259,6 +276,7 @@ that the current language cannot express directly, such as `abs(-2147483648)`).
 | `fmax(a, b)` | `(a: float, b: float): float` | f32 maximum; NaN propagates |
 | `fclamp(value, low, high)` | `(value: float, low: float, high: float): float` | Limits to `[low, high]`; traps if `low > high` |
 | `copysign(magnitude, sign)` | `(magnitude: float, sign: float): float` | Magnitude with the sign bit of `sign` |
+| `fneg(value)` | `(value: float): float` | Negates the value (`f32.neg`) |
 | `pi()` | `(): float` | f32 approximation of π (`3.1415927`) |
 | `e()` | `(): float` | f32 approximation of e (`2.7182817`) |
 | `sin(value)`, `cos(value)`, `tan(value)` | `(value: float): float` | Trigonometric functions |
@@ -276,11 +294,49 @@ that the current language cannot express directly, such as `abs(-2147483648)`).
 Float operations follow IEEE-754 f32. Float division by zero produces infinity or NaN
 instead of trapping; see [Language](language.md) for NaN comparison rules.
 
+### Number theory
+
+`math` declares `record PrimeFactor { prime: int; exponent: int; }` and
+`variant NumberTheoryError` for the fallible integer operations. Import `PrimeFactor`
+and `NumberTheoryError` with `from math import ...;` before naming the result type
+explicitly. All number-theory functions are ordinary Yenscript functions; none uses a
+host import.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `gcd(a, b)` | `(a: int, b: int): result<int, NumberTheoryError>` | Non-negative greatest common divisor; `gcd(0, 0)` is `0`; returns `NumberTheoryGcdOverflow` when the mathematical result exceeds `2147483647` |
+| `lcm(a, b)` | `(a: int, b: int): result<int, NumberTheoryError>` | Non-negative least common multiple; a zero operand gives `0`; returns `NumberTheoryLcmOverflow` when the result exceeds `2147483647` |
+| `isPrime(value)` | `(value: int): bool` | Deterministic trial division; values below `2` are not prime |
+| `nextPrime(value)` | `(value: int): result<int, NumberTheoryError>` | Smallest prime strictly greater than `value`; values below `2` return `2`; `2147483647` returns `NumberTheoryPrimeSearchOverflow` |
+| `factorize(value)` | `(value: int): result<table<PrimeFactor>, NumberTheoryError>` | Prime factorization in ascending-prime order; requires `value >= 2` |
+| `primeFactors(value)` | `(value: int): result<table<int>, NumberTheoryError>` | Prime factors with multiplicity in ascending order; requires `value >= 2` |
+| `divisors(value)` | `(value: int): result<table<int>, NumberTheoryError>` | Positive divisors in ascending order; requires `value >= 1` |
+| `totient(value)` | `(value: int): result<int, NumberTheoryError>` | Euler's totient; requires `value >= 1`; `totient(1)` is `1` |
+| `modPow(base, exponent, modulus)` | `(base: int, exponent: int, modulus: int): result<int, NumberTheoryError>` | Modular exponentiation with `modulus > 0` and `exponent >= 0`; returns the normalized residue in `0 ..< modulus` |
+
+The `NumberTheoryError` variant has these cases:
+
+- `NumberTheoryInvalidInput { value }` — `factorize`/`primeFactors` received a value
+  below `2`, or `divisors`/`totient` received a value below `1`.
+- `NumberTheoryInvalidModulus { value }` — `modPow` received `modulus <= 0`.
+- `NumberTheoryNegativeExponent { value }` — `modPow` received `exponent < 0`.
+- `NumberTheoryGcdOverflow { left; right }` — the gcd of the two inputs does not fit in
+  `int` (for example `gcd(-2147483648, 0)`).
+- `NumberTheoryLcmOverflow { left; right }` — the lcm of the two inputs does not fit in
+  `int`.
+- `NumberTheoryPrimeSearchOverflow { value }` — `nextPrime` was called with
+  `2147483647`, so no larger `int` prime exists.
+
+`modPow` uses addition-based modular multiplication, so it does not overflow while
+computing intermediate products even for large moduli. `gcd` and `lcm` use unsigned
+magnitudes internally to accept negative inputs safely.
+
 ### Geometry
 
 `math` also declares `Vec2 { x: float; y: float; }`,
 `Vec3 { x: float; y: float; z: float; }`,
 `Vec4 { x: float; y: float; z: float; w: float; }`,
+`Mat3 { r0: Vec3; r1: Vec3; r2: Vec3; }`,
 `Mat4 { r0: Vec4; r1: Vec4; r2: Vec4; r3: Vec4; }`, and
 `Quat { x: float; y: float; z: float; w: float; }`. Import the names you need
 with `from math import ...;` (or `from math import *;`) to use them directly or
@@ -320,6 +376,19 @@ Scalar utilities in the same package are:
 `smoothstep` returns zero for a near-zero edge span. `moveTowards` with a
 non-positive `maxDelta` returns `current`; `approxEqual` compares
 `fabs(a - b) <= epsilon`.
+
+### Mat3
+
+`Mat3` is a row-major 3x3 matrix with rows `r0`, `r1`, and `r2` (each a `Vec3`) and
+column-vector multiplication (`m * v`). It provides `mat3Identity`, `mat3Zero`,
+`mat3Transpose`, `mat3Mul`, `mat3TransformVec3`, `mat3Scale`, `mat3ScaleUniform`,
+`mat3RotateX/Y/Z`, `mat3FromMat4`, `mat3ToMat4`, and `mat3Determinant`.
+
+`mat3TransformVec3` applies the linear map and has no translation component.
+`mat3FromMat4` copies the upper-left 3x3 block, while `mat3ToMat4` embeds the matrix
+with `w = 0` in the first three rows and the homogeneous last row `(0, 0, 0, 1)`.
+The rotation helpers use the same right-handed convention as their `Mat4` counterparts;
+`mat3Determinant` returns the scalar determinant as `float`.
 
 ### Vec4, Mat4 and Quat
 

@@ -63,7 +63,7 @@ module Generics =
 
     exception private GenericError of Diagnostic list
 
-    exception private NoGenericDeclarations
+    exception private NoGenericDeclarations of Map<string, WasmPackage>
 
     let private error code message position =
         { Severity = Severity.Error
@@ -93,6 +93,16 @@ module Generics =
         match package.Module with
         | Some moduleInfo -> moduleInfo.DefaultAlias
         | None -> package.Name
+
+    let private hasGenericDeclarations (package: WasmPackage) =
+        (package.UserFunctions
+         |> List.exists (fun declaration -> not declaration.TypeParameters.IsEmpty))
+        || (package.Records
+            |> Map.exists (fun _ declaration -> not declaration.TypeParameters.IsEmpty))
+        || (package.Errors
+            |> Map.exists (fun _ declaration -> not declaration.TypeParameters.IsEmpty))
+        || (package.Variants
+            |> Map.exists (fun _ declaration -> not declaration.TypeParameters.IsEmpty))
 
     let private primitiveTypeParameterNames =
         Set.ofList
@@ -260,71 +270,112 @@ module Generics =
             let records, functions = collectSyntax mainKey mainSyntax Map.empty Map.empty
             addUnit mainKey mainSyntax aliases imports records functions
 
-        for KeyValue(reference, package) in packages do
-            if not (WasmPackages.isBuiltin reference) then
-                match package.Module with
-                | Some moduleInfo ->
-                    let aliases, imports = buildContext moduleInfo.Syntax
-                    let imports = Map.add reference AllNames imports
+        let activeReferences =
+            let active = HashSet<string>(StringComparer.Ordinal)
+            let pending = Queue<string>()
 
-                    let records, functions =
-                        collectSyntax reference moduleInfo.Syntax Map.empty Map.empty
+            let enqueue reference =
+                if active.Add reference then
+                    pending.Enqueue reference
 
-                    addUnit reference moduleInfo.Syntax aliases imports records functions
-                | None ->
-                    let importSyntax = { Members = package.Imports }
-                    let aliases0, imports0 = buildContext importSyntax
-                    let imports = Map.add reference AllNames imports0
-                    let aliases = Map.add package.Name reference aliases0
-                    let records = ref Map.empty
-                    let functions = ref Map.empty
+            let syntaxFor reference =
+                if reference = mainKey then
+                    mainSyntax
+                else
+                    let package = packages.[reference]
 
-                    for declaration in package.UserFunctions do
-                        if not declaration.TypeParameters.IsEmpty then
-                            validateParameters declaration.Name declaration.Span declaration.TypeParameters
+                    match package.Module with
+                    | Some moduleInfo -> moduleInfo.Syntax
+                    | None -> { Members = package.Imports }
 
-                            functions.Value <-
-                                Map.add
-                                    declaration.Name
-                                    { BaseName = declaration.Name
-                                      Parameters = declaration.TypeParameters
-                                      Declaration = declaration
-                                      Owner = reference }
-                                    functions.Value
+            enqueue mainKey
 
-                    for KeyValue(_, declaration) in package.Records do
-                        if not declaration.TypeParameters.IsEmpty then
-                            validateParameters declaration.Name declaration.Span declaration.TypeParameters
+            for KeyValue(reference, _) in packages do
+                if not (WasmPackages.isBuiltin reference) then
+                    enqueue reference
 
-                            records.Value <-
-                                Map.add
-                                    declaration.Name
-                                    { BaseName = declaration.Name
-                                      Parameters = declaration.TypeParameters
-                                      Declaration = declaration
-                                      Owner = reference
-                                      Kind = NormalRecord }
-                                    records.Value
+            while pending.Count > 0 do
+                let aliases, imports = buildContext (syntaxFor (pending.Dequeue()))
 
-                    for KeyValue(_, declaration) in package.Errors do
-                        if not declaration.TypeParameters.IsEmpty then
-                            validateParameters declaration.Name declaration.Span declaration.TypeParameters
+                for KeyValue(reference, _) in imports do
+                    if packages.ContainsKey reference then
+                        enqueue reference
 
-                            records.Value <-
-                                Map.add
-                                    declaration.Name
-                                    { BaseName = declaration.Name
-                                      Parameters = declaration.TypeParameters
-                                      Declaration = declaration
-                                      Owner = reference
-                                      Kind = ErrorRecord }
-                                    records.Value
+                for KeyValue(_, reference) in aliases do
+                    if packages.ContainsKey reference then
+                        enqueue reference
 
-                    for KeyValue(_, declaration) in package.Variants do
-                        if not declaration.TypeParameters.IsEmpty then
-                            fail "E204" "Generic variant declarations are not supported yet" declaration.Span.Start
+            active
 
-                    addUnit reference importSyntax aliases imports records.Value functions.Value
+        let activePackages =
+            packages
+            |> Map.toList
+            |> List.filter (fun (reference, _) -> activeReferences.Contains reference)
+
+        for reference, package in activePackages do
+            match package.Module with
+            | Some moduleInfo ->
+                let aliases, imports = buildContext moduleInfo.Syntax
+                let imports = Map.add reference AllNames imports
+
+                let records, functions =
+                    collectSyntax reference moduleInfo.Syntax Map.empty Map.empty
+
+                addUnit reference moduleInfo.Syntax aliases imports records functions
+            | None ->
+                let importSyntax = { Members = package.Imports }
+                let aliases0, imports0 = buildContext importSyntax
+                let imports = Map.add reference AllNames imports0
+                let aliases = Map.add package.Name reference aliases0
+                let records = ref Map.empty
+                let functions = ref Map.empty
+
+                for declaration in package.UserFunctions do
+                    if not declaration.TypeParameters.IsEmpty then
+                        validateParameters declaration.Name declaration.Span declaration.TypeParameters
+
+                        functions.Value <-
+                            Map.add
+                                declaration.Name
+                                { BaseName = declaration.Name
+                                  Parameters = declaration.TypeParameters
+                                  Declaration = declaration
+                                  Owner = reference }
+                                functions.Value
+
+                for KeyValue(_, declaration) in package.Records do
+                    if not declaration.TypeParameters.IsEmpty then
+                        validateParameters declaration.Name declaration.Span declaration.TypeParameters
+
+                        records.Value <-
+                            Map.add
+                                declaration.Name
+                                { BaseName = declaration.Name
+                                  Parameters = declaration.TypeParameters
+                                  Declaration = declaration
+                                  Owner = reference
+                                  Kind = NormalRecord }
+                                records.Value
+
+                for KeyValue(_, declaration) in package.Errors do
+                    if not declaration.TypeParameters.IsEmpty then
+                        validateParameters declaration.Name declaration.Span declaration.TypeParameters
+
+                        records.Value <-
+                            Map.add
+                                declaration.Name
+                                { BaseName = declaration.Name
+                                  Parameters = declaration.TypeParameters
+                                  Declaration = declaration
+                                  Owner = reference
+                                  Kind = ErrorRecord }
+                                records.Value
+
+                for KeyValue(_, declaration) in package.Variants do
+                    if not declaration.TypeParameters.IsEmpty then
+                        fail "E204" "Generic variant declarations are not supported yet" declaration.Span.Start
+
+                addUnit reference importSyntax aliases imports records.Value functions.Value
 
         if
             not (
@@ -332,7 +383,16 @@ module Generics =
                 |> Seq.exists (fun unit -> not unit.LocalRecords.IsEmpty || not unit.LocalFunctions.IsEmpty)
             )
         then
-            raise NoGenericDeclarations
+            let retainedPackages =
+                packages
+                |> Map.filter (fun reference package ->
+                    not (
+                        WasmPackages.isBuiltin reference
+                        && hasGenericDeclarations package
+                        && not (activeReferences.Contains reference)
+                    ))
+
+            raise (NoGenericDeclarations retainedPackages)
 
         let generated = Dictionary<string, ResizeArray<TopLevel>>(StringComparer.Ordinal)
         let recordSpecs = Dictionary<string, string>(StringComparer.Ordinal)
@@ -1047,111 +1107,122 @@ module Generics =
 
         let rewrittenMain = rewriteSyntax mainKey mainSyntax
 
-        let rewrittenPackages =
+        let rewrittenActivePackages =
             packages
+            |> Map.filter (fun reference _ -> activeReferences.Contains reference)
             |> Map.map (fun reference package ->
-                if WasmPackages.isBuiltin reference then
-                    package
-                else
-                    match package.Module with
-                    | Some moduleInfo ->
-                        let syntax = rewriteSyntax reference moduleInfo.Syntax
+                match package.Module with
+                | Some moduleInfo ->
+                    let syntax = rewriteSyntax reference moduleInfo.Syntax
 
-                        { package with
-                            Module = Some { moduleInfo with Syntax = syntax }
-                            UserFunctions =
-                                syntax.Members
-                                |> List.choose (function
-                                    | Function declaration -> Some declaration
-                                    | _ -> None)
-                            Records =
-                                syntax.Members
-                                |> List.choose (function
-                                    | Record declaration -> Some(declaration.Name, declaration)
-                                    | _ -> None)
-                                |> Map.ofList
-                            Errors =
-                                syntax.Members
-                                |> List.choose (function
-                                    | ErrorDeclaration declaration -> Some(declaration.Name, declaration)
-                                    | _ -> None)
-                                |> Map.ofList
-                            Enums =
-                                syntax.Members
-                                |> List.choose (function
-                                    | Enum declaration -> Some(declaration.Name, declaration.Cases)
-                                    | _ -> None)
-                                |> Map.ofList
-                            Variants =
-                                syntax.Members
-                                |> List.choose (function
-                                    | Variant declaration -> Some(declaration.Name, declaration)
-                                    | _ -> None)
-                                |> Map.ofList }
-                    | None ->
-                        let unit = unitOf reference
-
-                        let functions =
-                            package.UserFunctions
-                            |> List.choose (function
-                                | declaration when not declaration.TypeParameters.IsEmpty -> None
-                                | declaration -> Some(rewriteFunctionDeclaration Map.empty unit declaration))
-
-                        let generatedMembers = generatedFor reference
-
-                        let generatedFunctions =
-                            generatedMembers
+                    { package with
+                        Module = Some { moduleInfo with Syntax = syntax }
+                        UserFunctions =
+                            syntax.Members
                             |> List.choose (function
                                 | Function declaration -> Some declaration
                                 | _ -> None)
-
-                        let records =
-                            package.Records
-                            |> Map.toList
-                            |> List.choose (fun (_, declaration) ->
-                                if declaration.TypeParameters.IsEmpty then
-                                    let rewritten = rewriteRecordDeclaration Map.empty unit declaration
-                                    Some(rewritten.Name, rewritten)
-                                else
-                                    None)
-
-                        let generatedRecords =
-                            generatedMembers
+                        Records =
+                            syntax.Members
                             |> List.choose (function
                                 | Record declaration -> Some(declaration.Name, declaration)
                                 | _ -> None)
-
-                        let errors =
-                            package.Errors
-                            |> Map.toList
-                            |> List.choose (fun (_, declaration) ->
-                                if declaration.TypeParameters.IsEmpty then
-                                    let rewritten = rewriteRecordDeclaration Map.empty unit declaration
-                                    Some(rewritten.Name, rewritten)
-                                else
-                                    None)
-
-                        let generatedErrors =
-                            generatedMembers
+                            |> Map.ofList
+                        Errors =
+                            syntax.Members
                             |> List.choose (function
                                 | ErrorDeclaration declaration -> Some(declaration.Name, declaration)
                                 | _ -> None)
+                            |> Map.ofList
+                        Enums =
+                            syntax.Members
+                            |> List.choose (function
+                                | Enum declaration -> Some(declaration.Name, declaration.Cases)
+                                | _ -> None)
+                            |> Map.ofList
+                        Variants =
+                            syntax.Members
+                            |> List.choose (function
+                                | Variant declaration -> Some(declaration.Name, declaration)
+                                | _ -> None)
+                            |> Map.ofList }
+                | None ->
+                    let unit = unitOf reference
 
-                        let variants =
-                            package.Variants
-                            |> Map.toList
-                            |> List.choose (fun (_, declaration) ->
-                                if declaration.TypeParameters.IsEmpty then
-                                    let rewritten = rewriteVariantDeclaration Map.empty unit declaration
-                                    Some(rewritten.Name, rewritten)
-                                else
-                                    None)
+                    let functions =
+                        package.UserFunctions
+                        |> List.choose (function
+                            | declaration when not declaration.TypeParameters.IsEmpty -> None
+                            | declaration -> Some(rewriteFunctionDeclaration Map.empty unit declaration))
 
-                        { package with
-                            UserFunctions = functions @ generatedFunctions
-                            Records = Map.ofList (records @ generatedRecords)
-                            Errors = Map.ofList (errors @ generatedErrors)
-                            Variants = Map.ofList variants })
+                    let generatedMembers = generatedFor reference
+
+                    let generatedFunctions =
+                        generatedMembers
+                        |> List.choose (function
+                            | Function declaration -> Some declaration
+                            | _ -> None)
+
+                    let records =
+                        package.Records
+                        |> Map.toList
+                        |> List.choose (fun (_, declaration) ->
+                            if declaration.TypeParameters.IsEmpty then
+                                let rewritten = rewriteRecordDeclaration Map.empty unit declaration
+                                Some(rewritten.Name, rewritten)
+                            else
+                                None)
+
+                    let generatedRecords =
+                        generatedMembers
+                        |> List.choose (function
+                            | Record declaration -> Some(declaration.Name, declaration)
+                            | _ -> None)
+
+                    let errors =
+                        package.Errors
+                        |> Map.toList
+                        |> List.choose (fun (_, declaration) ->
+                            if declaration.TypeParameters.IsEmpty then
+                                let rewritten = rewriteRecordDeclaration Map.empty unit declaration
+                                Some(rewritten.Name, rewritten)
+                            else
+                                None)
+
+                    let generatedErrors =
+                        generatedMembers
+                        |> List.choose (function
+                            | ErrorDeclaration declaration -> Some(declaration.Name, declaration)
+                            | _ -> None)
+
+                    let variants =
+                        package.Variants
+                        |> Map.toList
+                        |> List.choose (fun (_, declaration) ->
+                            if declaration.TypeParameters.IsEmpty then
+                                let rewritten = rewriteVariantDeclaration Map.empty unit declaration
+                                Some(rewritten.Name, rewritten)
+                            else
+                                None)
+
+                    { package with
+                        UserFunctions = functions @ generatedFunctions
+                        Records = Map.ofList (records @ generatedRecords)
+                        Errors = Map.ofList (errors @ generatedErrors)
+                        Variants = Map.ofList variants })
+
+        let rewrittenPackages =
+            packages
+            |> Map.filter (fun reference package ->
+                not (
+                    WasmPackages.isBuiltin reference
+                    && hasGenericDeclarations package
+                    && not (activeReferences.Contains reference)
+                ))
+            |> Map.map (fun reference package ->
+                match Map.tryFind reference rewrittenActivePackages with
+                | Some rewritten -> rewritten
+                | None -> package)
 
         Ok(rewrittenPackages, rewrittenMain)
 
@@ -1163,4 +1234,4 @@ module Generics =
             monomorphizeCore packages mainSyntax
         with
         | GenericError diagnostics -> Error diagnostics
-        | NoGenericDeclarations -> Ok(packages, mainSyntax)
+        | NoGenericDeclarations packages -> Ok(packages, mainSyntax)
