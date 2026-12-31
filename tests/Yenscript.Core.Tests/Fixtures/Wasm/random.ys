@@ -7,15 +7,15 @@ fn main() {
     seedRandom(42);
     const a: float = random();
     const b: float = random();
-    if (a >= 0.0 && a < 1.0 && b >= 0.0 && b < 1.0 && a != b) {
+    if (a >= 0.0 && a < 1.0 && b >= 0.0 && b < 1.0 && !approxEqual(a, b, 0.0)) {
         console:print("random-ok");
     }
     seedRandom(42);
-    if (random() == a && random() == b) {
+    if (approxEqual(random(), a, 0.0) && approxEqual(random(), b, 0.0)) {
         console:print("deterministic");
     }
     seedRandom(43);
-    if (random() != a) {
+    if (!approxEqual(random(), a, 0.0)) {
         console:print("seed-ok");
     }
     seedRandom(7);

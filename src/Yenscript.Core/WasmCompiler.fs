@@ -4128,6 +4128,9 @@ module WasmCompiler =
                     | Float _
                     | Boolean _
                     | Name _ -> true
+                    // E115 applies to the inlining owner, so package functions
+                    // with equality must stay as ordinary calls.
+                    | Binary(("==" | "!="), _, _) -> false
                     | Binary(_, left, right) -> expressionSafe left && expressionSafe right
                     | Unary(_, operand) -> expressionSafe operand
                     | IfExpression(condition, yes, no) ->
@@ -6513,6 +6516,15 @@ module WasmCompiler =
                                 let declarationCode = ResizeArray<WasmInstruction>()
                                 let mutable bodyType = Ty.Void
                                 let mutable rawBodyCode: WasmInstruction list = []
+                                let savedInlineConsts = knownConsts.Value
+
+                                knownConsts.Value <-
+                                    declaration.Parameters
+                                    |> List.fold
+                                        (fun (constants: Map<string, ConstValue>) parameter ->
+                                            Map.remove parameter.Name constants)
+                                        savedInlineConsts
+
                                 inlineDepth <- inlineDepth + 1
 
                                 match inlineResultTarget with
@@ -6575,6 +6587,7 @@ module WasmCompiler =
                                 finally
                                     inlineDepth <- inlineDepth - 1
                                     inlineReturnTypes.Value <- List.tail inlineReturnTypes.Value
+                                    knownConsts.Value <- savedInlineConsts
 
                                     match inlineResultTarget with
                                     | Some _ -> inlineReturnTargets.Value <- List.tail inlineReturnTargets.Value
@@ -6607,7 +6620,9 @@ module WasmCompiler =
                                 let bodyCode =
                                     match inlineResultTarget with
                                     | Some target ->
-                                        [ i32 1; LocalSet target.FlagLocal; i32 0; LocalSet target.ResultLocal ]
+                                        [ i32 1; LocalSet target.FlagLocal ]
+                                        @ zeroValue target.ReturnType
+                                        @ [ LocalSet target.ResultLocal ]
                                         @ [ WhileBlock(
                                                 [ LocalGet target.FlagLocal ],
                                                 bodyCode
@@ -14581,6 +14596,26 @@ module WasmCompiler =
                 |> List.exists (List.exists (fun (_, body) -> containsGlobalAccess body))
             | _ -> false)
 
+    let rec private containsDivision (instructions: WasmInstruction list) =
+        instructions
+        |> List.exists (function
+            | Numeric(_,
+                      (NumericOp.Divide | NumericOp.UnsignedDivide | NumericOp.Remainder | NumericOp.UnsignedRemainder)) ->
+                true
+            | IfBlock(yes, no)
+            | IfValue(_, yes, no) -> containsDivision yes || containsDivision no
+            | WhileBlock(condition, body) -> containsDivision condition || containsDivision body
+            | ForBlock(condition, body, step) ->
+                containsDivision condition || containsDivision body || containsDivision step
+            | NewTable(_, _, elements)
+            | NewManagedTable(_, _, elements) -> elements |> List.exists containsDivision
+            | NewRecord(_, fields)
+            | NewManagedRecord(_, fields) -> fields |> List.exists (fun (_, body) -> containsDivision body)
+            | NewRecordTable(_, _, elements)
+            | NewManagedRecordTable(_, _, elements) ->
+                elements |> List.exists (List.exists (fun (_, body) -> containsDivision body))
+            | _ -> false)
+
     let private pruneUnreachable (moduleFile: WasmModule) =
         let byIndex =
             moduleFile.Functions |> List.map (fun fn -> fn.Index, fn) |> Map.ofList
@@ -14952,7 +14987,20 @@ module WasmCompiler =
                                                             if containsGlobalAccess function'.Body then
                                                                 function'
                                                             else
-                                                                YenForge.optimizeFunction optimization function')
+                                                                let functionOptimization =
+                                                                    match optimization.Level with
+                                                                    | YenForge.OptimizationLevel.O2
+                                                                    | YenForge.OptimizationLevel.O3 when
+                                                                        containsDivision function'.Body
+                                                                        ->
+                                                                        { optimization with
+                                                                            Level =
+                                                                                YenForge.OptimizationLevel.O1 }
+                                                                    | _ -> optimization
+
+                                                                YenForge.optimizeFunction
+                                                                    functionOptimization
+                                                                    function')
                                                         |> List.ofSeq
                                                       EntryPoint = entry.Index
                                                       Exports = exports

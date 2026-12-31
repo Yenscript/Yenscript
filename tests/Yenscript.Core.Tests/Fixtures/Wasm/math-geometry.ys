@@ -6,17 +6,33 @@ from math import *;
 fn main() {
     const a: Vec2 = Vec2 { x: 3.0, y: 4.0 };
     const b: Vec2 = vec2(1.0, 2.0);
-    if (vec2Length(a) == 5.0 && vec2Dot(a, b) == 11.0 && vec2Add(a, b).x == 4.0 && vec2Dot(vec2Normalize(a), vec2Normalize(a)) > 0.99) {
+    const vec2Ok: bool =
+        approxEqual(vec2Length(a), 5.0, 0.0001)
+        && approxEqual(vec2Dot(a, b), 11.0, 0.0001)
+        && approxEqual(vec2Add(a, b).x, 4.0, 0.0001)
+        && vec2Dot(vec2Normalize(a), vec2Normalize(a)) > 0.99;
+
+    if (vec2Ok) {
         console:print("vec2-ok");
     }
     const c: Vec3 = Vec3 { x: 1.0, y: 0.0, z: 0.0 };
     const d: Vec3 = vec3(0.0, 1.0, 0.0);
     const cross: Vec3 = vec3Cross(c, d);
-    if (vec3Length(c) == 1.0 && vec3Dot(c, d) == 0.0 && cross.x == 0.0 && cross.y == 0.0 && cross.z == 1.0) {
+    const vec3Ok: bool =
+        approxEqual(vec3Length(c), 1.0, 0.0001)
+        && approxEqual(vec3Dot(c, d), 0.0, 0.0001)
+        && approxEqual(cross.x, 0.0, 0.0001)
+        && approxEqual(cross.y, 0.0, 0.0001)
+        && approxEqual(cross.z, 1.0, 0.0001);
+
+    if (vec3Ok) {
         console:print("vec3-ok");
     }
     const interpolated: Vec2 = vec2Lerp(a, b, 0.5);
-    if (interpolated.x == 2.0 && interpolated.y == 3.0) {
+    const lerpOk: bool =
+        approxEqual(interpolated.x, 2.0, 0.0001) && approxEqual(interpolated.y, 3.0, 0.0001);
+
+    if (lerpOk) {
         console:print("lerp-ok");
     }
     const qualified: math.Vec2 = Vec2 { x: 1.0, y: 2.0 };
@@ -50,11 +66,19 @@ fn main() {
     const minimum3: Vec3 = vec3Min(vec3(1.0, 5.0, 3.0), vec3(2.0, 3.0, 4.0));
     const maximum3: Vec3 = vec3Max(vec3(1.0, 5.0, 3.0), vec3(2.0, 3.0, 4.0));
     const clamped3: Vec3 = vec3ClampLength(vec3(0.0, 0.0, 5.0), 2.0);
+    const minimumOk: bool =
+        approxEqual(minimum3.x, 1.0, 0.0001)
+        && approxEqual(minimum3.y, 3.0, 0.0001)
+        && approxEqual(minimum3.z, 3.0, 0.0001);
+    const maximumOk: bool =
+        approxEqual(maximum3.x, 2.0, 0.0001)
+        && approxEqual(maximum3.y, 5.0, 0.0001)
+        && approxEqual(maximum3.z, 4.0, 0.0001);
     if (approxEqual(reflected3.y, 1.0, 0.0001)
         && approxEqual(projected.x, 2.0, 0.0001)
         && approxEqual(projected.y, 0.0, 0.0001)
-        && minimum3.x == 1.0 && minimum3.y == 3.0 && minimum3.z == 3.0
-        && maximum3.x == 2.0 && maximum3.y == 5.0 && maximum3.z == 4.0
+        && minimumOk
+        && maximumOk
         && approxEqual(clamped3.z, 2.0, 0.0001)) {
         console:print("vec3-extra-ok");
     }
@@ -67,16 +91,26 @@ fn main() {
     const fourLerp: Vec4 = vec4Lerp(vec4(0.0, 0.0, 0.0, 0.0), vec4(2.0, 4.0, 6.0, 8.0), 0.5);
     const projected4: Vec3 = vec4PerspectiveDivide(vec4(4.0, 6.0, 8.0, 2.0));
     const zeroDivide: Vec3 = vec4PerspectiveDivide(vec4(1.0, 1.0, 1.0, 0.0));
-    if (fourSum.x == 2.0 && fourSum.w == 2.0
-        && fourSub.x == 0.0 && fourSub.w == 0.0
-        && fourScaled.x == 2.0 && fourScaled.w == 2.0
-        && vec4Dot(fourA, fourB) == 15.0
-        && vec4LengthSquared(fourA) == 15.0
+    const vec4SumOk: bool =
+        approxEqual(fourSum.x, 2.0, 0.0001)
+        && approxEqual(fourSum.w, 2.0, 0.0001)
+        && approxEqual(fourSub.x, 0.0, 0.0001)
+        && approxEqual(fourSub.w, 0.0, 0.0001)
+        && approxEqual(fourScaled.x, 2.0, 0.0001)
+        && approxEqual(fourScaled.w, 2.0, 0.0001)
+        && approxEqual(vec4Dot(fourA, fourB), 15.0, 0.0001)
+        && approxEqual(vec4LengthSquared(fourA), 15.0, 0.0001)
         && approxEqual(vec4Length(vec4Normalize(fourA)), 1.0, 0.0001)
-        && fourLerp.x == 1.0 && fourLerp.w == 4.0
-        && vec4ToVec3(fourA).z == 3.0
-        && projected4.x == 2.0 && projected4.y == 3.0 && projected4.z == 4.0
-        && zeroDivide.x == 0.0 && zeroDivide.z == 0.0) {
+        && approxEqual(fourLerp.x, 1.0, 0.0001)
+        && approxEqual(fourLerp.w, 4.0, 0.0001);
+    const vec4ProjectedOk: bool =
+        approxEqual(vec4ToVec3(fourA).z, 3.0, 0.0001)
+        && approxEqual(projected4.x, 2.0, 0.0001)
+        && approxEqual(projected4.y, 3.0, 0.0001)
+        && approxEqual(projected4.z, 4.0, 0.0001)
+        && approxEqual(zeroDivide.x, 0.0, 0.0001)
+        && approxEqual(zeroDivide.z, 0.0, 0.0001);
+    if (vec4SumOk && vec4ProjectedOk) {
         console:print("vec4-ok");
     }
 
@@ -92,20 +126,34 @@ fn main() {
     const orthoCenter: Vec3 = mat4TransformPoint(mat4Ortho(-1.0, 1.0, -1.0, 1.0, 0.0, 10.0), vec3(0.0, 0.0, -5.0));
     const perspective: Mat4 = mat4Perspective(pi() * 0.5, 1.0, 1.0, 100.0);
     const product: Mat4 = mat4Mul(identity, translation);
-    if (moved.x == 2.0 && moved.y == 3.0 && moved.z == 4.0
-        && direction.x == 1.0 && direction.y == 1.0 && direction.z == 1.0
-        && transformed4.x == 2.0 && transformed4.y == 3.0 && transformed4.z == 4.0 && transformed4.w == 1.0
-        && transposed.r0.w == 0.0 && transposed.r3.x == 1.0
-        && product.r0.w == 1.0 && product.r1.w == 2.0 && product.r2.w == 3.0
-        && mat4Scale(vec3(2.0, 3.0, 4.0)).r0.x == 2.0
-        && mat4ScaleUniform(3.0).r2.z == 3.0
+    const mat4PointOk: bool =
+        approxEqual(moved.x, 2.0, 0.0001)
+        && approxEqual(moved.y, 3.0, 0.0001)
+        && approxEqual(moved.z, 4.0, 0.0001)
+        && approxEqual(direction.x, 1.0, 0.0001)
+        && approxEqual(direction.y, 1.0, 0.0001)
+        && approxEqual(direction.z, 1.0, 0.0001)
+        && approxEqual(transformed4.x, 2.0, 0.0001)
+        && approxEqual(transformed4.y, 3.0, 0.0001)
+        && approxEqual(transformed4.z, 4.0, 0.0001)
+        && approxEqual(transformed4.w, 1.0, 0.0001);
+    const mat4MatrixOk: bool =
+        approxEqual(transposed.r0.w, 0.0, 0.0001)
+        && approxEqual(transposed.r3.x, 1.0, 0.0001)
+        && approxEqual(product.r0.w, 1.0, 0.0001)
+        && approxEqual(product.r1.w, 2.0, 0.0001)
+        && approxEqual(product.r2.w, 3.0, 0.0001)
+        && approxEqual(mat4Scale(vec3(2.0, 3.0, 4.0)).r0.x, 2.0, 0.0001)
+        && approxEqual(mat4ScaleUniform(3.0).r2.z, 3.0, 0.0001)
+        && approxEqual(mat4Zero().r3.w, 0.0, 0.0001)
+        && approxEqual(perspective.r3.z, -1.0, 0.0001);
+    if (mat4PointOk
+        && mat4MatrixOk
         && approxEqual(rotatedX.z, 1.0, 0.0001)
         && approxEqual(rotatedY.x, 1.0, 0.0001)
         && approxEqual(rotatedZ.y, 1.0, 0.0001)
-        && mat4Zero().r3.w == 0.0
         && approxEqual(orthoCenter.z, 0.0, 0.0001)
-        && approxEqual(perspective.r1.y, 1.0, 0.0001)
-        && perspective.r3.z == -1.0) {
+        && approxEqual(perspective.r1.y, 1.0, 0.0001)) {
         console:print("mat4-ok");
     }
 

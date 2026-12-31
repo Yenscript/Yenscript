@@ -2,6 +2,8 @@ using package system;
 from system import *;
 using package collections;
 from collections import *;
+using package math;
+from math import *;
 
 fn intValue(value: result<int, EmptyCollection>): int {
     if (value:IsOk()) {
@@ -36,7 +38,9 @@ fn main() {
     const floats: table<float> = {};
     pushFloat(floats, 1.5);
     pushFloat(floats, 2.5);
-    if (floatValue(peekFloat(floats)) == 2.5 && floatValue(popFloat(floats)) == 2.5 && floatValue(popFloat(floats)) == 1.5) {
+    if (approxEqual(floatValue(peekFloat(floats)), 2.5, 0.0001)
+        && approxEqual(floatValue(popFloat(floats)), 2.5, 0.0001)
+        && approxEqual(floatValue(popFloat(floats)), 1.5, 0.0001)) {
         console:print("float-stack-ok");
     }
 
@@ -101,11 +105,11 @@ fn main() {
     dequePushBackFloat(floatDeque, 2.5);
     dequePushFrontFloat(floatDeque, 0.5);
     if (dequeLengthFloat(floatDeque) == 3
-        && floatValue(dequePeekFrontFloat(floatDeque)) == 0.5
-        && floatValue(dequePeekBackFloat(floatDeque)) == 2.5
-        && floatValue(dequePopFrontFloat(floatDeque)) == 0.5
-        && floatValue(dequePopBackFloat(floatDeque)) == 2.5
-        && floatValue(dequePopFrontFloat(floatDeque)) == 1.5
+        && approxEqual(floatValue(dequePeekFrontFloat(floatDeque)), 0.5, 0.0001)
+        && approxEqual(floatValue(dequePeekBackFloat(floatDeque)), 2.5, 0.0001)
+        && approxEqual(floatValue(dequePopFrontFloat(floatDeque)), 0.5, 0.0001)
+        && approxEqual(floatValue(dequePopBackFloat(floatDeque)), 2.5, 0.0001)
+        && approxEqual(floatValue(dequePopFrontFloat(floatDeque)), 1.5, 0.0001)
         && dequeLengthFloat(floatDeque) == 0) {
         console:print("float-deque-ok");
     }

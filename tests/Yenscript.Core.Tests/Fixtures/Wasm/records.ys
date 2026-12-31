@@ -1,5 +1,7 @@
 using package system;
 from system import *;
+using package math;
+from math import *;
 
 record Vec2 { x: float; y: float; }
 record Particle { pos: Vec2; vel: Vec2; alive: bool; }
@@ -15,13 +17,13 @@ fn main() {
     const a: Vec2 = Vec2 { x: 1.0, y: 2.0 };
     const b: Vec2 = a;
     b.x = 9.0;
-    if (a.x == 1.0 && b.x == 9.0) { console:print("value-ok"); }
+    if (approxEqual(a.x, 1.0, 0.0001) && approxEqual(b.x, 9.0, 0.0001)) { console:print("value-ok"); }
     if (a == Vec2 { x: 1.0, y: 2.0 }) { console:print("eq-ok"); }
     if (a != b) { console:print("neq-ok"); }
 
     const p: Particle = Particle { pos: Vec2 { x: 0.0, y: 0.0 }, vel: Vec2 { x: 1.0, y: -1.0 }, alive: true };
     const moved: Particle = move(p, 2.0);
-    if (moved.pos.x == 2.0 && moved.pos.y == -2.0 && p.pos.x == 0.0) { console:print("copy-arg-ok"); }
+    if (approxEqual(moved.pos.x, 2.0, 0.0001) && approxEqual(moved.pos.y, -2.0, 0.0001) && approxEqual(p.pos.x, 0.0, 0.0001)) { console:print("copy-arg-ok"); }
 
     const particles: table<Particle> = {
         Particle { pos: Vec2 { x: 0.0, y: 0.0 }, vel: Vec2 { x: 1.0, y: 0.0 }, alive: true },
@@ -30,20 +32,17 @@ fn main() {
     if (particles.Length == 2) { console:print("len-ok"); }
     const first: Particle = particles:Get(0);
     first.pos.x = 100.0;
-    if (particles:Get(0).pos.x == 0.0) { console:print("get-copy-ok"); }
+    if (approxEqual(particles:Get(0).pos.x, 0.0, 0.0001)) { console:print("get-copy-ok"); }
     particles:Set(1, first);
-    if (particles:Get(1).pos.x == 100.0) { console:print("set-ok"); }
+    if (approxEqual(particles:Get(1).pos.x, 100.0, 0.0001)) { console:print("set-ok"); }
 
     const entities: table<int> = {0, 1};
     const positions: table<Vec2> = { Vec2 { x: 0.0, y: 0.0 }, Vec2 { x: 3.0, y: 4.0 } };
     const velocities: table<Vec2> = { Vec2 { x: 1.0, y: 1.0 }, Vec2 { x: -1.0, y: 0.0 } };
     for (var i: int = 0; i < entities.Length; i++) {
-        const pos: Vec2 = positions:Get(i);
-        const vel: Vec2 = velocities:Get(i);
-        pos.x = pos.x + vel.x;
-        pos.y = pos.y + vel.y;
-        positions:Set(i, pos);
+        positions:GetView(i).x = positions:GetView(i).x + velocities:GetView(i).x;
+        positions:GetView(i).y = positions:GetView(i).y + velocities:GetView(i).y;
     }
-    if (positions:Get(0).x == 1.0 && positions:Get(1).x == 2.0) { console:print("ecs-ok"); }
+    if (approxEqual(positions:Get(0).x, 1.0, 0.0001) && approxEqual(positions:Get(1).x, 2.0, 0.0001)) { console:print("ecs-ok"); }
     console:print(convert:floatToString(positions:Get(1).y));
 }

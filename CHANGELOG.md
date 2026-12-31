@@ -22,6 +22,17 @@ compiler; see [roadmap.md](roadmap.md).
 - A pre-lowering syntax-depth check now runs before recursive analyses, so a long
   operator chain reports `E206` instead of overflowing the process stack. The
   documented lowering guard now matches the actual limit of 32.
+- Fixed local-function inlining so parameter and local names correctly shadow
+  global constants during constant folding. Inline return targets now use a
+  zero value of the result's actual type, preventing invalid WAT for
+  float-returning helpers.
+- Package functions whose bodies use equality are no longer inlined into the
+  main-function E115 scope, and functions containing division fall back to O1
+  instead of running the SSA value-numbering phase. This avoids invalid stack
+  code in loop-heavy numeric helpers such as the `math` series functions.
+- Refreshed the pinned WAT/WASM baseline and updated the affected integration
+  fixtures for strict float equality, record-copy rules, and the current trap
+  source mapping.
 - Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
   mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
   `int(value)` conversions.
