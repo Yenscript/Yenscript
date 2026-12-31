@@ -163,7 +163,10 @@ fn main() {
     let ``extended type queries reject invalid types and missing variant fields`` () =
         expectCode "E105" "fn main() { const x: string = #variantCases(int); }"
         expectCode "E105" "fn main() { const x: string = #unitBase(int); }"
-        expectCode "E105" "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #fields(Choice); }"
+
+        expectCode
+            "E105"
+            "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #fields(Choice); }"
 
         expectCode
             "E106"
