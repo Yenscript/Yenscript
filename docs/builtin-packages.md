@@ -520,6 +520,14 @@ A byte buffer is an ordinary `table<int>` whose elements must be in `0..255`.
 | `hexDecode(value)` | `(value: string): result<string, EncodingError>` | Decodes hexadecimal (upper or lower case); returns `EncodingError` for odd length or invalid digits |
 | `base64Encode(value)` | `(value: string): string` | Standard padded base64 encoding |
 | `base64Decode(value)` | `(value: string): result<string, EncodingError>` | Strict padded base64 decoding; returns `EncodingError` for invalid length, characters, or padding |
+| `utf8IsValid(bytes)` | `(bytes: table<int>): bool` | True when every entry is a byte and the buffer is valid UTF-8 |
+| `utf8CodePointCount(bytes)` | `(bytes: table<int>): result<int, EncodingError>` | Number of Unicode scalar values in valid UTF-8 bytes |
+| `utf8CodePoints(bytes)` | `(bytes: table<int>): result<table<int>, EncodingError>` | Decode valid UTF-8 bytes into Unicode scalar values |
+| `utf8CodePointAt(bytes, byteIndex)` | `(bytes: table<int>, byteIndex: int): result<int, EncodingError>` | Decode the scalar starting at a leading-byte offset |
+| `utf8CodePointByteIndex(bytes, codePointIndex)` | `(bytes: table<int>, codePointIndex: int): result<int, EncodingError>` | Byte offset of a scalar index; the count itself maps to the byte length |
+| `utf8EncodeCodePoint(codePoint)` | `(codePoint: int): result<table<int>, EncodingError>` | Encode one Unicode scalar value as UTF-8 bytes |
+| `utf8EncodeCodePoints(points)` | `(points: table<int>): result<table<int>, EncodingError>` | Encode scalar values into a new UTF-8 byte table |
+| `utf8AppendCodePoint(buffer, codePoint)` | `(buffer: table<int>, codePoint: int): result<bool, EncodingError>` | Validate and append one scalar encoded as UTF-8 |
 
 Byte-buffer operations return `EncodingError { index, value }` for invalid values.
 `utf8Decode` rejects overlong forms, surrogates, values above `U+10FFFF`, and
@@ -527,6 +535,14 @@ malformed continuation bytes. Hex and base64 decoding return raw bytes as string
 use `utf8Decode` if the result must be validated as UTF-8. Use `IsOk()`/
 `Unwrap()` or `IsErr()`/`UnwrapErr()` to handle these results (the required
 result-handling diagnostics still apply).
+
+The codepoint APIs reject surrogate values (`U+D800..U+DFFF`) and values above
+`U+10FFFF`; `utf8EncodeCodePoint` reports the invalid scalar as `value` with
+`index = 0`, while `utf8EncodeCodePoints` reports its table index. For
+`utf8CodePointAt`, an out-of-range offset or continuation byte is reported with
+the byte offset and byte value. `utf8CodePointByteIndex` reports an invalid
+codepoint index with `value = 0`; malformed UTF-8 for any codepoint API reports
+the byte offset and byte value where validation failed.
 
 ```yenscript
 using package system;
@@ -574,9 +590,27 @@ out-of-range input.
 | `replace(value, search, replacement)` | `(string, string, string): result<string, TextPatternError>` | Replace all non-overlapping matches; empty search returns `TextPatternError` |
 | `charCount(value)` | `(string): result<int, TextUtf8Error>` | Number of UTF-8 codepoints; invalid UTF-8 returns `TextUtf8Error` |
 | `codePointAt(value, byteIndex)` | `(string, int): result<int, TextCodePointError>` | Decode the codepoint starting at a leading byte; invalid input returns `TextCodePointError` |
+| `codePointCount(value)` | `(string): result<int, TextUtf8Error>` | Alias of `charCount` for Unicode scalar values |
+| `codePoints(value)` | `(string): result<table<int>, TextUtf8Error>` | Decode all Unicode scalar values into a table |
+| `fromCodePoints(points)` | `(table<int>): result<string, TextCodePointError>` | Validate and encode scalar values as UTF-8 |
+| `codePointByteIndex(value, codePointIndex)` | `(string, int): result<int, TextCodePointError>` | Byte offset of a scalar index; the count itself maps to the byte length |
+| `charAt(value, codePointIndex)` | `(string, int): result<string, TextCodePointError>` | Return the single codepoint at a scalar index |
+| `sliceCodePoints(value, start, end)` | `(string, int, int): result<string, TextCodePointError>` | Copy scalar range `[start, end)` |
+| `reverse(value)` | `(string): result<string, TextUtf8Error>` | Reverse Unicode scalar values, preserving each codepoint's bytes |
+| `isValidUtf8(value)` | `(string): bool` | True when the string is valid UTF-8 |
+| `isAscii(value)` | `(string): bool` | True when all bytes are below `0x80` |
+| `isUnicodeWhitespace(codePoint)` | `(int): bool` | Test the Unicode `White_Space` property |
+| `trimUnicode(value)`, `trimStartUnicode(value)`, `trimEndUnicode(value)` | `(string): result<string, TextUtf8Error>` | Strip Unicode `White_Space` codepoints rather than ASCII bytes only |
 
-UTF-8 validation for complete byte buffers is in `encoding:utf8Decode`;
-`text` does not perform Unicode case folding or grapheme segmentation.
+UTF-8 validation for complete byte buffers is in `encoding:utf8Decode` and
+`encoding:utf8IsValid`. Codepoint indices count Unicode scalar values, not
+grapheme clusters. `fromCodePoints` reports the invalid scalar as `value` and
+its table position as `index`; scalar-index operations report an out-of-range
+index with `value = 0`, while malformed UTF-8 reports the byte offset and byte
+value. The existing `trim` helpers strip ASCII whitespace; the Unicode variants
+use the `White_Space` property. `text` still does not perform Unicode case
+folding, normalization, or grapheme segmentation; `toLowerAscii` and
+`toUpperAscii` remain ASCII-only.
 
 ## `collections`
 

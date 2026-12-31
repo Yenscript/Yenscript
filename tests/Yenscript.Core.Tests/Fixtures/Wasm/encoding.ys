@@ -16,6 +16,20 @@ fn mustAppend(value: result<bool, EncodingError>): void {
     }
 }
 
+fn codePointsValue(value: result<table<int>, EncodingError>): table<int> {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return {};
+}
+
+fn codePointIntValue(value: result<int, EncodingError>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return -1;
+}
+
 fn main() {
     if (strings:byteAt("Yen", 0) == 89 && strings:byteAt("Yen", 2) == 110) {
         console:print("byte-at-ok");
@@ -58,5 +72,34 @@ fn main() {
     }
     if (textValue(base64Decode(base64Encode("Привет"))) == "Привет" && textValue(hexDecode(hexEncode("Привет"))) == "Привет") {
         console:print("unicode-roundtrip-ok");
+    }
+    const mixed: table<int> = bytesFromString("A😀");
+    const mixedPoints: table<int> = codePointsValue(utf8CodePoints(mixed));
+    if (codePointIntValue(utf8CodePointCount(mixed)) == 2
+        && mixedPoints.Length == 2 && mixedPoints:Get(0) == 65 && mixedPoints:Get(1) == 128512
+        && codePointIntValue(utf8CodePointAt(mixed, 1)) == 128512
+        && codePointIntValue(utf8CodePointByteIndex(mixed, 1)) == 1
+        && codePointIntValue(utf8CodePointByteIndex(mixed, 2)) == 5
+        && utf8IsValid(mixed) && !utf8IsValid({255})
+        && bytesEqual(codePointsValue(utf8EncodeCodePoint(128512)), bytesFromString("😀"))
+        && bytesEqual(codePointsValue(utf8EncodeCodePoints({65, 128512})), mixed)) {
+        console:print("utf8-codepoints-ok");
+    }
+    const invalidScalar: result<table<int>, EncodingError> = utf8EncodeCodePoint(55296);
+    const invalidPoints: result<table<int>, EncodingError> = utf8EncodeCodePoints({65, 1114112});
+    if (invalidScalar:IsErr()) {
+        const scalarError: EncodingError = invalidScalar:UnwrapErr();
+        if (invalidPoints:IsErr()) {
+            const pointsError: EncodingError = invalidPoints:UnwrapErr();
+            if (utf8CodePointAt(mixed, 2):IsErr() && scalarError.index == 0 && scalarError.value == 55296 && pointsError.index == 1 && pointsError.value == 1114112) {
+                console:print("utf8-codepoint-errors-ok");
+            }
+        }
+    }
+    const cpBuffer: table<int> = {};
+    const appendedAscii: result<bool, EncodingError> = utf8AppendCodePoint(cpBuffer, 65);
+    const appendedEmoji: result<bool, EncodingError> = utf8AppendCodePoint(cpBuffer, 128512);
+    if (appendedAscii:IsOk() && appendedEmoji:IsOk() && bytesEqual(cpBuffer, mixed)) {
+        console:print("utf8-append-codepoint-ok");
     }
 }

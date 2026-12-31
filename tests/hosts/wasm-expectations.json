@@ -197,6 +197,18 @@
       [
         "print",
         "unicode-roundtrip-ok"
+      ],
+      [
+        "print",
+        "utf8-codepoints-ok"
+      ],
+      [
+        "print",
+        "utf8-codepoint-errors-ok"
+      ],
+      [
+        "print",
+        "utf8-append-codepoint-ok"
       ]
     ],
     "encoding-auto": [
@@ -259,6 +271,34 @@
       [
         "print",
         "utf8-ok"
+      ],
+      [
+        "print",
+        "code-points-ok"
+      ],
+      [
+        "print",
+        "code-point-roundtrip-ok"
+      ],
+      [
+        "print",
+        "scalar-error-ok"
+      ],
+      [
+        "print",
+        "cp-index-ok"
+      ],
+      [
+        "print",
+        "cp-index-error-ok"
+      ],
+      [
+        "print",
+        "unicode-space-ok"
+      ],
+      [
+        "print",
+        "utf8-validation-ok"
       ]
     ],
     "collections": [

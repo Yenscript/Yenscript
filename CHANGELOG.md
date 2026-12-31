@@ -91,6 +91,10 @@ compiler; see [roadmap.md](roadmap.md).
   allows only direct assignment (`name = value`). There is no managed or `.ysp`
   package state. `state` is now a reserved keyword and cannot be used as an
   identifier; top-level names still share one namespace.
+- Byte/codepoint string APIs in `text` and `encoding`: codepoint counts,
+  tables, encoding/decoding, byte offsets, codepoint slicing, UTF-8 validation,
+  reversal, ASCII checks, and Unicode whitespace classification/trimming.
+  Codepoint encoding rejects surrogate values and values above `U+10FFFF`.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers

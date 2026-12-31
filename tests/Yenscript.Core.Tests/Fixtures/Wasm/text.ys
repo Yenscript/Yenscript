@@ -38,6 +38,34 @@ fn codePointValue(value: result<int, TextCodePointError>): int {
     return 0;
 }
 
+fn utf8TextValue(value: result<string, TextUtf8Error>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn codePointsValue(value: result<table<int>, TextUtf8Error>): table<int> {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return {};
+}
+
+fn codePointStringValue(value: result<string, TextCodePointError>): string {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return "";
+}
+
+fn codePointIndexValue(value: result<int, TextCodePointError>): int {
+    if (value:IsOk()) {
+        return value:Unwrap();
+    }
+    return -1;
+}
+
 fn main() {
     if (trim("  hi \t\n") == "hi") {
         console:print("trim-ok");
@@ -75,5 +103,42 @@ fn main() {
     }
     if (charCountValue(charCount("Привет")) == 6 && charCountValue(charCount("A😀")) == 2 && codePointValue(codePointAt("Привет", 0)) == 1055 && codePointValue(codePointAt("A😀", 1)) == 128512) {
         console:print("utf8-ok");
+    }
+    const points: table<int> = codePointsValue(codePoints("A😀"));
+    if (charCountValue(codePointCount("A😀")) == 2 && points.Length == 2 && points:Get(0) == 65 && points:Get(1) == 128512) {
+        console:print("code-points-ok");
+    }
+    if (codePointStringValue(fromCodePoints({65, 128512})) == "A😀" && utf8TextValue(reverse("A😀")) == "😀A") {
+        console:print("code-point-roundtrip-ok");
+    }
+    const invalid: result<string, TextCodePointError> = fromCodePoints({65, 55296});
+    if (invalid:IsErr()) {
+        const failure: TextCodePointError = invalid:UnwrapErr();
+        if (failure.index == 1 && failure.value == 55296) {
+            console:print("scalar-error-ok");
+        }
+    }
+    if (codePointIndexValue(codePointByteIndex("A😀", 1)) == 1
+        && codePointIndexValue(codePointByteIndex("A😀", 2)) == 5
+        && codePointStringValue(charAt("A😀", 1)) == "😀"
+        && codePointStringValue(sliceCodePoints("A😀B", 1, 2)) == "😀"
+        && codePointStringValue(sliceCodePoints("A😀B", 0, 2)) == "A😀") {
+        console:print("cp-index-ok");
+    }
+    if (charAt("A😀", 2):IsErr()) {
+        console:print("cp-index-error-ok");
+    }
+    const nbsp: string = codePointStringValue(fromCodePoints({160}));
+    const emSpace: string = codePointStringValue(fromCodePoints({8195}));
+    const padded: string = nbsp + "hello" + emSpace;
+    if (isUnicodeWhitespace(160) && isUnicodeWhitespace(8195) && !isUnicodeWhitespace(65)
+        && utf8TextValue(trimUnicode(padded)) == "hello"
+        && utf8TextValue(trimStartUnicode(padded)) == "hello" + emSpace
+        && utf8TextValue(trimEndUnicode(padded)) == nbsp + "hello") {
+        console:print("unicode-space-ok");
+    }
+    const invalidUtf8: string = strings:fromBytes({255});
+    if (isValidUtf8("hello") && !isValidUtf8(invalidUtf8) && isAscii("hello") && !isAscii("Привет")) {
+        console:print("utf8-validation-ok");
     }
 }

@@ -426,3 +426,148 @@ fn _base64DecodeValue(value: string): string {
 fn base64Decode(value: string): result<string, EncodingError> {
     return if (_base64Invalid(value)) err(_base64Error(value)) else ok(_base64DecodeValue(value));
 }
+
+fn _encodingScalar(value: int): bool {
+    return (value >= 0 && value <= 55295) || (value >= 57344 && value <= 1114111);
+}
+
+fn _encodingAppendCodePoint(buffer: table<int>, value: int): void {
+    if (value <= 127) {
+        buffer:Append(value);
+        return;
+    }
+    if (value <= 2047) {
+        buffer:Append(192 + value / 64);
+        buffer:Append(128 + value % 64);
+        return;
+    }
+    if (value <= 65535) {
+        buffer:Append(224 + value / 4096);
+        buffer:Append(128 + (value / 64) % 64);
+        buffer:Append(128 + value % 64);
+        return;
+    }
+    buffer:Append(240 + value / 262144);
+    buffer:Append(128 + (value / 4096) % 64);
+    buffer:Append(128 + (value / 64) % 64);
+    buffer:Append(128 + value % 64);
+}
+
+fn _utf8CodePointValue(bytes: table<int>, index: int): int {
+    const step: int = _utf8SequenceLength(bytes, index);
+    const b0: int = bytes:Get(index);
+    if (step == 1) {
+        return b0;
+    }
+    if (step == 2) {
+        const b1: int = bytes:Get(index + 1);
+        return (b0 % 32) * 64 + (b1 % 64);
+    }
+    if (step == 3) {
+        const b1: int = bytes:Get(index + 1);
+        const b2: int = bytes:Get(index + 2);
+        return (b0 % 16) * 4096 + (b1 % 64) * 64 + (b2 % 64);
+    }
+    const b1: int = bytes:Get(index + 1);
+    const b2: int = bytes:Get(index + 2);
+    const b3: int = bytes:Get(index + 3);
+    return (b0 % 8) * 262144 + (b1 % 64) * 4096 + (b2 % 64) * 64 + (b3 % 64);
+}
+
+fn _utf8CodePointCountValue(bytes: table<int>): int {
+    var i: int = 0;
+    var count: int = 0;
+    while (i < bytes.Length) {
+        i += _utf8SequenceLength(bytes, i);
+        count += 1;
+    }
+    return count;
+}
+
+fn _utf8CodePointsValue(bytes: table<int>): table<int> {
+    const points: table<int> = {};
+    var i: int = 0;
+    while (i < bytes.Length) {
+        points:Append(_utf8CodePointValue(bytes, i));
+        i += _utf8SequenceLength(bytes, i);
+    }
+    return points;
+}
+
+fn _utf8ByteIndexOfCodePoint(bytes: table<int>, codePointIndex: int): int {
+    var byteIndex: int = 0;
+    var current: int = 0;
+    while (byteIndex < bytes.Length && current < codePointIndex) {
+        byteIndex += _utf8SequenceLength(bytes, byteIndex);
+        current += 1;
+    }
+    if (current == codePointIndex) {
+        return byteIndex;
+    }
+    return -1;
+}
+
+fn utf8IsValid(bytes: table<int>): bool {
+    return _encodingUtf8InvalidIndex(bytes) < 0;
+}
+
+fn utf8CodePointCount(bytes: table<int>): result<int, EncodingError> {
+    return if (_encodingUtf8InvalidIndex(bytes) >= 0) err(_encodingUtf8Error(bytes)) else ok(_utf8CodePointCountValue(bytes));
+}
+
+fn utf8CodePoints(bytes: table<int>): result<table<int>, EncodingError> {
+    return if (_encodingUtf8InvalidIndex(bytes) >= 0) err(_encodingUtf8Error(bytes)) else ok(_utf8CodePointsValue(bytes));
+}
+
+fn utf8CodePointAt(bytes: table<int>, byteIndex: int): result<int, EncodingError> {
+    if (_encodingUtf8InvalidIndex(bytes) >= 0) {
+        return err(_encodingUtf8Error(bytes));
+    }
+    if (byteIndex < 0 || byteIndex >= bytes.Length) {
+        return err(EncodingError { index: byteIndex, value: 0 });
+    }
+    if (_utf8SequenceLength(bytes, byteIndex) == 0) {
+        return err(EncodingError { index: byteIndex, value: bytes:Get(byteIndex) });
+    }
+    return ok(_utf8CodePointValue(bytes, byteIndex));
+}
+
+fn utf8CodePointByteIndex(bytes: table<int>, codePointIndex: int): result<int, EncodingError> {
+    if (_encodingUtf8InvalidIndex(bytes) >= 0) {
+        return err(_encodingUtf8Error(bytes));
+    }
+    const byteIndex: int = _utf8ByteIndexOfCodePoint(bytes, codePointIndex);
+    if (byteIndex < 0) {
+        return err(EncodingError { index: codePointIndex, value: 0 });
+    }
+    return ok(byteIndex);
+}
+
+fn utf8EncodeCodePoint(codePoint: int): result<table<int>, EncodingError> {
+    if (!_encodingScalar(codePoint)) {
+        return err(EncodingError { index: 0, value: codePoint });
+    }
+    const result: table<int> = {};
+    _encodingAppendCodePoint(result, codePoint);
+    return ok(result);
+}
+
+fn utf8EncodeCodePoints(points: table<int>): result<table<int>, EncodingError> {
+    const result: table<int> = {};
+    for (var i: int = 0; i < points.Length; i += 1) {
+        const value: int = points:Get(i);
+        if (!_encodingScalar(value)) {
+            return err(EncodingError { index: i, value: value });
+        }
+        _encodingAppendCodePoint(result, value);
+    }
+    return ok(result);
+}
+
+fn utf8AppendCodePoint(buffer: table<int>, codePoint: int): result<bool, EncodingError> {
+    if (!_encodingScalar(codePoint)) {
+        return err(EncodingError { index: buffer.Length, value: codePoint });
+    }
+    _encodingAppendCodePoint(buffer, codePoint);
+    return ok(true);
+}
