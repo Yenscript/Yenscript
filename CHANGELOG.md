@@ -15,9 +15,10 @@ compiler; see [roadmap.md](roadmap.md).
 ### Fixed
 
 - Pinned `FSharp.Core` explicitly for the F# projects so locked package restore
-  no longer depends on which compatible .NET SDK is selected. Also made the
-  module-alias stem handling nullness-safe, fixing the fatal `FS3261` warning
-  under .NET SDK 9.
+  no longer depends on which compatible .NET SDK is selected. SDK-bundled
+  package sources are disabled so the locked content hash is the same on every
+  platform. Also made the module-alias stem handling nullness-safe, fixing the
+  fatal `FS3261` warning under .NET SDK 9.
 - Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
   mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
   `int(value)` conversions.

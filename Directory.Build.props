@@ -4,6 +4,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- SDK-bundled FSharp.Core packages have different content hashes on some platforms.
+         Always resolve packages from the configured NuGet sources. -->
+    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
+    <DisableImplicitLibraryPacksFolder>true</DisableImplicitLibraryPacksFolder>
     <Version>0.1.0</Version>
     <!-- Patched Native AOT/runtime; do not suppress NuGet security auditing. -->
     <RuntimeFrameworkVersion>9.0.23</RuntimeFrameworkVersion>
