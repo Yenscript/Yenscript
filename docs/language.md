@@ -1824,7 +1824,7 @@ package and its line/column in the message; the diagnostic position is reported 
 ## Limits and unsupported features
 
 Nesting is limited to 256 levels in the parser; recursive lowering has a lower
-guard of 48 because its frames are larger. Deeply nested parentheses, blocks, call
+guard of 32 because its frames are larger. Deeply nested parentheses, blocks, call
 arguments, table literals, and `table<...>` types produce `E020`; an expression tree
 that is deep without syntactically nested delimiters (for example a chain of
 hundreds of `+` operators) produces `E206`. A source file may not exceed 4 MiB, and

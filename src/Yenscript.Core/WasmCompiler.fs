@@ -4,6 +4,10 @@ open System.Text
 
 /// Pure typed frontend/lowering pipeline. File access and WABT invocation belong to the host.
 module WasmCompiler =
+    /// Lowering rejects deeper expressions with E206; syntax pre-passes use the
+    /// same limit so malformed inputs cannot exhaust the process stack first.
+    let private MaxLoweringNesting = 32
+
     let private diagnostic code message position : Diagnostic =
         { Severity = Severity.Error
           Code = code
@@ -1953,8 +1957,8 @@ module WasmCompiler =
                 // Lowering frames are larger than parser frames; the effective
                 // recursion ceiling is below the parser's nesting limit so the
                 // guard fires before the process stack is exhausted.
-                if nestDepth.Value > 32 then
-                    abort "E206" ("Nesting depth exceeds the supported limit of " + string 32) position
+                if nestDepth.Value > MaxLoweringNesting then
+                    abort "E206" ("Nesting depth exceeds the supported limit of " + string MaxLoweringNesting) position
 
             let leave () = nestDepth.Value <- nestDepth.Value - 1
 
@@ -14251,108 +14255,115 @@ module WasmCompiler =
             | SliceType inner -> typeRef inner
             | ResultType(ok, error) -> typeRef ok || typeRef error
 
-        let rec expression (expr: Expr) =
-            let check = expression
+        let rec expression depth (expr: Expr) =
+            if depth > MaxLoweringNesting then
+                false
+            else
+                let check = expression (depth + 1)
+                let checkStmt = checkStatement (depth + 1)
 
-            match expr.Kind with
-            | Name name -> name = "aom" || name = "AomHandle"
-            | Integer _
-            | UnsignedInteger _
-            | Float _
-            | Text _
-            | Boolean _
-            | Null -> false
-            | TypeApplication(target, _) -> check target
-            | Member(receiver, _)
-            | Unary(_, receiver) -> check receiver
-            | OptionalMember(receiver, _) -> check receiver
-            | Call(callee, arguments) -> check callee || List.exists check arguments
-            | ColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
-            | OptionalColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
-            | Table elements -> List.exists check elements
-            | Binary(_, left, right) -> check left || check right
-            | Interpolated parts ->
-                parts
-                |> List.exists (function
-                    | HolePart hole -> check hole
-                    | LiteralPart _ -> false)
-            | IfExpression(condition, thenValue, elseValue) -> check condition || check thenValue || check elseValue
-            | SwitchExpression(discriminant, cases, defaultArm) ->
-                check discriminant
-                || (cases
-                    |> List.exists (fun case -> List.exists check case.Values || check case.Arm))
-                || (defaultArm |> Option.exists check)
-            | RecordLiteral(_, fields) -> fields |> List.exists (fun (_, value) -> check value)
-            | Lambda(parameters, body) -> (parameters |> List.exists (snd >> typeRef)) || check body
-            | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
-            | PipeVariant _ -> false
-            | DaoReset(receiver, _) -> check receiver
-            | Coalesce(left, fallback) -> check left || check fallback
-            | OrElseControl(left, body) -> check left || List.exists checkStatement body
-            | ErrorPropagation(inner) -> check inner
-            | RangeSlice(receiver, startIndex, endIndex, _) ->
-                check receiver
-                || (startIndex |> Option.exists check)
-                || (endIndex |> Option.exists check)
-            | LabeledBlock(_, body) -> List.exists checkStatement body
+                match expr.Kind with
+                | Name name -> name = "aom" || name = "AomHandle"
+                | Integer _
+                | UnsignedInteger _
+                | Float _
+                | Text _
+                | Boolean _
+                | Null -> false
+                | TypeApplication(target, _) -> check target
+                | Member(receiver, _)
+                | Unary(_, receiver) -> check receiver
+                | OptionalMember(receiver, _) -> check receiver
+                | Call(callee, arguments) -> check callee || List.exists check arguments
+                | ColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
+                | OptionalColonCall(receiver, _, arguments) -> check receiver || List.exists check arguments
+                | Table elements -> List.exists check elements
+                | Binary(_, left, right) -> check left || check right
+                | Interpolated parts ->
+                    parts
+                    |> List.exists (function
+                        | HolePart hole -> check hole
+                        | LiteralPart _ -> false)
+                | IfExpression(condition, thenValue, elseValue) -> check condition || check thenValue || check elseValue
+                | SwitchExpression(discriminant, cases, defaultArm) ->
+                    check discriminant
+                    || (cases
+                        |> List.exists (fun case -> List.exists check case.Values || check case.Arm))
+                    || (defaultArm |> Option.exists check)
+                | RecordLiteral(_, fields) -> fields |> List.exists (fun (_, value) -> check value)
+                | Lambda(parameters, body) -> (parameters |> List.exists (snd >> typeRef)) || check body
+                | Intrinsic(_, typeArgument, _) -> typeArgument |> Option.exists typeRef
+                | PipeVariant _ -> false
+                | DaoReset(receiver, _) -> check receiver
+                | Coalesce(left, fallback) -> check left || check fallback
+                | OrElseControl(left, body) -> check left || List.exists checkStmt body
+                | ErrorPropagation(inner) -> check inner
+                | RangeSlice(receiver, startIndex, endIndex, _) ->
+                    check receiver
+                    || (startIndex |> Option.exists check)
+                    || (endIndex |> Option.exists check)
+                | LabeledBlock(_, body) -> List.exists checkStmt body
 
-        and checkStatement (s: Statement) =
-            match s.Kind with
-            | StatementKind.Variable(_, typ, initial) -> typeRef typ || (initial |> Option.exists expression)
-            | StatementKind.Constant(_, typ, initial) -> typeRef typ || expression initial
-            | StatementKind.Assignment(target, value)
-            | StatementKind.CompoundAssignment(target, _, value) -> expression target || expression value
-            | StatementKind.ExpressionStatement expr -> expression expr
-            | StatementKind.Defer body -> List.exists checkStatement body
-            | StatementKind.Return(Some expr) -> expression expr
-            | StatementKind.Return None
-            | StatementKind.Break
-            | StatementKind.Continue -> false
-            | StatementKind.BreakLabel(_, value) -> value |> Option.exists expression
-            | StatementKind.ContinueLabel _ -> false
-            | StatementKind.Labeled(_, inner) -> checkStatement inner
-            | StatementKind.If(condition, thenBody, elseBody) ->
-                expression condition
-                || List.exists checkStatement thenBody
-                || List.exists checkStatement elseBody
-            | StatementKind.While(condition, body) -> expression condition || List.exists checkStatement body
-            | StatementKind.For(initial, condition, increment, body) ->
-                checkStatement initial
-                || expression condition
-                || checkStatement increment
-                || List.exists checkStatement body
-            | StatementKind.ForIn(_, itemType, collection, body) ->
-                typeRef itemType || expression collection || List.exists checkStatement body
-            | StatementKind.ForRange(_, startValue, finishValue, _, body) ->
-                expression startValue
-                || expression finishValue
-                || List.exists checkStatement body
-            | StatementKind.DaoWrapped(_, _, inner) -> checkStatement inner
-            | StatementKind.Switch(discriminant, cases, defaultBody) ->
-                expression discriminant
-                || (cases
-                    |> List.exists (fun case ->
-                        List.exists expression case.Values || List.exists checkStatement case.Arm))
-                || (defaultBody |> Option.exists (List.exists checkStatement))
+        and checkStatement depth (s: Statement) =
+            if depth > MaxLoweringNesting then
+                false
+            else
+                let check = expression (depth + 1)
+                let checkStmt = checkStatement (depth + 1)
+
+                match s.Kind with
+                | StatementKind.Variable(_, typ, initial) -> typeRef typ || (initial |> Option.exists check)
+                | StatementKind.Constant(_, typ, initial) -> typeRef typ || check initial
+                | StatementKind.Assignment(target, value)
+                | StatementKind.CompoundAssignment(target, _, value) -> check target || check value
+                | StatementKind.ExpressionStatement expr -> check expr
+                | StatementKind.Defer body -> List.exists checkStmt body
+                | StatementKind.Return(Some expr) -> check expr
+                | StatementKind.Return None
+                | StatementKind.Break
+                | StatementKind.Continue -> false
+                | StatementKind.BreakLabel(_, value) -> value |> Option.exists check
+                | StatementKind.ContinueLabel _ -> false
+                | StatementKind.Labeled(_, inner) -> checkStmt inner
+                | StatementKind.If(condition, thenBody, elseBody) ->
+                    check condition
+                    || List.exists checkStmt thenBody
+                    || List.exists checkStmt elseBody
+                | StatementKind.While(condition, body) -> check condition || List.exists checkStmt body
+                | StatementKind.For(initial, condition, increment, body) ->
+                    checkStmt initial
+                    || check condition
+                    || checkStmt increment
+                    || List.exists checkStmt body
+                | StatementKind.ForIn(_, itemType, collection, body) ->
+                    typeRef itemType || check collection || List.exists checkStmt body
+                | StatementKind.ForRange(_, startValue, finishValue, _, body) ->
+                    check startValue || check finishValue || List.exists checkStmt body
+                | StatementKind.DaoWrapped(_, _, inner) -> checkStmt inner
+                | StatementKind.Switch(discriminant, cases, defaultBody) ->
+                    check discriminant
+                    || (cases
+                        |> List.exists (fun case -> List.exists check case.Values || List.exists checkStmt case.Arm))
+                    || (defaultBody |> Option.exists (List.exists checkStmt))
 
         syntax.Members
         |> List.exists (function
             | Function f ->
                 (f.Parameters |> List.exists (fun parameter -> typeRef parameter.Type))
                 || typeRef f.ReturnType
-                || List.exists checkStatement f.Body
+                || List.exists (checkStatement 0) f.Body
             | Record r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
             | ErrorDeclaration r -> r.Fields |> List.exists (fun (_, typ) -> typeRef typ)
             | Enum _ -> false
             | Variant variant ->
                 variant.Cases
                 |> List.exists (fun case -> case.Fields |> List.exists (fun (_, typ) -> typeRef typ))
-            | State stateDecl -> typeRef stateDecl.Type || expression stateDecl.Initial
+            | State stateDecl -> typeRef stateDecl.Type || expression 0 stateDecl.Initial
             | Unit _ -> false
             | Aspect aspect ->
                 aspect.Advices
-                |> List.exists (fun advice -> List.exists checkStatement advice.Body)
-            | Statement s -> checkStatement s
+                |> List.exists (fun advice -> List.exists (checkStatement 0) advice.Body)
+            | Statement s -> checkStatement 0 s
             | UsingPackage(reference, _, _)
             | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
             | ImportAll(name, _) -> name = "aom" || name = "aom-auto"
