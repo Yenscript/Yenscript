@@ -14240,6 +14240,154 @@ module WasmCompiler =
         { syntax with
             Members = syntax.Members @ importedConstants @ importedAspects @ importedTypes }
 
+    type private SyntaxNestingWork =
+        | CheckExpression of expr: Expr * depth: int
+        | CheckStatement of statement: Statement * depth: int
+
+    /// Checks syntax depth with an explicit work list before recursive analyses.
+    /// This keeps malformed deep ASTs from overflowing the process stack before
+    /// lowering's own E206 guard is reached.
+    let private syntaxNestingViolation (syntax: CompilationUnit) =
+        let work = System.Collections.Generic.Stack<SyntaxNestingWork>()
+
+        let pushExpression expr depth = work.Push(CheckExpression(expr, depth))
+
+        let pushStatement statement depth =
+            work.Push(CheckStatement(statement, depth))
+
+        let pushStatements statements depth =
+            for statement in statements do
+                pushStatement statement depth
+
+        for memberSyntax in syntax.Members do
+            match memberSyntax with
+            | Function functionDecl -> pushStatements functionDecl.Body 0
+            | State stateDecl -> pushExpression stateDecl.Initial 0
+            | Aspect aspect ->
+                for advice in aspect.Advices do
+                    pushStatements advice.Body 0
+            | Statement statement -> pushStatement statement 0
+            | _ -> ()
+
+        let mutable violation: Position option = None
+
+        while work.Count > 0 && violation.IsNone do
+            match work.Pop() with
+            | CheckExpression(expr, depth) ->
+                if depth > MaxLoweringNesting then
+                    violation <- Some expr.Span.Start
+                else
+                    let next = depth + 1
+
+                    match expr.Kind with
+                    | Name _
+                    | Integer _
+                    | UnsignedInteger _
+                    | Float _
+                    | Text _
+                    | Boolean _
+                    | Null
+                    | Intrinsic _
+                    | PipeVariant _ -> ()
+                    | TypeApplication(target, _) -> pushExpression target next
+                    | Member(receiver, _)
+                    | OptionalMember(receiver, _)
+                    | Unary(_, receiver)
+                    | DaoReset(receiver, _) -> pushExpression receiver next
+                    | Call(callee, arguments)
+                    | ColonCall(callee, _, arguments)
+                    | OptionalColonCall(callee, _, arguments) ->
+                        pushExpression callee next
+                        arguments |> List.iter (fun argument -> pushExpression argument next)
+                    | Table elements -> elements |> List.iter (fun element -> pushExpression element next)
+                    | Binary(_, left, right)
+                    | Coalesce(left, right) ->
+                        pushExpression left next
+                        pushExpression right next
+                    | Interpolated parts ->
+                        for part in parts do
+                            match part with
+                            | HolePart hole -> pushExpression hole next
+                            | LiteralPart _ -> ()
+                    | IfExpression(condition, thenValue, elseValue) ->
+                        pushExpression condition next
+                        pushExpression thenValue next
+                        pushExpression elseValue next
+                    | SwitchExpression(discriminant, cases, defaultArm) ->
+                        pushExpression discriminant next
+
+                        for case in cases do
+                            case.Values |> List.iter (fun value -> pushExpression value next)
+                            pushExpression case.Arm next
+
+                        defaultArm |> Option.iter (fun arm -> pushExpression arm next)
+                    | RecordLiteral(_, fields) ->
+                        fields |> List.iter (fun (_, fieldValue) -> pushExpression fieldValue next)
+                    | Lambda(_, body) -> pushExpression body next
+                    | OrElseControl(left, body) ->
+                        pushExpression left next
+                        pushStatements body next
+                    | ErrorPropagation(inner) -> pushExpression inner next
+                    | RangeSlice(receiver, startIndex, endIndex, _) ->
+                        pushExpression receiver next
+                        startIndex |> Option.iter (fun value -> pushExpression value next)
+                        endIndex |> Option.iter (fun value -> pushExpression value next)
+                    | LabeledBlock(_, body) -> pushStatements body next
+
+            | CheckStatement(statement, depth) ->
+                if depth > MaxLoweringNesting then
+                    violation <- Some statement.Span.Start
+                else
+                    let next = depth + 1
+
+                    match statement.Kind with
+                    | StatementKind.Variable(_, _, initial) ->
+                        initial |> Option.iter (fun value -> pushExpression value next)
+                    | StatementKind.Constant(_, _, initial) -> pushExpression initial next
+                    | StatementKind.Assignment(target, value)
+                    | StatementKind.CompoundAssignment(target, _, value) ->
+                        pushExpression target next
+                        pushExpression value next
+                    | StatementKind.ExpressionStatement expr -> pushExpression expr next
+                    | StatementKind.Defer body -> pushStatements body next
+                    | StatementKind.Return(Some expr) -> pushExpression expr next
+                    | StatementKind.Return None
+                    | StatementKind.Break
+                    | StatementKind.Continue
+                    | StatementKind.ContinueLabel _ -> ()
+                    | StatementKind.BreakLabel(_, value) -> value |> Option.iter (fun expr -> pushExpression expr next)
+                    | StatementKind.Labeled(_, inner) -> pushStatement inner next
+                    | StatementKind.If(condition, thenBody, elseBody) ->
+                        pushExpression condition next
+                        pushStatements thenBody next
+                        pushStatements elseBody next
+                    | StatementKind.While(condition, body) ->
+                        pushExpression condition next
+                        pushStatements body next
+                    | StatementKind.For(initial, condition, increment, body) ->
+                        pushStatement initial next
+                        pushExpression condition next
+                        pushStatement increment next
+                        pushStatements body next
+                    | StatementKind.ForIn(_, _, collection, body) ->
+                        pushExpression collection next
+                        pushStatements body next
+                    | StatementKind.ForRange(_, startValue, finishValue, _, body) ->
+                        pushExpression startValue next
+                        pushExpression finishValue next
+                        pushStatements body next
+                    | StatementKind.DaoWrapped(_, _, inner) -> pushStatement inner next
+                    | StatementKind.Switch(discriminant, cases, defaultBody) ->
+                        pushExpression discriminant next
+
+                        for case in cases do
+                            case.Values |> List.iter (fun value -> pushExpression value next)
+                            pushStatements case.Arm next
+
+                        defaultBody |> Option.iter (fun body -> pushStatements body next)
+
+        violation
+
     let rec private syntaxUsesAom (syntax: CompilationUnit) =
         let rec typeRef name =
             match name with
@@ -14525,6 +14673,11 @@ module WasmCompiler =
                         package.Module |> Option.map (fun moduleInfo -> moduleInfo.Syntax))
 
                 let allSyntaxes = syntax :: moduleSyntaxes
+
+                match allSyntaxes |> List.tryPick syntaxNestingViolation with
+                | Some position ->
+                    abort "E206" ("Nesting depth exceeds the supported limit of " + string MaxLoweringNesting) position
+                | None -> ()
 
                 let moduleModes =
                     packages
@@ -15044,7 +15197,10 @@ module WasmCompiler =
                 if not diagnostics.IsEmpty then
                     Error diagnostics
                 else
-                    lowerPackages packages source report optimization)
+                    try
+                        lowerPackages packages source report optimization
+                    with CompilationErrors diagnostics ->
+                        Error diagnostics)
 
     /// Resource limits for untrusted input. They are checked before parsing so
     /// that oversized sources cannot force unbounded work. The values are

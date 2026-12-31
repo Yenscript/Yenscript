@@ -19,9 +19,9 @@ compiler; see [roadmap.md](roadmap.md).
   package sources are disabled so the locked content hash is the same on every
   platform. Also made the module-alias stem handling nullness-safe, fixing the
   fatal `FS3261` warning under .NET SDK 9.
-- The pre-lowering AOM syntax walk now stops at the same nesting limit as
-  lowering, so a long operator chain reports `E206` instead of overflowing the
-  process stack. The documented lowering guard now matches the actual limit of 32.
+- A pre-lowering syntax-depth check now runs before recursive analyses, so a long
+  operator chain reports `E206` instead of overflowing the process stack. The
+  documented lowering guard now matches the actual limit of 32.
 - Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
   mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
   `int(value)` conversions.
