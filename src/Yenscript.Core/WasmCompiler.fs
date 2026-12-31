@@ -2724,8 +2724,7 @@ module WasmCompiler =
                 | Ty.String -> "string"
                 | Ty.Void -> "void"
                 | Ty.Table element -> "table<" + intrinsicTypeName element + ">"
-                | Ty.Map(key, value) ->
-                    "map<" + intrinsicTypeName key + ", " + intrinsicTypeName value + ">"
+                | Ty.Map(key, value) -> "map<" + intrinsicTypeName key + ", " + intrinsicTypeName value + ">"
                 | Ty.Set element -> "set<" + intrinsicTypeName element + ">"
                 | Ty.Option element -> "option<" + intrinsicTypeName element + ">"
                 | Ty.Slice element -> "slice<" + intrinsicTypeName element + ">"
@@ -2837,10 +2836,7 @@ module WasmCompiler =
                 let ty =
                     typeArgument
                     |> Option.defaultWith (fun () ->
-                        abort
-                            "E110"
-                            ("Compile-time intrinsic #" + name + " requires a type argument")
-                            expr.Span.Start)
+                        abort "E110" ("Compile-time intrinsic #" + name + " requires a type argument") expr.Span.Start)
                     |> primitive expr.Span.Start
 
                 if ty = Ty.Void then
@@ -2858,10 +2854,7 @@ module WasmCompiler =
                             else
                                 string count + " name arguments"
 
-                        abort
-                            "E110"
-                            ("Compile-time intrinsic #" + name + " requires " + requirement)
-                            expr.Span.Start
+                        abort "E110" ("Compile-time intrinsic #" + name + " requires " + requirement) expr.Span.Start
 
                 let variantDeclaration (ty: Ty) =
                     match ty with
@@ -2993,18 +2986,13 @@ module WasmCompiler =
                         | Some variantCase ->
                             let fieldName = requireName 1
 
-                            variantCase.Fields
-                            |> List.exists (fun (name, _) -> name = fieldName)
-                            |> CVBool
+                            variantCase.Fields |> List.exists (fun (name, _) -> name = fieldName) |> CVBool
                 elif ignoreCaseEquals name "variantFieldType" then
                     let variant = requireVariant ()
                     let variantCase = requireVariantCase variant
                     let fieldName = requireName 1
 
-                    match
-                        variantCase.Fields
-                        |> List.tryFind (fun (name, _) -> name = fieldName)
-                    with
+                    match variantCase.Fields |> List.tryFind (fun (name, _) -> name = fieldName) with
                     | Some(_, fieldType) -> CVString(format (primitive expr.Span.Start fieldType))
                     | None -> abort "E106" ("Unknown variant field '" + fieldName + "'") expr.Span.Start
                 elif ignoreCaseEquals name "isUnit" then

@@ -265,10 +265,8 @@ module Parser =
         choice
             [ attempt (symbol "(" >>. symbol ")" >>% (None, []))
               symbol "("
-              >>. pipe2
-                      typeRef
-                      (opt (symbol "," >>. sepBy1 (stringLiteral <|> name) (symbol ",")))
-                      (fun t names -> Some t, defaultArg names [])
+              >>. pipe2 typeRef (opt (symbol "," >>. sepBy1 (stringLiteral <|> name) (symbol ","))) (fun t names ->
+                  Some t, defaultArg names [])
               .>> symbol ")" ]
 
     let private intrinsicExpression: Parser<ExprKind, ParserState> =
