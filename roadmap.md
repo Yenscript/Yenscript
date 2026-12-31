@@ -140,6 +140,16 @@ implementations, not fictional intrinsic opcodes. Cyclic-reference collection an
 weak references need separate design; automatic ownership currently rejects cyclic
 managed record/variant types at compile time with `E028`.
 
+## Post-v0.2 library plans
+
+- **Filesystem** is already implemented in `operating_system` on the v0.2 line and
+  is not a future package. It remains an explicit host capability; the compiler
+  core never reads the filesystem implicitly.
+- **Network** capability is planned for v0.4 as an explicit host-backed library,
+  not as an implicit core or language feature.
+- **Crypto** and **regex** libraries are deferred to v0.5 or later. They are not
+  prerequisites for v0.2, v0.3, or v0.4.
+
 ## Further reliability work
 
 - [x] Linear-time statement lowering and a large-function regression test.

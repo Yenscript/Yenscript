@@ -1866,8 +1866,8 @@ Not implemented in the language or current built-in packages:
   managed values, and package state remain unsupported);
 - `?:`;
 - string indexing/slicing/iteration;
-- network or general process APIs beyond the explicit `operating_system`
-  helpers; filesystem and date/time helpers live in `operating_system`
+- network (planned for v0.4) or general process APIs beyond the explicit
+  `operating_system` helpers; filesystem and date/time helpers live in `operating_system`
   (randomness seeds a PRNG from host entropy; `math:fixedRandomInt` is the
   deterministic variant);
 - WASI, direct pointer operations, threads, async functions;

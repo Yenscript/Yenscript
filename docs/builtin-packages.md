@@ -1003,3 +1003,7 @@ functions in an external `.ysp` and have the host link them. There is no garbage
 collector, no language-level string indexing/iteration, and no general host math
 capability. Randomness uses host entropy (`env.random_bits`) to seed a deterministic
 PRNG; `math:fixedRandomInt` is the fully deterministic variant.
+
+Filesystem support is already implemented and is not a future package. Network
+capability is planned for v0.4; crypto and regex libraries are deferred to v0.5
+or later. These future additions remain explicit host-backed capabilities.

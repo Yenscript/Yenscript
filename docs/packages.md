@@ -235,3 +235,8 @@ helpers through `operating_system`, plus PRNG helpers through `math`. They do no
 provide network, thread, or general process-spawning capability. Declare such APIs
 in an external `.ysp` and link them in an embedding application. A package file
 alone does not implement its functions.
+
+Filesystem access is already available in `operating_system`; it is not a
+separate future package. Network capability is planned for v0.4, while crypto and
+regex libraries are deferred to v0.5 or later. Future libraries remain explicit
+host capabilities rather than implicit compiler/runtime features.
