@@ -33,6 +33,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Refreshed the pinned WAT/WASM baseline and updated the affected integration
   fixtures for strict float equality, record-copy rules, and the current trap
   source mapping.
+- Restored the remaining integration tooling: the Rust host test now keeps its
+  trap checks inside `run`, and default-host fixture runs use a 50M fuel budget
+  so the YAML configuration fixture completes.
 - Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
   mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
   `int(value)` conversions.
