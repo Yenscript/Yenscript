@@ -715,6 +715,10 @@ fn main() {
 package metadata;
 version "1.0.0";
 record Point { x: int; y: int; }
+variant Choice { None, SomeValue { value: int; label: string; } }
+unit Meter = float;
+unit Second = float;
+unit Velocity = Meter / Second;
 fn pointFields(): string { return #fields(Point); }
 fn pointFieldCount(): int { return #fieldCount(Point); }
 fn pointHasY(): bool { return #hasField(Point, "y"); }
@@ -723,6 +727,17 @@ fn pointIsRecord(): bool { return #isRecord(Point); }
 fn pointSize(): int { return #sizeof(Point); }
 fn pointIsManaged(): bool { return #isManaged(Point); }
 fn intIsPrimitive(): bool { return #isPrimitive(int); }
+fn pointTypeName(): string { return #typeName(Point); }
+fn pointTypeKind(): string { return #typeKind(Point); }
+fn choiceCases(): string { return #variantCases(Choice); }
+fn choiceFields(): string { return #variantFields(Choice, "SomeValue"); }
+fn choiceFieldCount(): int { return #variantFieldCount(Choice, "SomeValue"); }
+fn choiceHasLabel(): bool { return #hasVariantField(Choice, "SomeValue", "label"); }
+fn choiceLabelType(): string { return #variantFieldType(Choice, "SomeValue", "label"); }
+fn choiceIsVariant(): bool { return #isVariant(Choice); }
+fn velocityIsUnit(): bool { return #isUnit(Velocity); }
+fn velocityBase(): string { return #unitBase(Velocity); }
+fn velocityDimensions(): string { return #unitDimensions(Velocity); }
 """
 
         let source =
@@ -738,6 +753,17 @@ fn main() {
     const size: int = pointSize();
     const managed: bool = pointIsManaged();
     const primitive: bool = intIsPrimitive();
+    const typeName: string = pointTypeName();
+    const typeKind: string = pointTypeKind();
+    const cases: string = choiceCases();
+    const caseFields: string = choiceFields();
+    const fieldCount: int = choiceFieldCount();
+    const hasLabel: bool = choiceHasLabel();
+    const labelType: string = choiceLabelType();
+    const isVariantValue: bool = choiceIsVariant();
+    const unitValue: bool = velocityIsUnit();
+    const base: string = velocityBase();
+    const dimensions: string = velocityDimensions();
 }
 """
 
@@ -751,6 +777,10 @@ fn main() {
             """
 record Point { x: int; y: int; }
 enum Mode { Idle; Run; }
+variant Choice { None, SomeValue { value: int; label: string; } }
+unit Meter = float;
+unit Second = float;
+unit Velocity = Meter / Second;
 fn pointFields(): string { return #fields(Point); }
 fn pointFieldCount(): int { return #fieldCount(Point); }
 fn pointHasY(): bool { return #hasField(Point, "y"); }
@@ -760,6 +790,17 @@ fn pointSize(): int { return #sizeof(Point); }
 fn modeVariants(): string { return #variants(Mode); }
 fn modeHasRun(): bool { return #hasVariant(Mode, "Run"); }
 fn modeIsEnum(): bool { return #isEnum(Mode); }
+fn pointTypeName(): string { return #typeName(Point); }
+fn pointTypeKind(): string { return #typeKind(Point); }
+fn choiceCases(): string { return #variantCases(Choice); }
+fn choiceFields(): string { return #variantFields(Choice, "SomeValue"); }
+fn choiceFieldCount(): int { return #variantFieldCount(Choice, "SomeValue"); }
+fn choiceHasLabel(): bool { return #hasVariantField(Choice, "SomeValue", "label"); }
+fn choiceLabelType(): string { return #variantFieldType(Choice, "SomeValue", "label"); }
+fn choiceIsVariant(): bool { return #isVariant(Choice); }
+fn velocityIsUnit(): bool { return #isUnit(Velocity); }
+fn velocityBase(): string { return #unitBase(Velocity); }
+fn velocityDimensions(): string { return #unitDimensions(Velocity); }
 """
 
         let source =
@@ -776,6 +817,17 @@ fn main() {
     const variants: string = metadata:modeVariants();
     const hasRun: bool = metadata:modeHasRun();
     const enumType: bool = metadata:modeIsEnum();
+    const typeName: string = metadata:pointTypeName();
+    const typeKind: string = metadata:pointTypeKind();
+    const cases: string = metadata:choiceCases();
+    const caseFields: string = metadata:choiceFields();
+    const fieldCount: int = metadata:choiceFieldCount();
+    const hasLabel: bool = metadata:choiceHasLabel();
+    const labelType: string = metadata:choiceLabelType();
+    const isVariantValue: bool = metadata:choiceIsVariant();
+    const unitValue: bool = metadata:velocityIsUnit();
+    const base: string = metadata:velocityBase();
+    const dimensions: string = metadata:velocityDimensions();
 }
 """
 

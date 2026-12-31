@@ -261,15 +261,18 @@ module Parser =
         .>>. expression
         |>> Lambda
 
-    let private intrinsicArguments: Parser<TypeRef option * string option, ParserState> =
+    let private intrinsicArguments: Parser<TypeRef option * string list, ParserState> =
         choice
-            [ attempt (symbol "(" >>. symbol ")" >>% (None, None))
+            [ attempt (symbol "(" >>. symbol ")" >>% (None, []))
               symbol "("
-              >>. pipe2 typeRef (opt (symbol "," >>. (stringLiteral <|> name))) (fun t n -> Some t, n)
+              >>. pipe2
+                      typeRef
+                      (opt (symbol "," >>. sepBy1 (stringLiteral <|> name) (symbol ",")))
+                      (fun t names -> Some t, defaultArg names [])
               .>> symbol ")" ]
 
     let private intrinsicExpression: Parser<ExprKind, ParserState> =
-        pipe2 (symbol "#" >>. name) intrinsicArguments (fun n (t, fieldName) -> Intrinsic(n, t, fieldName))
+        pipe2 (symbol "#" >>. name) intrinsicArguments (fun n (t, names) -> Intrinsic(n, t, names))
 
     let private labeledBlockExpression: Parser<ExprKind, ParserState> =
         pipe2

@@ -1024,13 +1024,13 @@ module Generics =
                                 parameterName, rewriteTypeRef substitutions unit expr.Span.Start parameterType),
                             rewrite body
                         ) }
-            | Intrinsic(name, typeArgument, nameArgument) ->
+            | Intrinsic(name, typeArgument, nameArguments) ->
                 { expr with
                     Kind =
                         Intrinsic(
                             name,
                             typeArgument |> Option.map (rewriteTypeRef substitutions unit expr.Span.Start),
-                            nameArgument
+                            nameArguments
                         ) }
             | LabeledBlock(label, body) ->
                 { expr with

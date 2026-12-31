@@ -1255,6 +1255,14 @@
       [
         "print",
         "number-theory-errors-ok"
+      ],
+      [
+        "print",
+        "introspection-variant-ok"
+      ],
+      [
+        "print",
+        "introspection-unit-ok"
       ]
     ],
     "json": [

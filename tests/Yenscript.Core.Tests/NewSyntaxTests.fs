@@ -139,12 +139,43 @@ fn main() {
         Assert.DoesNotContain("#sizeof", wat)
 
     [<Fact>]
+    let ``extended compile-time type queries are constant expressions`` () =
+        let wat =
+            compileOk
+                "record Point { x: int; y: int; } variant Choice { None, SomeValue { value: int; label: string; } } unit Meter = float; unit Second = float; unit Velocity = Meter / Second; fn main() { const isVariantValue: bool = #isVariant(Choice); const cases: string = #variantCases(Choice); const fields: string = #variantFields(Choice, \"SomeValue\"); const count: int = #variantFieldCount(Choice, \"SomeValue\"); const hasLabel: bool = #hasVariantField(Choice, \"SomeValue\", \"label\"); const labelType: string = #variantFieldType(Choice, \"SomeValue\", \"label\"); const unitValue: bool = #isUnit(Velocity); const base: string = #unitBase(Velocity); const dimensions: string = #unitDimensions(Velocity); const typeName: string = #typeName(Point); const typeKind: string = #typeKind(Choice); }"
+
+        Assert.DoesNotContain("#isVariant", wat)
+        Assert.DoesNotContain("#variantCases", wat)
+        Assert.DoesNotContain("#variantField", wat)
+        Assert.DoesNotContain("#unit", wat)
+        Assert.DoesNotContain("#typeName", wat)
+        Assert.DoesNotContain("#typeKind", wat)
+
+    [<Fact>]
     let ``type query rejects unknown fields and missing enum variants`` () =
         expectCode "E106" "record Enemy { hp: int; } fn main() { const x: string = #fieldType(Enemy, \"missing\"); }"
 
         expectCode "E105" "fn main() { const x: string = #variants(int); }"
 
         expectCode "E106" "fn main() { const x: int = #doesNotExist(int); }"
+
+    [<Fact>]
+    let ``extended type queries reject invalid types and missing variant fields`` () =
+        expectCode "E105" "fn main() { const x: string = #variantCases(int); }"
+        expectCode "E105" "fn main() { const x: string = #unitBase(int); }"
+        expectCode "E105" "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #fields(Choice); }"
+
+        expectCode
+            "E106"
+            "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #variantFields(Choice, \"Missing\"); }"
+
+        expectCode
+            "E106"
+            "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #variantFieldType(Choice, \"SomeValue\", \"missing\"); }"
+
+        expectCode
+            "E110"
+            "variant Choice { SomeValue { value: int; } } fn main() { const x: string = #variantFieldType(Choice, \"SomeValue\"); }"
 
     [<Fact>]
     let ``system dependent intrinsics are not part of the language`` () =

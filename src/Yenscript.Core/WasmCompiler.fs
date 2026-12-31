@@ -2709,6 +2709,325 @@ module WasmCompiler =
                     first
                     @ (rest |> List.collect (fun c -> c @ [ Numeric(ValType.I32, NumericOp.Multiply) ]))
 
+            let intrinsicUnitDimensions (dimensions: Map<string, int>) =
+                dimensions
+                |> Map.toList
+                |> List.map (fun (name, exponent) -> name + "^" + string exponent)
+                |> String.concat ","
+
+            let rec intrinsicTypeName (ty: Ty) =
+                match ty with
+                | Ty.Int -> "int"
+                | Ty.UInt -> "uint"
+                | Ty.Bool -> "bool"
+                | Ty.Float -> "float"
+                | Ty.String -> "string"
+                | Ty.Void -> "void"
+                | Ty.Table element -> "table<" + intrinsicTypeName element + ">"
+                | Ty.Map(key, value) ->
+                    "map<" + intrinsicTypeName key + ", " + intrinsicTypeName value + ">"
+                | Ty.Set element -> "set<" + intrinsicTypeName element + ">"
+                | Ty.Option element -> "option<" + intrinsicTypeName element + ">"
+                | Ty.Slice element -> "slice<" + intrinsicTypeName element + ">"
+                | Ty.Result(okType, errorType) ->
+                    "result<" + intrinsicTypeName okType + ", " + intrinsicTypeName errorType + ">"
+                | Ty.Native(_, name) -> name
+                | Ty.Enum(_, name) -> name
+                | Ty.UserEnum name -> name
+                | Ty.Record name when VariantEncoding.isLayoutName name ->
+                    VariantEncoding.layoutVariant name |> Option.defaultValue name
+                | Ty.Record name when VariantEncoding.isCaseName name ->
+                    match VariantEncoding.caseParts name with
+                    | Some(variantName, caseName) -> variantName + "." + caseName
+                    | None -> name
+                | Ty.Record name when ErrorEncoding.isErrorName name ->
+                    ErrorEncoding.typeName name |> Option.defaultValue name
+                | Ty.Record name -> Generics.genericBaseName name |> Option.defaultValue name
+                | Ty.Unit(name, _, _) when name <> "" -> name
+                | Ty.Unit(_, baseType, dimensions) ->
+                    "unit<"
+                    + intrinsicTypeName baseType
+                    + (if dimensions.IsEmpty then
+                           ""
+                       else
+                           ";" + intrinsicUnitDimensions dimensions)
+                    + ">"
+                | Ty.Unknown -> "?"
+                | Ty.Null -> "null"
+
+            let intrinsicTypeKind (ty: Ty) =
+                match ty with
+                | Ty.Int
+                | Ty.UInt
+                | Ty.Bool
+                | Ty.Float -> "primitive"
+                | Ty.String -> "string"
+                | Ty.Void -> "void"
+                | Ty.Table _ -> "table"
+                | Ty.Map _ -> "map"
+                | Ty.Set _ -> "set"
+                | Ty.Option _ -> "option"
+                | Ty.Slice _ -> "slice"
+                | Ty.Result _ -> "result"
+                | Ty.Native _ -> "native"
+                | Ty.Enum _
+                | Ty.UserEnum _ -> "enum"
+                | Ty.Record name when VariantEncoding.isLayoutName name -> "variant"
+                | Ty.Record name when VariantEncoding.isCaseName name -> "variant"
+                | Ty.Record name when ErrorEncoding.isErrorName name -> "error"
+                | Ty.Record _ -> "record"
+                | Ty.Unit _ -> "unit"
+                | Ty.Unknown -> "unknown"
+                | Ty.Null -> "null"
+
+            let intrinsicUnitBaseName (baseType: Ty) =
+                match baseType with
+                | Ty.Int -> "int"
+                | Ty.UInt -> "uint"
+                | Ty.Float -> "float"
+                | other -> intrinsicTypeName other
+
+            let evaluateIntrinsic
+                (expr: Expr)
+                (name: string)
+                (typeArgument: TypeRef option)
+                (nameArguments: string list)
+                : ConstValue =
+                let enumCases (ty: Ty) =
+                    match ty with
+                    | Ty.UserEnum enumName ->
+                        syntax.Members
+                        |> List.tryPick (function
+                            | Enum e when e.Name = enumName -> Some e.Cases
+                            | _ -> None)
+                    | Ty.Enum(packageName, typeName) ->
+                        packageReferenceFor packageName
+                        |> Option.bind (fun reference -> packages.[reference].Enums.TryFind typeName)
+                    | _ -> None
+
+                let known =
+                    [ "sizeof"
+                      "alignof"
+                      "fields"
+                      "fieldCount"
+                      "hasField"
+                      "fieldType"
+                      "isManaged"
+                      "isRecord"
+                      "isPrimitive"
+                      "isEnum"
+                      "variants"
+                      "variantCount"
+                      "hasVariant"
+                      "isVariant"
+                      "variantCases"
+                      "variantFields"
+                      "variantFieldCount"
+                      "hasVariantField"
+                      "variantFieldType"
+                      "isUnit"
+                      "unitBase"
+                      "unitDimensions"
+                      "typeName"
+                      "typeKind" ]
+
+                if not (known |> List.exists (ignoreCaseEquals name)) then
+                    abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+
+                let ty =
+                    typeArgument
+                    |> Option.defaultWith (fun () ->
+                        abort
+                            "E110"
+                            ("Compile-time intrinsic #" + name + " requires a type argument")
+                            expr.Span.Start)
+                    |> primitive expr.Span.Start
+
+                if ty = Ty.Void then
+                    abort "E104" "Compile-time type queries cannot use void" expr.Span.Start
+
+                let requireName index =
+                    if index < nameArguments.Length then
+                        nameArguments.[index]
+                    else
+                        let count = index + 1
+
+                        let requirement =
+                            if count = 1 then
+                                "a name argument"
+                            else
+                                string count + " name arguments"
+
+                        abort
+                            "E110"
+                            ("Compile-time intrinsic #" + name + " requires " + requirement)
+                            expr.Span.Start
+
+                let variantDeclaration (ty: Ty) =
+                    match ty with
+                    | Ty.Record layoutName when VariantEncoding.isLayoutName layoutName ->
+                        VariantEncoding.layoutVariant layoutName
+                        |> Option.bind (fun variantName ->
+                            variantDeclarations |> List.tryFind (fun variant -> variant.Name = variantName))
+                    | _ -> None
+
+                let requireVariant () =
+                    variantDeclaration ty
+                    |> Option.defaultWith (fun () ->
+                        abort "E105" ("#" + name + " requires a variant type") expr.Span.Start)
+
+                let requireVariantCase (variant: VariantDeclaration) =
+                    let caseName = requireName 0
+
+                    variant.Cases
+                    |> List.tryFind (fun variantCase -> variantCase.Name = caseName)
+                    |> Option.defaultWith (fun () ->
+                        abort "E106" ("Unknown variant case '" + caseName + "'") expr.Span.Start)
+
+                if ignoreCaseEquals name "sizeof" then
+                    match ty with
+                    | Ty.Record rname -> CVInt(4 * (recordFields rname expr.Span.Start).Length)
+                    | _ -> CVInt 4
+                elif ignoreCaseEquals name "alignof" then
+                    CVInt 4
+                elif ignoreCaseEquals name "fields" then
+                    match ty with
+                    | Ty.Record rname when not (VariantEncoding.isLayoutName rname) ->
+                        recordFields rname expr.Span.Start
+                        |> List.map (fun field -> field.Name)
+                        |> String.concat ","
+                        |> CVString
+                    | _ -> abort "E105" "#fields requires a record type" expr.Span.Start
+                elif ignoreCaseEquals name "fieldCount" then
+                    match ty with
+                    | Ty.Record rname when not (VariantEncoding.isLayoutName rname) ->
+                        CVInt((recordFields rname expr.Span.Start).Length)
+                    | _ -> abort "E105" "#fieldCount requires a record type" expr.Span.Start
+                elif ignoreCaseEquals name "hasField" then
+                    match ty with
+                    | Ty.Record rname when not (VariantEncoding.isLayoutName rname) ->
+                        let fieldName = requireName 0
+
+                        (recordFields rname expr.Span.Start)
+                        |> List.exists (fun field -> field.Name = fieldName)
+                        |> CVBool
+                    | _ -> CVBool false
+                elif ignoreCaseEquals name "fieldType" then
+                    match ty with
+                    | Ty.Record rname when not (VariantEncoding.isLayoutName rname) ->
+                        let fieldName = requireName 0
+
+                        match
+                            (recordFields rname expr.Span.Start)
+                            |> List.tryFind (fun field -> field.Name = fieldName)
+                        with
+                        | Some field -> CVString(format field.Ty)
+                        | None -> abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start
+                    | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
+                elif ignoreCaseEquals name "isManaged" then
+                    CVBool(isManaged ty)
+                elif ignoreCaseEquals name "isRecord" then
+                    CVBool(
+                        match ty with
+                        | Ty.Record name when not (VariantEncoding.isLayoutName name) -> true
+                        | _ -> false
+                    )
+                elif ignoreCaseEquals name "isPrimitive" then
+                    CVBool(
+                        match ty with
+                        | Ty.Int
+                        | Ty.UInt
+                        | Ty.Bool
+                        | Ty.Float -> true
+                        | _ -> false
+                    )
+                elif ignoreCaseEquals name "isEnum" then
+                    CVBool(
+                        match ty with
+                        | Ty.Enum _
+                        | Ty.UserEnum _ -> true
+                        | _ -> false
+                    )
+                elif ignoreCaseEquals name "variants" then
+                    match enumCases ty with
+                    | Some cases -> CVString(String.concat "," cases)
+                    | None -> abort "E105" "#variants requires an enum type" expr.Span.Start
+                elif ignoreCaseEquals name "variantCount" then
+                    match enumCases ty with
+                    | Some cases -> CVInt cases.Length
+                    | None -> abort "E105" "#variantCount requires an enum type" expr.Span.Start
+                elif ignoreCaseEquals name "hasVariant" then
+                    match enumCases ty with
+                    | Some cases -> CVBool(List.contains (requireName 0) cases)
+                    | None -> CVBool false
+                elif ignoreCaseEquals name "isVariant" then
+                    CVBool(
+                        match ty with
+                        | Ty.Record layoutName when VariantEncoding.isLayoutName layoutName -> true
+                        | _ -> false
+                    )
+                elif ignoreCaseEquals name "variantCases" then
+                    let variant = requireVariant ()
+
+                    variant.Cases
+                    |> List.map (fun variantCase -> variantCase.Name)
+                    |> String.concat ","
+                    |> CVString
+                elif ignoreCaseEquals name "variantFields" then
+                    let variant = requireVariant ()
+                    let variantCase = requireVariantCase variant
+
+                    variantCase.Fields |> List.map fst |> String.concat "," |> CVString
+                elif ignoreCaseEquals name "variantFieldCount" then
+                    let variant = requireVariant ()
+                    let variantCase = requireVariantCase variant
+                    CVInt variantCase.Fields.Length
+                elif ignoreCaseEquals name "hasVariantField" then
+                    match variantDeclaration ty with
+                    | None -> CVBool false
+                    | Some variant ->
+                        let caseName = requireName 0
+
+                        match variant.Cases |> List.tryFind (fun variantCase -> variantCase.Name = caseName) with
+                        | None -> CVBool false
+                        | Some variantCase ->
+                            let fieldName = requireName 1
+
+                            variantCase.Fields
+                            |> List.exists (fun (name, _) -> name = fieldName)
+                            |> CVBool
+                elif ignoreCaseEquals name "variantFieldType" then
+                    let variant = requireVariant ()
+                    let variantCase = requireVariantCase variant
+                    let fieldName = requireName 1
+
+                    match
+                        variantCase.Fields
+                        |> List.tryFind (fun (name, _) -> name = fieldName)
+                    with
+                    | Some(_, fieldType) -> CVString(format (primitive expr.Span.Start fieldType))
+                    | None -> abort "E106" ("Unknown variant field '" + fieldName + "'") expr.Span.Start
+                elif ignoreCaseEquals name "isUnit" then
+                    CVBool(
+                        match ty with
+                        | Ty.Unit _ -> true
+                        | _ -> false
+                    )
+                elif ignoreCaseEquals name "unitBase" then
+                    match ty with
+                    | Ty.Unit(_, baseType, _) -> CVString(intrinsicUnitBaseName baseType)
+                    | _ -> abort "E105" "#unitBase requires a unit type" expr.Span.Start
+                elif ignoreCaseEquals name "unitDimensions" then
+                    match ty with
+                    | Ty.Unit(_, _, dimensions) -> CVString(intrinsicUnitDimensions dimensions)
+                    | _ -> abort "E105" "#unitDimensions requires a unit type" expr.Span.Start
+                elif ignoreCaseEquals name "typeName" then
+                    CVString(intrinsicTypeName ty)
+                elif ignoreCaseEquals name "typeKind" then
+                    CVString(intrinsicTypeKind ty)
+                else
+                    abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+
             let rec tryConstEvalAt depth (expr: Expr) : ConstValue option =
                 if depth > 32 then
                     None
@@ -2757,142 +3076,8 @@ module WasmCompiler =
                         match tryConstEvalAt (depth + 1) left, tryConstEvalAt (depth + 1) right with
                         | Some a, Some b -> evalConstBinary op a b
                         | _ -> None
-                    | Intrinsic(name, typeArgument, nameArgument) ->
-                        let enumCases (ty: Ty) =
-                            match ty with
-                            | Ty.UserEnum enumName ->
-                                syntax.Members
-                                |> List.tryPick (function
-                                    | Enum e when e.Name = enumName -> Some e.Cases
-                                    | _ -> None)
-                            | Ty.Enum(packageName, typeName) ->
-                                packageReferenceFor packageName
-                                |> Option.bind (fun reference -> packages.[reference].Enums.TryFind typeName)
-                            | _ -> None
-
-                        let known =
-                            [ "sizeof"
-                              "alignof"
-                              "fields"
-                              "fieldCount"
-                              "hasField"
-                              "fieldType"
-                              "isManaged"
-                              "isRecord"
-                              "isPrimitive"
-                              "isEnum"
-                              "variants"
-                              "variantCount"
-                              "hasVariant" ]
-
-                        if not (known |> List.exists (ignoreCaseEquals name)) then
-                            abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
-
-                        let ty =
-                            typeArgument
-                            |> Option.defaultWith (fun () ->
-                                abort
-                                    "E110"
-                                    ("Compile-time intrinsic #" + name + " requires a type argument")
-                                    expr.Span.Start)
-                            |> primitive expr.Span.Start
-
-                        if ty = Ty.Void then
-                            abort "E104" "Compile-time type queries cannot use void" expr.Span.Start
-
-                        let requireName () =
-                            nameArgument
-                            |> Option.defaultWith (fun () ->
-                                abort
-                                    "E110"
-                                    ("Compile-time intrinsic #" + name + " requires a name argument")
-                                    expr.Span.Start)
-
-                        if ignoreCaseEquals name "sizeof" then
-                            match ty with
-                            | Ty.Record rname -> Some(CVInt(4 * (recordFields rname expr.Span.Start).Length))
-                            | _ -> Some(CVInt 4)
-                        elif ignoreCaseEquals name "alignof" then
-                            Some(CVInt 4)
-                        elif ignoreCaseEquals name "fields" then
-                            match ty with
-                            | Ty.Record rname ->
-                                recordFields rname expr.Span.Start
-                                |> List.map (fun field -> field.Name)
-                                |> String.concat ","
-                                |> CVString
-                                |> Some
-                            | _ -> abort "E105" "#fields requires a record type" expr.Span.Start
-                        elif ignoreCaseEquals name "fieldCount" then
-                            match ty with
-                            | Ty.Record rname -> Some(CVInt((recordFields rname expr.Span.Start).Length))
-                            | _ -> abort "E105" "#fieldCount requires a record type" expr.Span.Start
-                        elif ignoreCaseEquals name "hasField" then
-                            match ty with
-                            | Ty.Record rname ->
-                                let fieldName = requireName ()
-
-                                (recordFields rname expr.Span.Start)
-                                |> List.exists (fun field -> field.Name = fieldName)
-                                |> CVBool
-                                |> Some
-                            | _ -> Some(CVBool false)
-                        elif ignoreCaseEquals name "fieldType" then
-                            match ty with
-                            | Ty.Record rname ->
-                                let fieldName = requireName ()
-
-                                match
-                                    (recordFields rname expr.Span.Start)
-                                    |> List.tryFind (fun field -> field.Name = fieldName)
-                                with
-                                | Some field -> Some(CVString(format field.Ty))
-                                | None -> abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start
-                            | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
-                        elif ignoreCaseEquals name "isManaged" then
-                            Some(CVBool(isManaged ty))
-                        elif ignoreCaseEquals name "isRecord" then
-                            Some(
-                                CVBool(
-                                    match ty with
-                                    | Ty.Record _ -> true
-                                    | _ -> false
-                                )
-                            )
-                        elif ignoreCaseEquals name "isPrimitive" then
-                            Some(
-                                CVBool(
-                                    match ty with
-                                    | Ty.Int
-                                    | Ty.UInt
-                                    | Ty.Bool
-                                    | Ty.Float -> true
-                                    | _ -> false
-                                )
-                            )
-                        elif ignoreCaseEquals name "isEnum" then
-                            Some(
-                                CVBool(
-                                    match ty with
-                                    | Ty.Enum _
-                                    | Ty.UserEnum _ -> true
-                                    | _ -> false
-                                )
-                            )
-                        elif ignoreCaseEquals name "variants" then
-                            match enumCases ty with
-                            | Some cases -> Some(CVString(String.concat "," cases))
-                            | None -> abort "E105" "#variants requires an enum type" expr.Span.Start
-                        elif ignoreCaseEquals name "variantCount" then
-                            match enumCases ty with
-                            | Some cases -> Some(CVInt cases.Length)
-                            | None -> abort "E105" "#variantCount requires an enum type" expr.Span.Start
-                        else
-                            match enumCases ty with
-                            | Some cases ->
-                                let variant = requireName ()
-                                Some(CVBool(List.contains variant cases))
-                            | None -> Some(CVBool false)
+                    | Intrinsic(name, typeArgument, nameArguments) ->
+                        evaluateIntrinsic expr name typeArgument nameArguments |> Some
                     | _ -> None
 
             and tryConstEval expr = tryConstEvalAt 0 expr
@@ -5594,146 +5779,8 @@ module WasmCompiler =
                             match findSignature hostSignatures reference (native + ".get." + name) with
                             | Some(index, _, ret) -> ret, value @ [ HostFunctionCall index ]
                             | _ -> abort "E106" ("Unknown property: " + name) expr.Span.Start
-                | Intrinsic(name, typeArgument, nameArgument) ->
-                    let enumCases (ty: Ty) =
-                        match ty with
-                        | Ty.UserEnum enumName ->
-                            syntax.Members
-                            |> List.tryPick (function
-                                | Enum e when e.Name = enumName -> Some e.Cases
-                                | _ -> None)
-                        | Ty.Enum(packageName, typeName) ->
-                            match packageReferenceFor packageName with
-                            | Some reference -> packages.[reference].Enums.TryFind typeName
-                            | None -> None
-                        | _ -> None
-
-                    let requireType () =
-                        typeArgument
-                        |> Option.defaultWith (fun () ->
-                            abort
-                                "E110"
-                                ("Compile-time intrinsic #" + name + " requires a type argument")
-                                expr.Span.Start)
-                        |> primitive expr.Span.Start
-
-                    let requireName () =
-                        nameArgument
-                        |> Option.defaultWith (fun () ->
-                            abort
-                                "E110"
-                                ("Compile-time intrinsic #" + name + " requires a name argument")
-                                expr.Span.Start)
-
-                    let boolResult value =
-                        Ty.Bool, [ i32 (if value then 1 else 0) ]
-
-                    let stringResult value =
-                        Ty.String, [ i32 (stringLiteral value) ]
-
-                    let known =
-                        [ "sizeof"
-                          "alignof"
-                          "fields"
-                          "fieldCount"
-                          "hasField"
-                          "fieldType"
-                          "isManaged"
-                          "isRecord"
-                          "isPrimitive"
-                          "isEnum"
-                          "variants"
-                          "variantCount"
-                          "hasVariant" ]
-
-                    if not (known |> List.exists (ignoreCaseEquals name)) then
-                        abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
-
-                    let ty = requireType ()
-
-                    if ty = Ty.Void then
-                        abort "E104" "Compile-time type queries cannot use void" expr.Span.Start
-
-                    if ignoreCaseEquals name "sizeof" then
-                        let size =
-                            match ty with
-                            | Ty.Record rname -> 4 * (recordFields rname expr.Span.Start).Length
-                            | _ -> 4
-
-                        Ty.Int, [ i32 size ]
-                    elif ignoreCaseEquals name "alignof" then
-                        Ty.Int, [ i32 4 ]
-                    elif ignoreCaseEquals name "fields" then
-                        match ty with
-                        | Ty.Record rname ->
-                            recordFields rname expr.Span.Start
-                            |> List.map (fun field -> field.Name)
-                            |> String.concat ","
-                            |> stringResult
-                        | _ -> abort "E105" "#fields requires a record type" expr.Span.Start
-                    elif ignoreCaseEquals name "fieldCount" then
-                        match ty with
-                        | Ty.Record rname -> Ty.Int, [ i32 (recordFields rname expr.Span.Start).Length ]
-                        | _ -> abort "E105" "#fieldCount requires a record type" expr.Span.Start
-                    elif ignoreCaseEquals name "hasField" then
-                        match ty with
-                        | Ty.Record rname ->
-                            let fieldName = requireName ()
-
-                            (recordFields rname expr.Span.Start)
-                            |> List.exists (fun field -> field.Name = fieldName)
-                            |> boolResult
-                        | _ -> boolResult false
-                    elif ignoreCaseEquals name "fieldType" then
-                        match ty with
-                        | Ty.Record rname ->
-                            let fieldName = requireName ()
-
-                            (recordFields rname expr.Span.Start)
-                            |> List.tryFind (fun field -> field.Name = fieldName)
-                            |> Option.map (fun field -> format field.Ty)
-                            |> Option.map stringResult
-                            |> Option.defaultWith (fun () ->
-                                abort "E106" ("Unknown field '" + fieldName + "'") expr.Span.Start)
-                        | _ -> abort "E105" "#fieldType requires a record type" expr.Span.Start
-                    elif ignoreCaseEquals name "isManaged" then
-                        boolResult (isManaged ty)
-                    elif ignoreCaseEquals name "isRecord" then
-                        boolResult (
-                            match ty with
-                            | Ty.Record _ -> true
-                            | _ -> false
-                        )
-                    elif ignoreCaseEquals name "isPrimitive" then
-                        (match ty with
-                         | Ty.Int
-                         | Ty.UInt
-                         | Ty.Bool
-                         | Ty.Float -> true
-                         | _ -> false)
-                        |> boolResult
-                    elif ignoreCaseEquals name "isEnum" then
-                        (match ty with
-                         | Ty.Enum _
-                         | Ty.UserEnum _ -> true
-                         | _ -> false)
-                        |> boolResult
-                    elif ignoreCaseEquals name "variants" then
-                        match enumCases ty with
-                        | Some cases -> cases |> String.concat "," |> stringResult
-                        | None -> abort "E105" "#variants requires an enum type" expr.Span.Start
-                    elif ignoreCaseEquals name "variantCount" then
-                        match enumCases ty with
-                        | Some cases -> Ty.Int, [ i32 cases.Length ]
-                        | None -> abort "E105" "#variantCount requires an enum type" expr.Span.Start
-                    elif ignoreCaseEquals name "hasVariant" then
-                        match enumCases ty with
-                        | Some cases ->
-                            let variant = requireName ()
-                            boolResult (List.contains variant cases)
-                        | None -> boolResult false
-                    else
-                        abort "E106" ("Unknown compile-time intrinsic: #" + name) expr.Span.Start
+                | Intrinsic(name, typeArgument, nameArguments) ->
+                    constOutput (evaluateIntrinsic expr name typeArgument nameArguments)
                 | LabeledBlock _ -> compileLabeledBlock locals expr
                 | DaoReset(receiver, aspectName) ->
                     (match receiver.Kind with

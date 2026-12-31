@@ -1351,7 +1351,9 @@ transforms `map` and `filter`. A bare lambda value is rejected with `E105`.
 
 The compiler evaluates these expressions during lowering and emits only their
 result constants. Type arguments use ordinary `typeRef` syntax; name arguments can
-be a quoted string or an identifier.
+be quoted strings or identifiers, and an intrinsic may accept multiple name
+arguments. The queries use compile-time type information only: they emit no runtime
+type tags, reflection calls, or host imports.
 
 | Intrinsic | Result |
 | --- | --- |
@@ -1362,15 +1364,35 @@ be a quoted string or an identifier.
 | `#hasField(T, name)` | `bool`; false when `T` is not a record |
 | `#fieldType(T, name)` | `string`: canonical formatted field type |
 | `#isManaged(T)` | `bool`: whether the current ownership mode manages `T` |
-| `#isRecord(T)` | `bool` |
+| `#isRecord(T)` | `bool`: true for record-backed record/error types; false for variants |
 | `#isPrimitive(T)` | `bool`: true for `int`, `uint`, `bool`, and `float` |
 | `#isEnum(T)` | `bool` |
 | `#variants(T)` | `string`: comma-separated enum case names |
 | `#variantCount(T)` | `int` |
 | `#hasVariant(T, name)` | `bool`; false when `T` is not an enum |
+| `#isVariant(T)` | `bool`: true when `T` is a declared `variant` type |
+| `#variantCases(T)` | `string`: comma-separated variant case names; requires a variant type |
+| `#variantFields(T, case)` | `string`: comma-separated declared field names of one variant case; requires a variant type |
+| `#variantFieldCount(T, case)` | `int`: declared field count of one variant case |
+| `#hasVariantField(T, case, field)` | `bool`; false when `T` is not a variant or the case/field is absent |
+| `#variantFieldType(T, case, field)` | `string`: formatted type of one variant-case field; unknown cases and fields are errors |
+| `#isUnit(T)` | `bool`: true when `T` is a unit type, including anonymous unit expressions |
+| `#unitBase(T)` | `string`: `"int"`, `"uint"`, or `"float"`; requires a unit type |
+| `#unitDimensions(T)` | `string`: canonical dimensions such as `Meter^1,Second^-1`; requires a unit type |
+| `#typeName(T)` | `string`: source-facing type spelling for primitives, containers, records, variants, errors, enums, natives, and units |
+| `#typeKind(T)` | `string`: `primitive`, `string`, `void`, `table`, `map`, `set`, `option`, `slice`, `result`, `native`, `enum`, `variant`, `error`, `record`, `unit`, `unknown`, or `null` |
 
-Unknown intrinsic names and unknown fields are compile errors (`E106`); record and
-enum type requirements report `E105`. There are deliberately **no**
+The record field queries (`#fields`, `#fieldCount`, `#hasField`, and `#fieldType`)
+target record-backed record/error types; `variant` declarations use the `#variant*`
+queries instead.
+
+Unknown intrinsic names and unknown fields are compile errors (`E106`); record,
+enum, variant, and unit type requirements report `E105`, and missing name
+arguments report `E110`.
+`#typeName` uses the declaration name for named records, variants, errors, enums,
+and units, and recursively formatted source spellings for containers and anonymous
+units. `#typeKind` classifies `int`, `uint`, `bool`, and `float` as `primitive`.
+There are deliberately **no**
 `#target()`, `#architecture()`, `#platform()`, `#debug()`, or `#release()`
 queries: the compiler does not expose build-host information to source programs.
 

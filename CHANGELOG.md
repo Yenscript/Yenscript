@@ -103,6 +103,12 @@ compiler; see [roadmap.md](roadmap.md).
 - Generic functions and records declared in embedded `.ysp` packages now
   participate in monomorphization instead of being skipped, so built-in package
   generics such as the number-theory prime-factor helper compile when imported.
+- Compile-time type introspection now includes variant queries (`#isVariant`,
+  `#variantCases`, `#variantFields`, `#variantFieldCount`, `#hasVariantField`,
+  `#variantFieldType`), unit queries (`#isUnit`, `#unitBase`, `#unitDimensions`),
+  and `#typeName` / `#typeKind`. Intrinsics may accept multiple name arguments;
+  all queries still lower to constants with no runtime type metadata or host
+  imports. `#isRecord` and the record field queries now reject `variant` types.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers

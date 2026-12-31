@@ -3,6 +3,11 @@ from system import *;
 using package math;
 from math import *;
 
+unit Counter = int;
+unit Meter = float;
+unit Second = float;
+unit Velocity = Meter / Second;
+
 fn numberTheoryInt(value: result<int, NumberTheoryError>): int {
     if (value:IsOk()) {
         return value:Unwrap();
@@ -155,5 +160,36 @@ fn main() {
         && numberTheoryOverflowMatches(lcmOverflow, 5, 2147483647, 2);
     if (invalidOk && overflowOk) {
         console:print("number-theory-errors-ok");
+    }
+    const variantInfoOk: bool =
+        #isVariant(NumberTheoryError)
+        && !#isVariant(PrimeFactor)
+        && !#isRecord(NumberTheoryError)
+        && #variantCases(NumberTheoryError) == "NumberTheoryInvalidInput,NumberTheoryInvalidModulus,NumberTheoryNegativeExponent,NumberTheoryGcdOverflow,NumberTheoryLcmOverflow,NumberTheoryPrimeSearchOverflow"
+        && #variantFields(NumberTheoryError, "NumberTheoryGcdOverflow") == "left,right"
+        && #variantFieldCount(NumberTheoryError, "NumberTheoryPrimeSearchOverflow") == 1
+        && #hasVariantField(NumberTheoryError, "NumberTheoryGcdOverflow", "right")
+        && !#hasVariantField(NumberTheoryError, "NumberTheoryGcdOverflow", "missing")
+        && #variantFieldType(NumberTheoryError, "NumberTheoryGcdOverflow", "right") == "int"
+        && #typeName(PrimeFactor) == "PrimeFactor"
+        && #typeName(NumberTheoryError) == "NumberTheoryError"
+        && #typeKind(PrimeFactor) == "record"
+        && #typeKind(NumberTheoryError) == "variant"
+        && #typeKind(table<int>) == "table"
+        && #typeName(result<int, NumberTheoryError>) == "result<int, NumberTheoryError>";
+    if (variantInfoOk) {
+        console:print("introspection-variant-ok");
+    }
+    const unitInfoOk: bool =
+        #isUnit(Velocity)
+        && !#isUnit(int)
+        && #unitBase(Velocity) == "float"
+        && #unitBase(Counter) == "int"
+        && #unitDimensions(Velocity) == "Meter^1,Second^-1"
+        && #unitDimensions(Counter) == "Counter^1"
+        && #typeName(Velocity) == "Velocity"
+        && #typeKind(Velocity) == "unit";
+    if (unitInfoOk) {
+        console:print("introspection-unit-ok");
     }
 }

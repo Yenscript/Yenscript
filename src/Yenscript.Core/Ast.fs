@@ -72,7 +72,7 @@ and ExprKind =
     /// `\x: int, y: int => expression`; parameter types are mandatory.
     | Lambda of parameters: (string * TypeRef) list * body: Expr
     /// Compile-time intrinsic such as `#sizeof(T)` or `#hasField(T, "x")`.
-    | Intrinsic of name: string * typeArgument: TypeRef option * nameArgument: string option
+    | Intrinsic of name: string * typeArgument: TypeRef option * nameArguments: string list
     /// `|> Variant` shorthand inside a switch arm.
     | PipeVariant of name: string
     /// `#label: { statements }`; `break #label value` supplies its value.
