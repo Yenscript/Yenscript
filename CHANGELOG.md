@@ -36,6 +36,8 @@ compiler; see [roadmap.md](roadmap.md).
 - Restored the remaining integration tooling: the Rust host test now keeps its
   trap checks inside `run`, and default-host fixture runs use a 50M fuel budget
   so the YAML configuration fixture completes.
+- Native AOT publishing no longer fails on FParsec's unrelated `IL2091` trim
+  warning for its generic comparer.
 - Enforced strict `int`/`uint` typing: implicit `int`→`uint` conversions and
   mixed `int`/`uint` operands now report `E105`. Use explicit `uint(value)` /
   `int(value)` conversions.
