@@ -37,8 +37,7 @@ fn main() { }
     [<InlineData("fn main() { state count: int = 0; }")>]
     [<InlineData("fn main() { const state: int = 0; }")>]
     [<InlineData("export state count: int = 0; fn main() { }")>]
-    let ``state is a reserved top-level keyword`` source =
-        expectParseCode "E020" source
+    let ``state is a reserved top-level keyword`` source = expectParseCode "E020" source
 
     [<Fact>]
     let ``scalar state declarations emit mutable globals with constant initializers`` () =
@@ -98,7 +97,8 @@ fn main() {
             let initializerErrors =
                 diagnostics
                 |> List.filter (fun diagnostic ->
-                    diagnostic.Code = "E105" && diagnostic.Message.Contains "Module state initializer")
+                    diagnostic.Code = "E105"
+                    && diagnostic.Message.Contains "Module state initializer")
 
             Assert.Single(initializerErrors) |> ignore
             Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Message.Contains "Expected float, got int")
@@ -124,8 +124,7 @@ fn main() {
     let ``state is private to its module`` () =
         let modules =
             Map.ofList
-                [ "state_module.ys",
-                  "state count: int = 0; export fn next(): int { count = count + 1; return count; }" ]
+                [ "state_module.ys", "state count: int = 0; export fn next(): int { count = count + 1; return count; }" ]
 
         for importSource in [ "from m import *;"; "from m import count;" ] do
             match
@@ -147,8 +146,7 @@ fn main() {
     let ``state-bearing module functions stay separate and keep their own globals`` () =
         let modules =
             Map.ofList
-                [ "state_module.ys",
-                  "state count: int = 0; export fn next(): int { count = count + 1; return count; }" ]
+                [ "state_module.ys", "state count: int = 0; export fn next(): int { count = count + 1; return count; }" ]
 
         let ir =
             WasmCompiler.lowerWithPackagesAndModules
@@ -160,4 +158,11 @@ fn main() {
 
         Assert.Equal(2, ir.Globals.Length)
         Assert.Equal(2, ir.Functions.Length)
-        Assert.Equal(2, ir.Globals |> List.map (fun stateGlobal -> stateGlobal.Index) |> List.distinct |> List.length)
+
+        Assert.Equal(
+            2,
+            ir.Globals
+            |> List.map (fun stateGlobal -> stateGlobal.Index)
+            |> List.distinct
+            |> List.length
+        )

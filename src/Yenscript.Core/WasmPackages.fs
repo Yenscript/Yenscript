@@ -456,11 +456,13 @@ module WasmPackages =
         else
             let filename = System.IO.Path.GetFileName(reference)
 
+            let stem: string | null = System.IO.Path.GetFileNameWithoutExtension(filename)
+
             let defaultAlias =
-                match System.IO.Path.GetFileNameWithoutExtension(filename) with
+                match stem with
                 | null -> reference
-                | stem when System.String.IsNullOrWhiteSpace stem -> reference
-                | stem -> stem
+                | value when System.String.IsNullOrWhiteSpace value -> reference
+                | value -> value
 
             let mode =
                 syntax.Members

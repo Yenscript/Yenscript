@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
+    <!-- Pin FSharp.Core so locked restore is stable across supported .NET SDKs. -->
+    <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <OtherFlags>$(OtherFlags) --reflectionfree</OtherFlags>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="FSharp.Core" Version="11.0.101" />
     <PackageReference Include="FParsec" Version="2.0.0-beta2" />
     <EmbeddedResource Include="Wasm/system.ysp" LogicalName="Yenscript.Core.Wasm.system.ysp" />
     <EmbeddedResource Include="Wasm/math.ysp" LogicalName="Yenscript.Core.Wasm.math.ysp" />

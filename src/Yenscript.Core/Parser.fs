@@ -1096,8 +1096,11 @@ module Parser =
         pipe3
             getPosition
             (keyword "state"
-             >>. pipe3 name (symbol ":" >>. typeRef) (symbol "=" >>. expression .>> symbol ";") (fun stateName stateType initial ->
-                 stateName, stateType, initial))
+             >>. pipe3
+                 name
+                 (symbol ":" >>. typeRef)
+                 (symbol "=" >>. expression .>> symbol ";")
+                 (fun stateName stateType initial -> stateName, stateType, initial))
             getPosition
             (fun start (stateName, stateType, initial) finish ->
                 State

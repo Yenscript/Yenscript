@@ -39,8 +39,8 @@
       },
       "FSharp.Core": {
         "type": "Transitive",
-        "resolved": "10.1.402",
-        "contentHash": "kfttzFL9uArPkhlhvoH99RZOOFpJnxOAZkGLqgfG+Wnc4FO2L+HnwradMgX1ubMjzhajuNzPTTcW1Yk8D1rGEg=="
+        "resolved": "11.0.101",
+        "contentHash": "XL1wfb0gujXAtnJfO7rYfxKgwufCiT8aOKqGoqKB83oxRAZ9+yiNWXinHO4x9StYuunTl/AH8eERc0hv7UXJVQ=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
@@ -123,7 +123,7 @@
         "type": "Project",
         "dependencies": {
           "FParsec": "[2.0.0-beta2, )",
-          "FSharp.Core": "[10.1.402, )"
+          "FSharp.Core": "[11.0.101, )"
         }
       },
       "yenscriptc": {

@@ -774,9 +774,7 @@ module WasmCompiler =
         | CVFloat _ -> Ty.Float
         | CVString _ -> Ty.String
 
-    type private StateGlobalInfo =
-        { Global: WasmGlobal
-          Ty: Ty }
+    type private StateGlobalInfo = { Global: WasmGlobal; Ty: Ty }
 
     let rec private evalGlobalConstAt
         unchecked
@@ -1067,8 +1065,7 @@ module WasmCompiler =
 
             for stateDecl in declarations do
                 try
-                    let stateType =
-                        resolveType packages syntax None stateDecl.Span.Start stateDecl.Type
+                    let stateType = resolveType packages syntax None stateDecl.Span.Start stateDecl.Type
 
                     let supported =
                         match stateType with
@@ -1105,10 +1102,7 @@ module WasmCompiler =
                                 diagnostics.Add(
                                     diagnostic
                                         "E105"
-                                        ("Expected "
-                                         + format stateType
-                                         + ", got "
-                                         + format (globalConstType constant))
+                                        ("Expected " + format stateType + ", got " + format (globalConstType constant))
                                         stateDecl.Span.Start
                                 )
                             else
@@ -13401,10 +13395,7 @@ module WasmCompiler =
                             if not (compatible stateInfo.Ty actual) then
                                 abort
                                     "E105"
-                                    ("Expected "
-                                     + format stateInfo.Ty
-                                     + ", got "
-                                     + format actual)
+                                    ("Expected " + format stateInfo.Ty + ", got " + format actual)
                                     rhs.Span.Start
 
                             locals, offset, code @ value @ [ GlobalSet stateInfo.Global ], data
@@ -14418,15 +14409,17 @@ module WasmCompiler =
             | IfValue(_, yes, no) -> containsGlobalAccess yes || containsGlobalAccess no
             | WhileBlock(condition, body) -> containsGlobalAccess condition || containsGlobalAccess body
             | ForBlock(condition, body, step) ->
-                containsGlobalAccess condition || containsGlobalAccess body || containsGlobalAccess step
+                containsGlobalAccess condition
+                || containsGlobalAccess body
+                || containsGlobalAccess step
             | NewTable(_, _, elements)
             | NewManagedTable(_, _, elements) -> elements |> List.exists containsGlobalAccess
             | NewRecord(_, fields)
-            | NewManagedRecord(_, fields) ->
-                fields |> List.exists (fun (_, body) -> containsGlobalAccess body)
+            | NewManagedRecord(_, fields) -> fields |> List.exists (fun (_, body) -> containsGlobalAccess body)
             | NewRecordTable(_, _, elements)
             | NewManagedRecordTable(_, _, elements) ->
-                elements |> List.exists (List.exists (fun (_, body) -> containsGlobalAccess body))
+                elements
+                |> List.exists (List.exists (fun (_, body) -> containsGlobalAccess body))
             | _ -> false)
 
     let private pruneUnreachable (moduleFile: WasmModule) =
@@ -14655,15 +14648,13 @@ module WasmCompiler =
                                             stateDiagnostics.AddRange errors
                                             Map.empty
 
-                                    let mainStateGlobals =
-                                        resolveUnitStates effectiveSyntax globalConsts
+                                    let mainStateGlobals = resolveUnitStates effectiveSyntax globalConsts
 
                                     let moduleStateGlobals =
                                         packages
                                         |> Map.toList
                                         |> List.choose (fun (reference, package) ->
-                                            package.Module
-                                            |> Option.map (fun moduleInfo -> reference, moduleInfo))
+                                            package.Module |> Option.map (fun moduleInfo -> reference, moduleInfo))
                                         |> List.map (fun (reference, moduleInfo) ->
                                             let _, moduleConsts = moduleContexts.[reference]
 
