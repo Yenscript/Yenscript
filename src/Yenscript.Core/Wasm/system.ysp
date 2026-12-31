@@ -25,6 +25,25 @@ record ConsoleSize {
     height: int;
 }
 
+record ConsoleCursor {
+    x: int;
+    y: int;
+}
+
+variant MouseEventKind {
+    MouseMove,
+    MouseButtonDown,
+    MouseButtonUp,
+    MouseWheel
+}
+
+record ConsoleMouseEvent {
+    kind: MouseEventKind;
+    x: int;
+    y: int;
+    button: int;
+}
+
 // The host supplies these methods. Strings use the ptr/length host ABI.
 native object console {
     method print(message: string): void @host "env" "console_print";
@@ -42,7 +61,9 @@ native object console {
     method _readRaw(buffer: int, capacity: int): int @host "env" "console_read";
     method _write(message: string): void @host "env" "console_write";
     // control commands: 0 width, 1 height, 2 isTty, 3 readKey(timeout), 4 pollKey,
-    // 5 readChar, 6 eof, 7 setRawMode, 8 setEcho, 9 flush, 10 enableVt, 11 supportsAnsi.
+    // 5 readChar, 6 eof, 7 setRawMode, 8 setEcho, 9 flush, 10 enableVt, 11 supportsAnsi,
+    // 12 cursorX, 13 cursorY, 14 capability bits (1 cursor, 2 mouse), 15 pollMouse,
+    // 16 setMouseCapture(0/1).
     method _control(command: int, argument: int): int @host "env" "console_control";
 }
 
@@ -167,6 +188,72 @@ fn console_supportsAnsi(): bool {
     return console:_control(11, 0) != 0;
 }
 
+fn console_capabilities(): int {
+    return console:_control(14, 0);
+}
+
+fn console_supportsCursor(): bool {
+    return (console_capabilities() & 1) != 0;
+}
+
+fn console_supportsMouse(): bool {
+    return (console_capabilities() & 2) != 0;
+}
+
+fn console_getCursor(): ConsoleCursor {
+    if (!console_supportsCursor()) {
+        return ConsoleCursor { x: -1, y: -1 };
+    }
+    const x: int = console:_control(12, 0);
+    const y: int = console:_control(13, 0);
+    if (x < 0 || y < 0) {
+        return ConsoleCursor { x: -1, y: -1 };
+    }
+    return ConsoleCursor { x: x, y: y };
+}
+
+fn console_enableMouse(): void {
+    if (console_supportsMouse()) {
+        console:_control(16, 1);
+    }
+}
+
+fn console_disableMouse(): void {
+    console:_control(16, 0);
+}
+
+fn _consoleMouseKind(value: int): MouseEventKind {
+    if (value == 1) {
+        return MouseMove;
+    }
+    if (value == 2) {
+        return MouseButtonDown;
+    }
+    if (value == 3) {
+        return MouseButtonUp;
+    }
+    return MouseWheel;
+}
+
+fn console_pollMouse(): option<ConsoleMouseEvent> {
+    if (!console_supportsMouse()) {
+        return none();
+    }
+    console:_control(16, 1);
+    const raw: int = console:_control(15, 0);
+    if (raw == 0) {
+        return none();
+    }
+    const kindCode: int = raw & 7;
+    if (kindCode < 1 || kindCode > 4) {
+        return none();
+    }
+    const button: int = (raw >>> 3) & 7;
+    const x: int = (raw >>> 6) & 8191;
+    const y: int = (raw >>> 19) & 8191;
+    return some(ConsoleMouseEvent { kind: _consoleMouseKind(kindCode), x: x, y: y, button: button });
+}
+
 fn console_enableVt(): void {
     console:_control(10, 0);
 }
@@ -285,6 +372,7 @@ fn console_reset(): void {
 }
 
 fn console_restore(): void {
+    console:disableMouse();
     console:_write(
         _consoleCsi() + "?1049l" + _consoleCsi() + "0m" + _consoleCsi() + "?25h"
     );

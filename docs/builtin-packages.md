@@ -136,9 +136,49 @@ package, exposed as methods of the same `console` object: `write`, `writeRaw`,
 `saveCursor`, `restoreCursor`, `moveCursor`, `writeAt`, `putChar`, `fg256`,
 `bg256`, `fgRgb`, `bgRgb`, `bold`, `dim`, `underline`, `reverse`, `italic`,
 `resetAttrs`, `setTitle`, `reset`, `restore`, `readKey`, `pollKey`, `readChar`,
-`eof`, `setRawMode`, and `setEcho`. Output helpers use ANSI sequences where
-applicable. The two host imports behind them are `env.console_write` and
-`env.console_control`; `console:_control` is an internal bridge.
+`eof`, `setRawMode`, `setEcho`, `capabilities`, `supportsCursor`, `supportsMouse`,
+`getCursor`, `enableMouse`, `disableMouse`, and `pollMouse`. Output helpers use ANSI
+sequences where applicable. The two host imports behind them are
+`env.console_write` and `env.console_control`; `console:_control` is an internal
+bridge.
+
+The cursor and mouse additions use these declarations:
+
+```yenscript
+record ConsoleCursor { x: int; y: int; }
+
+variant MouseEventKind {
+    MouseMove,
+    MouseButtonDown,
+    MouseButtonUp,
+    MouseWheel
+}
+
+record ConsoleMouseEvent {
+    kind: MouseEventKind;
+    x: int;
+    y: int;
+    button: int;
+}
+```
+
+`console:getCursor()` returns a zero-based `ConsoleCursor`. If the host does not
+advertise cursor-query support, or either coordinate is unavailable, the fallback
+is `ConsoleCursor { x: -1, y: -1 }`.
+
+`console:capabilities()` returns the host capability bitmask from
+`console_control(14, 0)`: bit 0 means cursor position queries, bit 1 means mouse
+polling/capture. `console:supportsCursor()` and `console:supportsMouse()` decode
+those bits. Hosts that do not implement the newer commands return `0` and therefore
+fall back cleanly.
+
+Mouse polling is non-blocking. `console:enableMouse()` and `console:disableMouse()`
+send `console_control(16, 1/0)`; `console:pollMouse()` also sends the enable command
+before polling. It returns `none()` when mouse support is absent or no event is ready,
+otherwise `some(ConsoleMouseEvent { ... })` using zero-based coordinates. Mouse event
+kinds are `MouseMove`, `MouseButtonDown`, `MouseButtonUp`, and `MouseWheel`. Buttons are
+`0` left, `1` middle, and `2` right; for `MouseWheel`, `0` means up and `1` means down.
+`console:restore()` disables mouse capture before emitting its terminal reset sequence.
 
 In Yenrun, `setRawMode` and `setEcho` apply the real terminal state through
 termios on Unix and the Windows Console API on Windows. Raw mode disables

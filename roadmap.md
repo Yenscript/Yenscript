@@ -133,8 +133,7 @@ operators.
 Still planned for v0.2 (tracked in the
 [v0.2 checklist](docs/v0.2-checklist.md)):
 the full lossless `config` model and format coverage; CSV and
-testing/assert; the
-remaining console/TUI follow-ups; and release engineering (version 0.2.0,
+testing/assert; and release engineering (version 0.2.0,
 v0.2.0 release notes, hosted AOT/package verification, and the final tag).
 Transcendental functions without core WASM opcodes require explicit host/software
 implementations, not fictional intrinsic opcodes. Cyclic-reference collection and

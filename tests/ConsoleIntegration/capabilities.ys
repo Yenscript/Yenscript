@@ -1,0 +1,16 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:print("caps=" + convert:intToString(console:capabilities()));
+    console:print("cursor-supported=" + convert:boolToString(console:supportsCursor()));
+    console:print("mouse-supported=" + convert:boolToString(console:supportsMouse()));
+    const cursor: ConsoleCursor = console:getCursor();
+    console:print("cursor=" + convert:intToString(cursor.x) + "," + convert:intToString(cursor.y));
+    const mouseEvent: option<ConsoleMouseEvent> = console:pollMouse();
+    if (mouseEvent:IsSome()) {
+        console:print("mouse-event");
+    } else {
+        console:print("no-mouse-event");
+    }
+}

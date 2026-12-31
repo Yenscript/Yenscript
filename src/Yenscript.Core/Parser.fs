@@ -175,7 +175,7 @@ module Parser =
               (nested (between (pchar '{') (pchar '}') expression) |>> HolePart)
               (many1Satisfy (fun c -> c <> '"' && c <> '\\' && c <> '{' && c <> '}' && c <> '\n' && c <> '\r')
                |>> LiteralPart)
-              (escapedChar |>> (string >> LiteralPart)) ]
+              (escapedString |>> LiteralPart) ]
 
     let private interpolatedString: Parser<ExprKind, ParserState> =
         lexeme (

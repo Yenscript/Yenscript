@@ -113,6 +113,33 @@ Not standardized and supplied by the host:
 - fuel or time limits, memory ceilings, stack size, and trap/error reporting;
 - the `alloc`/`free` ownership policy and the instance lifetime.
 
+### Console control ABI
+
+`env.console_control(command, argument) -> i32` uses these commands:
+
+| Command | Meaning |
+| --- | --- |
+| `0`, `1` | Output width / height |
+| `2` | Interactive TTY (`0`/`1`) |
+| `3` | Read key with timeout in milliseconds |
+| `4`, `5` | Poll key / read character |
+| `6` | EOF (`0`/`1`) |
+| `7`, `8` | Set raw mode / set echo |
+| `9` | Flush |
+| `10`, `11` | Enable VT processing / report ANSI support |
+| `12`, `13` | Zero-based cursor x / y, or a negative value when unavailable |
+| `14` | Capability bitmask: bit 0 cursor query, bit 1 mouse polling/capture |
+| `15` | Poll one mouse event as a packed `i32` (`0` means none) |
+| `16` | Enable/disable mouse capture from the argument |
+
+Unknown commands and unsupported optional commands must return `0`. In particular,
+a host without cursor or mouse support must report `0` for command 14; the standard
+library then uses its fallback instead of assuming support. The packed mouse event
+uses kind bits `0..2` (`1` move, `2` button down, `3` button up, `4` wheel), button
+bits `3..5`, x bits `6..18`, and y bits `19..31`; coordinates are 13-bit values in
+`0..8191`. The standard library's `console:pollMouse()` decodes this format and
+returns `none()` for zero or unsupported hosts.
+
 Consequences:
 
 - A generic runner cannot execute the module by itself: `wasmtime run hello.wasm`
@@ -328,6 +355,13 @@ including the source revision (for example `0.1.0+<commit>`), and the same build
 metadata is embedded in packed host executables, so old and new `0.1.0` host
 builds can be distinguished. The commit pin remains the authoritative tested ABI
 baseline.
+
+Cursor and mouse additions are backward-compatible extensions of the existing
+`console_control` import (commands 12–16). Older hosts may return `0` for the
+capability query and unsupported commands; the standard library then reports
+`supportsCursor() == false` / `supportsMouse() == false`, returns the documented
+fallbacks, and continues to instantiate without new imports. Updating the pin is
+needed only for a host to provide live cursor/mouse support.
 
 ## .NET embedding
 

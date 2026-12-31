@@ -54,6 +54,10 @@
     "strings": [
       [
         "print",
+        "escapes-ok"
+      ],
+      [
+        "print",
         "Hello, 世界"
       ],
       [
@@ -783,6 +787,10 @@
       [
         "print",
         "nested inner 20 outer"
+      ],
+      [
+        "print",
+        "AП1!"
       ]
     ],
     "if-expression": [

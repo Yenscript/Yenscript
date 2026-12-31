@@ -1,0 +1,14 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:setRawMode(true);
+    console:setEcho(false);
+    console:enableMouse();
+    console:enterAltScreen();
+    console:hideCursor();
+    console:restore();
+    console:setRawMode(false);
+    console:setEcho(true);
+    console:print("restore-ok");
+}

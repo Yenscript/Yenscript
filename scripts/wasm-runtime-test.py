@@ -71,6 +71,8 @@ def run(filename):
             return 0
         if command in (3, 4, 5):
             return -1
+        if command in (12, 13):
+            return -1
         return 0
     linker.define_func(
         "env", "console_control",

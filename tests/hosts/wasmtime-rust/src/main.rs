@@ -126,7 +126,8 @@ fn run() -> Result<bool> {
                 2 | 11 => {
                     if std::io::IsTerminal::is_terminal(&std::io::stdout()) { 1 } else { 0 }
                 }
-                3 | 4 | 5 => -1,
+                3 | 4 | 5 | 12 | 13 => -1,
+                14 | 15 | 16 => 0,
                 _ => 0,
             }
         },

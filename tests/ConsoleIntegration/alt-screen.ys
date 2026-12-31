@@ -1,0 +1,9 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:enterAltScreen();
+    console:write("alt-body");
+    console:exitAltScreen();
+    console:print("alt-screen-ok");
+}

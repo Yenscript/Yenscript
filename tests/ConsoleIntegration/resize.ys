@@ -1,0 +1,9 @@
+using package system;
+from system import *;
+
+fn main() {
+    const first: ConsoleSize = console:size();
+    console:print("first=" + convert:intToString(first.width) + "x" + convert:intToString(first.height));
+    const second: ConsoleSize = console:size();
+    console:print("second=" + convert:intToString(second.width) + "x" + convert:intToString(second.height));
+}

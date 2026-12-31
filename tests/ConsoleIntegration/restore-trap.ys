@@ -1,0 +1,15 @@
+using package system;
+from system import *;
+
+fn fail(): int {
+    return 1 / 0;
+}
+
+fn main() {
+    console:setRawMode(true);
+    console:setEcho(false);
+    console:enableMouse();
+    console:enterAltScreen();
+    console:print("before-trap");
+    const value: int = fail();
+}

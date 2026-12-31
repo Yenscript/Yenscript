@@ -3,6 +3,9 @@ from system import *;
 fn identity(value: string): string { return value; }
 fn report(value: string) { console:print(value); }
 fn main() {
+    if ("\x1b" == strings:fromBytes({27}) && "\u041F" == "П" && "\uD83D\uDE00" == "😀") {
+        console:print("escapes-ok");
+    }
     var message: string = identity("Hello, 世界");
     report(message);
     message = "changed";

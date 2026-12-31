@@ -17,4 +17,5 @@ for name in control scopes control-flow functions strings strings-eq string-appe
   fi
   "$python" -I scripts/wasm-runtime-test.py "$out/$name.wasm"
 done
+"$python" -I scripts/console-integration-test.py
 printf 'All WebAssembly runtime fixtures passed.\n'

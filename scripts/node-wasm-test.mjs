@@ -75,7 +75,12 @@ function runFixture(wasmPath) {
       case 11: return process.stdout.isTTY ? 1 : 0;
       case 3:
       case 4:
-      case 5: return -1;
+      case 5:
+      case 12:
+      case 13: return -1;
+      case 14:
+      case 15:
+      case 16: return 0;
       default: return 0;
     }
   };

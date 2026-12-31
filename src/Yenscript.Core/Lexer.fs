@@ -149,13 +149,49 @@ module Lexer =
             | 't' -> '\t'
             | c -> c
 
+    let private isHexDigit c =
+        (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+
+    let private hexValue c =
+        if c >= '0' && c <= '9' then int c - int '0'
+        elif c >= 'a' && c <= 'f' then int c - int 'a' + 10
+        else int c - int 'A' + 10
+
+    let private hexDigits count =
+        manyMinMaxSatisfy count count isHexDigit
+        |>> fun digits -> digits |> Seq.fold (fun value c -> value * 16 + hexValue c) 0
+
+    let private unicodeEscape: Parser<string, ParserState> =
+        pchar 'u' >>. hexDigits 4
+        >>= fun first ->
+            if first >= 0xD800 && first <= 0xDBFF then
+                pstring "\\u" >>. hexDigits 4
+                >>= fun second ->
+                    if second >= 0xDC00 && second <= 0xDFFF then
+                        let codePoint = 0x10000 + ((first - 0xD800) <<< 10) + (second - 0xDC00)
+                        preturn (System.Char.ConvertFromUtf32 codePoint)
+                    else
+                        fail "invalid Unicode surrogate pair"
+            elif first >= 0xDC00 && first <= 0xDFFF then
+                fail "unpaired Unicode low surrogate"
+            else
+                preturn (System.Char.ConvertFromUtf32 first)
+
+    let escapedString: Parser<string, ParserState> =
+        pchar '\\'
+        >>. choice
+                [ anyOf "\"\\nrt"
+                  |>> function
+                      | 'n' -> "\n"
+                      | 'r' -> "\r"
+                      | 't' -> "\t"
+                      | c -> string c
+                  pchar 'x' >>. hexDigits 2 |>> System.Char.ConvertFromUtf32
+                  unicodeEscape ]
+
+    let private stringChunk: Parser<string, ParserState> =
+        escapedString
+        <|> (satisfy (fun c -> c <> '"' && c <> '\\' && c <> '\n' && c <> '\r') |>> string)
+
     let stringLiteral: Parser<string, ParserState> =
-        lexeme (
-            between
-                (pchar '"')
-                (pchar '"')
-                (manyChars (
-                    escapedChar
-                    <|> satisfy (fun c -> c <> '"' && c <> '\\' && c <> '\n' && c <> '\r')
-                ))
-        )
+        lexeme (between (pchar '"') (pchar '"') (many stringChunk |>> String.concat ""))

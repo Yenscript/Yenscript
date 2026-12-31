@@ -1190,8 +1190,12 @@ types must be written with concrete arguments.
 
 - Strings are immutable UTF-8 byte sequences, represented as descriptor references.
   They are not null-terminated and their length is counted in bytes.
-- String literals support `\"`, `\\`, `\n`, `\r`, and `\t`. Other characters are stored as
-  their UTF-8 bytes. Raw line breaks are rejected by the lexer.
+- String literals support `\"`, `\\`, `\n`, `\r`, `\t`, `\xHH`, and `\uHHHH`.
+  `\xHH` inserts the Unicode scalar `U+00HH` (for example `\x1b` is ESC);
+  `\uHHHH` inserts one BMP code unit, with a valid `\uD800..\uDBFF` +
+  `\uDC00..\uDFFF` pair forming one supplementary scalar. Unpaired surrogates and
+  incomplete escapes are rejected by the lexer. Other characters are stored as
+  their UTF-8 bytes, and raw line breaks are rejected.
 - Every string variable requires an initializer. String values are never null.
 - `value.Length` is the UTF-8 byte length; `strings:byteLength(value)` returns the same
   count. Equality is bytewise (`==`/`!=`/`strings:equals`).
@@ -1229,8 +1233,9 @@ console:print($"{1 + 2} {true} {1.5}");  // 3 true 1.5
   stringified with the matching `convert` function. Other types are a compile error
   (E105). No imports are required — interpolation lowers to the built-in runtime.
 - `{{` and `}}` produce literal `{` and `}`; a lone `}` in literal text is a parse error.
-- The same escapes as ordinary strings apply (`\"`, `\\`, `\n`, `\r`, `\t`); raw line
-  breaks are rejected in literal parts. Holes may contain nested interpolated strings.
+- The same escapes as ordinary strings apply (`\"`, `\\`, `\n`, `\r`, `\t`, `\xHH`,
+  `\uHHHH`); raw line breaks are rejected in literal parts. Holes may contain nested
+  interpolated strings.
 - `$""` is the empty string; interpolation allocates a new string like `+`
   and participates in automatic ownership when enabled.
 

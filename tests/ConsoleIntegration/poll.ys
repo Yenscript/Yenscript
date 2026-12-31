@@ -1,0 +1,8 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:print("immediate=" + convert:intToString(console:readKey(0)));
+    console:print("timeout=" + convert:intToString(console:readKey(250)));
+    console:print("poll=" + convert:intToString(console:pollKey()));
+}

@@ -11,7 +11,12 @@ def run(host, directory):
         "control": [("print", "precedence-ok")] + [("print", "loop")] * 3 + [("print", "grouping-ok")],
         "scopes": [("print", "short-circuit-ok"), ("print", "for-ok"), ("print", "scope-ok")],
         "functions": [("print", "functions-ok")],
-        "strings": [("print", "Hello, 世界"), ("warning", "changed"), ("error", "")],
+        "strings": [
+            ("print", "escapes-ok"),
+            ("print", "Hello, 世界"),
+            ("warning", "changed"),
+            ("error", ""),
+        ],
         "tables": [("print", "tables-ok")],
         "stdlib": [("print", "value=32"), ("warning", "-2147483648"), ("error", "false"), ("print", "true"), ("print", "utf8-ok")],
     }

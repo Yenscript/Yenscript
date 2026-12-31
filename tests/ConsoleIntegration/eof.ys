@@ -1,0 +1,11 @@
+using package system;
+from system import *;
+
+fn main() {
+    console:print("eof=" + convert:boolToString(console:eof()));
+    const line: string = console:read();
+    console:print("line=" + line);
+    console:print("key=" + convert:intToString(console:readKey(1)));
+    console:print("char=" + convert:intToString(console:readChar()));
+    console:print("poll=" + convert:intToString(console:pollKey()));
+}

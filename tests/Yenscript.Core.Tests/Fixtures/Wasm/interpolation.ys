@@ -12,4 +12,5 @@ fn main() {
     console:print($"no holes");
     console:print($"{text}{text}");
     console:print($"nested {$"inner {age}"} outer");
+    console:print($"\x41\u041F{1}\x21");
 }

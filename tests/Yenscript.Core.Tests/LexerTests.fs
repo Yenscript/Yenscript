@@ -67,10 +67,22 @@ module LexerTests =
         | Result.Ok value -> Assert.Equal("a\\b\tc", value)
         | Result.Error diagnostics -> failwithf "%A" diagnostics
 
+    [<Fact>]
+    let ``hex and unicode escapes decode to scalar values`` () =
+        match Lexer.runDiagnostic "E999" (Lexer.stringLiteral .>> eof) "\"\\x1b\\x41\\u041f\\uD83D\\uDE00\"" with
+        | Result.Ok value -> Assert.Equal("\u001bA\u041f\U0001F600", value)
+        | Result.Error diagnostics -> failwithf "%A" diagnostics
+
     [<Theory>]
     [<InlineData("\"bad\\q\"")>]
     [<InlineData("\"unclosed")>]
     [<InlineData("\"line\nbreak\"")>]
+    [<InlineData("\"\\x1\"")>]
+    [<InlineData("\"\\xGG\"")>]
+    [<InlineData("\"\\u123\"")>]
+    [<InlineData("\"\\uD800\"")>]
+    [<InlineData("\"\\uDC00\"")>]
+    [<InlineData("\"\\uD800\\u0041\"")>]
     let ``invalid strings fail`` source =
         match Lexer.runDiagnostic "E999" (Lexer.stringLiteral .>> eof) source with
         | Result.Error _ -> ()

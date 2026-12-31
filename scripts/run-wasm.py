@@ -78,6 +78,8 @@ def run(filename, fuel, max_memory_mib):
             return 0
         if command in (3, 4, 5):
             return -1
+        if command in (12, 13):
+            return -1
         return 0
     linker.define_func("env", "console_control",
                        wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()],

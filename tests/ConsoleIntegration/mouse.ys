@@ -1,0 +1,37 @@
+@AutomaticOwnershipManagement;
+using package system;
+from system import *;
+
+fn mouseKindName(kind: MouseEventKind): string {
+    switch (kind) {
+        |> MouseMove => { return "move"; }
+        |> MouseButtonDown => { return "down"; }
+        |> MouseButtonUp => { return "up"; }
+        |> MouseWheel => { return "wheel"; }
+    }
+    return "";
+}
+
+fn main() {
+    if (!console:supportsMouse()) {
+        console:print("mouse-unsupported");
+        return;
+    }
+    console:enableMouse();
+    var done: bool = false;
+    while (!done) {
+        const mouseEvent: option<ConsoleMouseEvent> = console:pollMouse();
+        if (mouseEvent:IsSome()) {
+            const event: ConsoleMouseEvent = mouseEvent:Unwrap();
+            console:print(
+                mouseKindName(event.kind)
+                + "," + convert:intToString(event.x)
+                + "," + convert:intToString(event.y)
+                + "," + convert:intToString(event.button)
+            );
+        } else {
+            done = true;
+        }
+    }
+    console:disableMouse();
+}

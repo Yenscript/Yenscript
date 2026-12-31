@@ -109,6 +109,15 @@ compiler; see [roadmap.md](roadmap.md).
   and `#typeName` / `#typeKind`. Intrinsics may accept multiple name arguments;
   all queries still lower to constants with no runtime type metadata or host
   imports. `#isRecord` and the record field queries now reject `variant` types.
+- String literals and interpolated strings now support `\xHH` and `\uHHHH`
+  escapes, including valid UTF-16 surrogate pairs for supplementary scalars and
+  rejection of incomplete or unpaired escapes.
+- The `system` console API now includes `capabilities`, `supportsCursor`,
+  `supportsMouse`, `getCursor`, `enableMouse`, `disableMouse`, and `pollMouse`,
+  with `ConsoleCursor`, `ConsoleMouseEvent`, and `MouseEventKind` declarations.
+  Cursor and mouse support uses optional `console_control` commands; hosts that
+  do not advertise the capabilities return safe fallbacks, and older hosts keep
+  working without new imports.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers
