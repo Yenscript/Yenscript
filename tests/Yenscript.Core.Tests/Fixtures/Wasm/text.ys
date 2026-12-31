@@ -141,4 +141,20 @@ fn main() {
     if (isValidUtf8("hello") && !isValidUtf8(invalidUtf8) && isAscii("hello") && !isAscii("Привет")) {
         console:print("utf8-validation-ok");
     }
+    const lines: table<string> = splitLines("a\r\nb\rc\n");
+    if (lines.Length == 4 && lines:Get(0) == "a" && lines:Get(1) == "b" && lines:Get(2) == "c" && lines:Get(3) == "") {
+        console:print("split-lines-ok");
+    }
+    if (removePrefix("prefix-value", "prefix-") == "value"
+        && removePrefix("value", "prefix-") == "value"
+        && removePrefix("Привет", "При") == "вет"
+        && removeSuffix("value.txt", ".txt") == "value"
+        && removeSuffix("value", ".txt") == "value") {
+        console:print("affix-remove-ok");
+    }
+    if (countOccurrences("aaaa", "aa") == 2
+        && countOccurrences("abc", "") == 0
+        && countOccurrences("banana", "na") == 2) {
+        console:print("occurrence-count-ok");
+    }
 }

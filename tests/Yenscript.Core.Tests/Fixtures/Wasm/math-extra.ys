@@ -192,4 +192,23 @@ fn main() {
     if (unitInfoOk) {
         console:print("introspection-unit-ok");
     }
+    if (isNaN(0.0 / 0.0)
+        && !isNaN(1.0)
+        && isInf(1.0 / 0.0)
+        && isInf(-1.0 / 0.0)
+        && !isInf(1.0)
+        && isFinite(1.0)
+        && !isFinite(1.0 / 0.0)
+        && !isFinite(0.0 / 0.0)) {
+        console:print("float-classification-ok");
+    }
+    if (signBit(-0.0)
+        && signBit(-1.0)
+        && !signBit(0.0)
+        && !signBit(1.0)
+        && approxEqual(fract(2.75), 0.75, 0.0001)
+        && approxEqual(fract(-0.25), 0.75, 0.0001)
+        && approxEqual(tau(), 6.2831853, 0.0001)) {
+        console:print("float-extra-ok");
+    }
 }

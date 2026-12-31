@@ -295,10 +295,10 @@ The package makes the implementation split explicit:
   (including `abs(-2147483648)` and `pow` overflow) cannot be represented by a bare
   Wasm integer instruction. These are software helpers, not core integer opcodes.
 - **Software Yenscript.** `factorial`, `sign`, the transcendental and hyperbolic
-  functions, `fpow`, `hypot`, `cbrt`, `fsign`, `approxEqual`, all geometry functions,
-  and all number-theory functions are ordinary `fn`s in the embedded `math.ysp` and are
-  compiled into the importing module. They add no host imports and use f32 arithmetic
-  through the core operations above.
+  functions, `fpow`, `hypot`, `cbrt`, `fsign`, float classification/fraction helpers,
+  `approxEqual`, all geometry functions, and all number-theory functions are ordinary
+  `fn`s in the embedded `math.ysp` and are compiled into the importing module. They add
+  no host imports and use f32 arithmetic through the core operations above.
 - **Environment entropy.** `randomBits` directly imports `env.random_bits`; the other
   random functions use the portable runtime generator described below.
 
@@ -317,8 +317,14 @@ The package makes the implementation split explicit:
 | `fclamp(value, low, high)` | `(value: float, low: float, high: float): float` | Limits to `[low, high]`; traps if `low > high` |
 | `copysign(magnitude, sign)` | `(magnitude: float, sign: float): float` | Magnitude with the sign bit of `sign` |
 | `fneg(value)` | `(value: float): float` | Negates the value (`f32.neg`) |
+| `isNaN(value)` | `(value: float): bool` | True for NaN |
+| `isInf(value)` | `(value: float): bool` | True for positive or negative infinity |
+| `isFinite(value)` | `(value: float): bool` | True for finite values; false for NaN and infinities |
+| `signBit(value)` | `(value: float): bool` | True when the IEEE sign bit is set, including `-0.0` |
+| `fract(value)` | `(value: float): float` | Fractional part `value - floor(value)` in `[0, 1)` |
 | `pi()` | `(): float` | f32 approximation of π (`3.1415927`) |
 | `e()` | `(): float` | f32 approximation of e (`2.7182817`) |
+| `tau()` | `(): float` | f32 approximation of 2π (`6.2831855`) |
 | `sin(value)`, `cos(value)`, `tan(value)` | `(value: float): float` | Trigonometric functions |
 | `asin(value)`, `acos(value)`, `atan(value)` | `(value: float): float` | Inverse trigonometric functions |
 | `atan2(y, x)` | `(y: float, x: float): float` | Quadrant-aware arctangent |
@@ -629,6 +635,10 @@ A byte buffer is an ordinary `table<int>` whose elements must be in `0..255`.
 | `hexDecode(value)` | `(value: string): result<string, EncodingError>` | Decodes hexadecimal (upper or lower case); returns `EncodingError` for odd length or invalid digits |
 | `base64Encode(value)` | `(value: string): string` | Standard padded base64 encoding |
 | `base64Decode(value)` | `(value: string): result<string, EncodingError>` | Strict padded base64 decoding; returns `EncodingError` for invalid length, characters, or padding |
+| `base64UrlEncode(value)` | `(value: string): string` | Unpadded base64url using `-` and `_` |
+| `base64UrlDecode(value)` | `(value: string): result<string, EncodingError>` | Strict base64url decoding; accepts omitted padding and rejects invalid lengths or characters |
+| `urlEncode(value)` | `(value: string): string` | RFC 3986 percent-encoding of UTF-8 bytes; unreserved `A-Z a-z 0-9 - . _ ~` are left as-is |
+| `urlDecode(value)` | `(value: string): result<string, EncodingError>` | Decode `%HH` octets; `+` remains a literal plus and malformed percent escapes return `EncodingError` |
 | `utf8IsValid(bytes)` | `(bytes: table<int>): bool` | True when every entry is a byte and the buffer is valid UTF-8 |
 | `utf8CodePointCount(bytes)` | `(bytes: table<int>): result<int, EncodingError>` | Number of Unicode scalar values in valid UTF-8 bytes |
 | `utf8CodePoints(bytes)` | `(bytes: table<int>): result<table<int>, EncodingError>` | Decode valid UTF-8 bytes into Unicode scalar values |
@@ -644,6 +654,11 @@ malformed continuation bytes. Hex and base64 decoding return raw bytes as string
 use `utf8Decode` if the result must be validated as UTF-8. Use `IsOk()`/
 `Unwrap()` or `IsErr()`/`UnwrapErr()` to handle these results (the required
 result-handling diagnostics still apply).
+
+`base64UrlDecode` accepts both padded and unpadded base64url and reuses strict
+base64 validation after translating URL-safe alphabet characters. `urlEncode`
+operates on UTF-8 bytes and uses uppercase hex digits; `urlDecode` returns raw
+bytes as a string without validating UTF-8.
 
 The codepoint APIs reject surrogate values (`U+D800..U+DFFF`) and values above
 `U+10FFFF`; `utf8EncodeCodePoint` reports the invalid scalar as `value` with
@@ -686,7 +701,9 @@ out-of-range input.
 | Function | Signature | Behavior |
 | --- | --- | --- |
 | `startsWith(value, prefix)` / `endsWith(value, suffix)` | `(string, string): bool` | Bytewise prefix/suffix test; empty affix is true |
+| `removePrefix(value, prefix)`, `removeSuffix(value, suffix)` | `(string, string): string` | Remove one matching affix; otherwise return the original string |
 | `contains(value, needle)` | `(string, string): bool` | Bytewise substring test |
+| `countOccurrences(value, needle)` | `(string, string): int` | Count non-overlapping bytewise matches; an empty needle returns `0` |
 | `indexOf(value, needle)` | `(string, string): int` | First byte index, or `-1`; empty needle returns `0` |
 | `lastIndexOf(value, needle)` | `(string, string): int` | Last byte index, or `-1`; empty needle returns byte length |
 | `slice(value, start, end)` | `(string, int, int): string` | Copy byte range `[start, end)`; invalid range traps |
@@ -695,6 +712,7 @@ out-of-range input.
 | `repeat(value, count)` | `(string, int): result<string, TextRepeatError>` | Repeat the string; negative count returns `TextRepeatError` |
 | `toLowerAscii(value)`, `toUpperAscii(value)` | `(string): string` | Change ASCII letters only; other bytes are unchanged |
 | `split(value, separator)` | `(string, string): result<table<string>, TextPatternError>` | Split on bytewise occurrences; empty separator returns `TextPatternError` |
+| `splitLines(value)` | `(string): table<string>` | Split on LF, CRLF, or CR; a trailing line ending produces a final empty element |
 | `join(parts, separator)` | `(table<string>, string): string` | Join strings with a separator |
 | `replace(value, search, replacement)` | `(string, string, string): result<string, TextPatternError>` | Replace all non-overlapping matches; empty search returns `TextPatternError` |
 | `charCount(value)` | `(string): result<int, TextUtf8Error>` | Number of UTF-8 codepoints; invalid UTF-8 returns `TextUtf8Error` |

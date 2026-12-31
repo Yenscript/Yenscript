@@ -406,6 +406,30 @@ fn fneg(value: float): float {
     return -value;
 }
 
+fn isNaN(value: float): bool {
+    return value != value;
+}
+
+fn isInf(value: float): bool {
+    return fabs(value) == 1.0 / 0.0;
+}
+
+fn isFinite(value: float): bool {
+    return value == value && fabs(value) != 1.0 / 0.0;
+}
+
+fn signBit(value: float): bool {
+    return copysign(1.0, value) < 0.0;
+}
+
+fn fract(value: float): float {
+    return value - floor(value);
+}
+
+fn tau(): float {
+    return pi() * 2.0;
+}
+
 fn asinh(value: float): float {
     if (value != value) {
         return value;

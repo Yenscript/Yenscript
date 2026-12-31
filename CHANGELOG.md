@@ -118,6 +118,10 @@ compiler; see [roadmap.md](roadmap.md).
   Cursor and mouse support uses optional `console_control` commands; hosts that
   do not advertise the capabilities return safe fallbacks, and older hosts keep
   working without new imports.
+- Targeted standard-library gaps are filled without adding packages:
+  `text` gains `removePrefix`, `removeSuffix`, `countOccurrences`, and
+  `splitLines`; `encoding` gains base64url and RFC 3986 percent/URL codecs;
+  `math` gains `isNaN`, `isInf`, `isFinite`, `signBit`, `fract`, and `tau`.
 - Per-expression wrapping (`+%`, `-%`, `*%`) and saturating (`+|`, `-|`, `*|`)
   integer arithmetic for `int`, `uint`, and `int`/`uint`-based units, including
   compound assignments `+%=`, `-%=`, `*%=`, `+|=`, `-|=`, `*|=`. Wrapping lowers

@@ -213,6 +213,22 @@
       [
         "print",
         "utf8-append-codepoint-ok"
+      ],
+      [
+        "print",
+        "url-ok"
+      ],
+      [
+        "print",
+        "b64url-ok"
+      ],
+      [
+        "print",
+        "b64url-error-ok"
+      ],
+      [
+        "print",
+        "url-error-ok"
       ]
     ],
     "encoding-auto": [
@@ -303,6 +319,18 @@
       [
         "print",
         "utf8-validation-ok"
+      ],
+      [
+        "print",
+        "split-lines-ok"
+      ],
+      [
+        "print",
+        "affix-remove-ok"
+      ],
+      [
+        "print",
+        "occurrence-count-ok"
       ]
     ],
     "collections": [
@@ -1271,6 +1299,14 @@
       [
         "print",
         "introspection-unit-ok"
+      ],
+      [
+        "print",
+        "float-classification-ok"
+      ],
+      [
+        "print",
+        "float-extra-ok"
       ]
     ],
     "json": [

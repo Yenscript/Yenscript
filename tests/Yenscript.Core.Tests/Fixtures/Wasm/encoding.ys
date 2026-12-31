@@ -102,4 +102,26 @@ fn main() {
     if (appendedAscii:IsOk() && appendedEmoji:IsOk() && bytesEqual(cpBuffer, mixed)) {
         console:print("utf8-append-codepoint-ok");
     }
+    const urlInput: string = "a b/c?x=1&y=~";
+    if (urlEncode(urlInput) == "a%20b%2Fc%3Fx%3D1%26y%3D~"
+        && textValue(urlDecode("a%20b%2Fc%3Fx%3D1%26y%3D~")) == urlInput
+        && textValue(urlDecode(urlEncode("Привет /?"))) == "Привет /?") {
+        console:print("url-ok");
+    }
+    if (base64UrlEncode(">>>???") == "Pj4-Pz8_"
+        && base64UrlEncode("Yen!") == "WWVuIQ"
+        && textValue(base64UrlDecode("Pj4-Pz8_")) == ">>>???"
+        && textValue(base64UrlDecode("WWVuIQ")) == "Yen!") {
+        console:print("b64url-ok");
+    }
+    if (base64UrlDecode("Pj4+Pz8/"):IsErr()) {
+        console:print("b64url-error-ok");
+    }
+    const badUrl: result<string, EncodingError> = urlDecode("%2");
+    if (badUrl:IsErr()) {
+        const urlFailure: EncodingError = badUrl:UnwrapErr();
+        if (urlFailure.index == 0 && urlFailure.value == 37) {
+            console:print("url-error-ok");
+        }
+    }
 }

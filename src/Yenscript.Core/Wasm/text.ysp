@@ -55,6 +55,23 @@ fn endsWith(value: string, suffix: string): bool {
     return _matchesAt(value, suffix, length - suffixLength);
 }
 
+fn removePrefix(value: string, prefix: string): string {
+    if (!startsWith(value, prefix)) {
+        return value;
+    }
+    const length: int = strings:byteLength(value);
+    const prefixLength: int = strings:byteLength(prefix);
+    return strings:sliceBytes(value, prefixLength, length - prefixLength);
+}
+
+fn removeSuffix(value: string, suffix: string): string {
+    if (!endsWith(value, suffix)) {
+        return value;
+    }
+    const length: int = strings:byteLength(value);
+    return strings:sliceBytes(value, 0, length - strings:byteLength(suffix));
+}
+
 fn indexOf(value: string, needle: string): int {
     const length: int = strings:byteLength(value);
     const needleLength: int = strings:byteLength(needle);
@@ -95,6 +112,25 @@ fn lastIndexOf(value: string, needle: string): int {
 
 fn contains(value: string, needle: string): bool {
     return indexOf(value, needle) >= 0;
+}
+
+fn countOccurrences(value: string, needle: string): int {
+    const length: int = strings:byteLength(value);
+    const needleLength: int = strings:byteLength(needle);
+    if (needleLength == 0) {
+        return 0;
+    }
+    var count: int = 0;
+    var i: int = 0;
+    while (i + needleLength <= length) {
+        if (_matchesAt(value, needle, i)) {
+            count += 1;
+            i += needleLength;
+        } else {
+            i += 1;
+        }
+    }
+    return count;
 }
 
 fn slice(value: string, start: int, end: int): string {
@@ -192,6 +228,29 @@ fn _splitValue(value: string, separator: string): table<string> {
 
 fn split(value: string, separator: string): result<table<string>, TextPatternError> {
     return if (_textEmpty(separator)) err(TextPatternError { }) else ok(_splitValue(value, separator));
+}
+
+fn splitLines(value: string): table<string> {
+    const length: int = strings:byteLength(value);
+    const result: table<string> = {};
+    var start: int = 0;
+    var i: int = 0;
+    while (i < length) {
+        const b: int = strings:byteAt(value, i);
+        if (b == 10 || b == 13) {
+            result:Append(strings:sliceBytes(value, start, i - start));
+            if (b == 13 && i + 1 < length && strings:byteAt(value, i + 1) == 10) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    result:Append(strings:sliceBytes(value, start, length - start));
+    return result;
 }
 
 fn join(parts: table<string>, separator: string): string {
