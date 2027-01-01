@@ -290,6 +290,22 @@ fn main() {}
         Assert.Contains("unreachable", failingWat)
 
     [<Fact>]
+    let ``config exposes lossless documents and prunes unused format parsers`` () =
+        let package = WasmPackages.loadBuiltin "config" |> TestHelpers.unwrap
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "parseTomlDocument"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "parseYamlDocument"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "serialize"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "loadDocumentAs"))
+
+        let source =
+            "using package config; from config import *; fn main() { const d: result<ConfigDocument, ConfigError> = parseEnvDocument(\"A=1\\n\"); if (d:IsOk()) { const r: ConfigValue = documentRoot(d:Unwrap()); const n: int = length(r); } }"
+
+        let wat = WasmCompiler.compile source |> TestHelpers.unwrap
+        Assert.Contains("parseEnvDocument", wat)
+        Assert.DoesNotContain("_parseTomlDocumentValue", wat)
+        Assert.DoesNotContain("_parseYamlDocumentValue", wat)
+
+    [<Fact>]
     let ``host argument types are validated`` () =
         match
             WasmCompiler.compileWithPackages

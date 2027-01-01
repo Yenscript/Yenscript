@@ -15193,7 +15193,14 @@ module WasmCompiler =
             let name = overridden.Value
             failure "E212" ("The built-in " + name + " package cannot be replaced") { Line = 1; Column = 1 }
         else
-            WasmPackages.loadBuiltins ()
+            let texts =
+                source
+                :: ((sources |> Map.values |> Seq.toList) @ (modules |> Map.values |> Seq.toList))
+
+            let references =
+                (sources |> Map.keys |> Seq.toList) @ (modules |> Map.keys |> Seq.toList)
+
+            WasmPackages.loadBuiltinsFor texts references
             |> Result.bind (fun builtins ->
                 let packages =
                     builtins

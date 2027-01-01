@@ -807,66 +807,94 @@ not run during failure.
 
 ## `config`
 
-`config` is an embedded package for loading configuration files through the
-`operating_system` filesystem helpers. It supports `.env`, `.ini`, `.toml`, and
-`.yaml`/`.yml` (no XML):
+`config` is an embedded package for parsing and serializing configuration values. It is
+lossless for the data it models and never mutates the process environment when parsing
+text.
+
+`ConfigValue` is a non-null handle to flat entry storage. `ConfigKind` has `Null`,
+`Bool`, `Int`, `Float`, `String`, `Array`, `Object`, `Date`, `Time`, and `DateTime`.
+`Int` is a signed 64-bit config integer; `asInt64` returns its preserved decimal text,
+while `asInt`/`getInt` return `int` only when the value fits in 32 bits. `Float` is an
+IEEE-754 binary64 config float; `asFloat64` returns the preserved exact text and
+`asFloat`/`getFloat` provide an f32 approximation when in range. `Date`, `Time`, and
+`DateTime` keep TOML temporal values as text. `Null` is config-data null, not a
+language `null` literal.
+
+`ConfigDocument` wraps the entries, root, `ConfigFormat` (`Env`, `Ini`, `Toml`,
+`Yaml`, or `Unknown`), and YAML document roots. Use `documentRoot`,
+`documentRootAt`, `documentCount`, and `documentFormat`. `ConfigError` carries
+`key`, `index`, `line`, `column`, and `message`; syntax and limit failures report
+one-based line/column positions where available.
 
 ```yenscript
 using package config;
 from config import *;
 
 fn main() {
-    const loaded: result<ConfigValue, ConfigError> = load("app.toml");
+    const loaded: result<ConfigDocument, ConfigError> = parseTomlDocument(
+        "big = 9223372036854775807\nwhen = 2024-02-29T12:34:56Z\n[server]\nhost = \"localhost\"\n");
     if (loaded:IsOk()) {
-        const document: ConfigValue = loaded:Unwrap();
-        const host: option<ConfigValue> = lookup(document, "server.host");
-        if (host:IsSome()) {
-            const text: result<string, ConfigError> = asString(host:Unwrap());
-            if (text:IsOk()) {
-                console:print(text:Unwrap());
-            }
-        }
-        const debugResult: result<bool, ConfigError> = getBool(document, "debug");
-        if (debugResult:IsOk()) {
-            const debug: bool = debugResult:Unwrap();
+        const document: ConfigDocument = loaded:Unwrap();
+        const root: ConfigValue = documentRoot(document);
+        const big: option<ConfigValue> = get(root, "big");
+        if (big:IsSome()) {
+            const exact: result<string, ConfigError> = asInt64(big:Unwrap());
         }
     }
 }
 ```
 
-`ConfigValue` is a non-null handle to flat entry storage, with `ConfigKind` values
-`Null`, `Bool`, `Int`, `Float`, `String`, `Array`, and `Object`. YAML `null`
-maps to `ConfigKind.Null`; this is a data value, not the removed language `null`.
-Object values are flat keyed collections and arrays are flat child lists.
+Parsing and documents:
 
-- `load(path): result<ConfigValue, ConfigError>` detects the format from the
-  extension: `.env`, `.ini`, `.toml`, `.yaml`, or `.yml`. Missing/unreadable files
-  and unknown extensions return `ConfigError { key: path, index: 0 }`.
-- `parseEnv(text)`, `parseIni(text)`, `parseToml(text)`, `parseYaml(text)` parse
-  supplied text directly.
-- `get(value, key): option<ConfigValue>`, `at(value, index): result<ConfigValue, ConfigError>`,
-  `length(value)`, `lookup(value, "a.b")`;
-- `isNull`/`isBool`/`isInt`/`isFloat`/`isString`/`isArray`/`isObject`;
-- `asBool`/`asInt`/`asFloat`/`asString` and
-  `getString`/`getInt`/`getFloat`/`getBool` return `result<T, ConfigError>`;
-  type mismatches and missing keys return `ConfigError`.
+- `parseEnvDocument`, `parseIniDocument`, `parseTomlDocument`, `parseYamlDocument`
+  return `result<ConfigDocument, ConfigError>`.
+- `parseEnvDocumentWith(text, interpolate, duplicatePolicy)` and
+  `parseIniDocumentWith(text, interpolate, duplicatePolicy)` expose `$NAME`/`${NAME}`
+  interpolation and `ConfigDuplicatePolicy` (`LastWins`, `FirstWins`, `Reject`).
+- `parseDocument(text, format)` selects a parser explicitly.
+- `parseEnv`, `parseIni`, `parseToml`, and `parseYaml` remain compatibility wrappers
+  returning a `ConfigValue` root; new code should use the document APIs for diagnostics.
+- `loadDocument(path)` detects `.env`, `.ini`, `.toml`, `.yaml`, and `.yml`.
+  `.config` is intentionally not auto-detected because it has no canonical format;
+  use `loadDocumentAs(path, format)` or `parseDocument` when the caller knows the format.
+  `load(path)` is the compatibility wrapper returning the first document root.
+- `get`, `at`, `length`, `lookup`; kind checks `isNull`, `isBool`, `isInt`, `isFloat`,
+  `isString`, `isArray`, `isObject`, `isDate`, `isTime`, `isDateTime`.
+- `asBool`, `asInt`, `asInt64`, `asFloat`, `asFloat64`, `asString`, `asDate`,
+  `asTime`, `asDateTime`, plus object accessors `getString`, `getInt`, `getFloat`,
+  `getBool`. Type mismatches, missing keys, and out-of-range narrowing conversions
+  return `ConfigError`.
 
-Format coverage:
+Formats and dialect limits:
 
-- `.env`: `KEY=VALUE`, optional `export`, comments, quoted scalar values.
-- `.ini`: `[section]`/`[a.b]`, `key=value` or `key: value`, nested sections.
-- TOML: tables, dotted/quoted keys, scalar values, arrays, inline tables, basic
-  and literal strings with common escapes. Array-of-tables is currently parsed
-  as a table path, not as an array; multiline strings and date/time values are
-  not specialized (dates remain strings).
-- YAML: block mappings/sequences, nested indentation, flow arrays/maps,
-  quoted/plain scalars, booleans/null/numbers, comments, and `|`/`>` block
-  scalars. Anchors, aliases, tags, merge keys, complex keys, and multi-document
-  streams are not supported.
-
-INI and `.env` values are always strings. TOML keys and values follow the TOML
-scalar types above; YAML plain scalars are typed as booleans, null, int, float,
-or strings.
+- `.env`: `KEY=VALUE`, optional `export`, `#` comments, single/double quoted values
+  with common escapes, quoted or backslash multiline values, empty values, and
+  `$NAME`/`${NAME}` interpolation from earlier values (`$$` is a literal `$`).
+  Duplicate keys default to last-wins and can be changed with the policy argument.
+- `.ini`: `[section]`/`[a.b]`, `key=value` or `key: value`, dotted keys, `#`/`;`
+  comments outside quotes, quoted/escaped values, continuation lines, optional
+  interpolation, and configurable duplicate-key policy.
+- TOML 1.0 syntax: tables, arrays of tables, dotted/quoted keys, inline tables,
+  arrays, comments, basic and literal strings including multiline strings and
+  `\u`/`\U` escapes, integer bases (decimal, hex, octal, binary) with exact 64-bit
+  text storage, floats including `inf`/`nan`, local/offset dates and times, and
+  duplicate-key/table-header diagnostics. Arrays of object values serialize as
+  valid inline TOML tables rather than preserving `[[array-of-tables]]` spelling.
+- YAML 1.2 core syntax: block and flow mappings/sequences, plain/quoted/core-tagged
+  scalars, common `|`/`>` block scalars, comments, directives (accepted/skipped),
+  per-document anchors/aliases, `!!str`/`!!int`/`!!float`/`!!bool`/`!!null`/
+  `!!seq`/`!!map` tags, multi-document streams, and `<<` merge keys. Unknown tags
+  and unknown/recursive aliases are rejected. Complex explicit keys (`? key`),
+  full block-scalar chomping/indent indicators, and every YAML 1.2 edge case are
+  not yet covered; the parser rejects unsupported constructs where it can detect
+  them and lists these limits here. No claim of complete YAML 1.2 conformance is
+  made before specification tests pass.
+- All parsers enforce a 4 MiB input limit, a 100,000-node limit, and a nesting-depth
+  limit of 64. Serialization uses `serialize(document, format)` or the format-specific
+  `serializeEnv`, `serializeIni`, `serializeToml`, and `serializeYaml` functions;
+  these return `result<string, ConfigError>` and report unsupported values (for
+  example TOML `Null`, INI arrays, env nested values, or TOML/INI/ENV multi-document
+  streams) instead of guessing.
 
 ## `operating_system`
 

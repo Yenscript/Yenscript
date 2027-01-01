@@ -112,6 +112,12 @@ Built-in package API names are matched case-insensitively (`math:Factorial`,
 `convert:IntToString`, `doc:isnull()`). Package aliases and references, identifiers in
 source, and declarations in custom `.ysp` packages remain case-sensitive.
 
+For each compilation the compiler loads only the built-in packages referenced by
+the main source, user packages, and module texts, plus their transitive built-in
+dependencies. Parsed package definitions are cached per built-in reference, so
+unrelated built-in libraries do not add frontend work even though their emitted
+code is always subject to the normal reachability/DCE pass.
+
 ## Manifest and host declarations
 
 ```text

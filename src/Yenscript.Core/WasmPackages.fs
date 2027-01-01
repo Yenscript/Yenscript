@@ -519,7 +519,7 @@ module WasmPackages =
     let isBuiltin reference =
         List.contains reference builtinReferences
 
-    let loadBuiltin name =
+    let private parseBuiltin name =
         if not (isBuiltin name) then
             invalidArg "name" ("Unknown built-in package: " + name)
 
@@ -530,6 +530,17 @@ module WasmPackages =
         let bytes = Array.zeroCreate<byte> (int stream.Length)
         stream.ReadExactly bytes
         System.Text.Encoding.UTF8.GetString bytes |> parse
+
+    let private builtinCache =
+        builtinReferences
+        |> List.map (fun name -> name, lazy (parseBuiltin name))
+        |> Map.ofList
+
+    let loadBuiltin name =
+        if not (isBuiltin name) then
+            invalidArg "name" ("Unknown built-in package: " + name)
+        else
+            builtinCache.[name].Value
 
     let loadSystem () = loadBuiltin "system"
 
@@ -552,3 +563,57 @@ module WasmPackages =
                     | _ -> None)
                 |> Map.ofList
             )
+
+    /// Loads only built-ins referenced by the compilation texts and their
+    /// transitive built-in dependencies. This keeps unrelated package sources
+    /// out of parsing, signature resolution, and monomorphization work.
+    let loadBuiltinsFor
+        (texts: string list)
+        (extraReferences: string list)
+        : Result<Map<string, WasmPackage>, Diagnostic list> =
+        let selected =
+            System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal)
+
+        let pending = System.Collections.Generic.Queue<string>()
+
+        let enqueue name =
+            if isBuiltin name && selected.Add name then
+                pending.Enqueue name
+
+        for name in builtinReferences do
+            if
+                List.contains name extraReferences
+                || texts
+                   |> List.exists (fun text -> text.Contains(name, System.StringComparison.Ordinal))
+            then
+                enqueue name
+
+        for text in texts do
+            if text.Contains("AomHandle", System.StringComparison.Ordinal) then
+                enqueue "aom"
+                enqueue "aom-auto"
+
+        let errors = ResizeArray<Diagnostic>()
+        let packages = ResizeArray<string * WasmPackage>()
+
+        while pending.Count > 0 do
+            let name = pending.Dequeue()
+
+            if name = "aom" || name = "aom-auto" then
+                enqueue "aom"
+                enqueue "aom-auto"
+
+            match loadBuiltin name with
+            | Result.Error diagnostics -> errors.AddRange diagnostics
+            | Result.Ok package ->
+                packages.Add(name, package)
+
+                for memberSyntax in package.Imports do
+                    match memberSyntax with
+                    | UsingPackage(reference, _, _) when isBuiltin reference -> enqueue reference
+                    | _ -> ()
+
+        if errors.Count > 0 then
+            Result.Error(List.ofSeq errors)
+        else
+            Result.Ok(packages |> Seq.map id |> Map.ofSeq)

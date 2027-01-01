@@ -1,0 +1,222 @@
+using package system;
+from system import *;
+using package config;
+from config import *;
+
+fn optionString(item: option<ConfigValue>): string {
+    if (item:IsSome()) {
+        const text: result<string, ConfigError> = asString(item:Unwrap());
+        if (text:IsOk()) { return text:Unwrap(); }
+    }
+    return "";
+}
+
+fn stringValue(root: ConfigValue, key: string): string {
+    return optionString(get(root, key));
+}
+
+fn optionChildString(item: option<ConfigValue>, key: string): string {
+    if (item:IsSome()) {
+        return stringValue(item:Unwrap(), key);
+    }
+    return "";
+}
+
+fn int64Value(root: ConfigValue, key: string): string {
+    const item: option<ConfigValue> = get(root, key);
+    if (item:IsSome()) {
+        const text: result<string, ConfigError> = asInt64(item:Unwrap());
+        if (text:IsOk()) { return text:Unwrap(); }
+    }
+    return "";
+}
+
+fn float64Value(root: ConfigValue, key: string): string {
+    const item: option<ConfigValue> = get(root, key);
+    if (item:IsSome()) {
+        const text: result<string, ConfigError> = asFloat64(item:Unwrap());
+        if (text:IsOk()) { return text:Unwrap(); }
+    }
+    return "";
+}
+
+fn dateTimeValue(root: ConfigValue, key: string): string {
+    const item: option<ConfigValue> = get(root, key);
+    if (item:IsSome()) {
+        const text: result<string, ConfigError> = asDateTime(item:Unwrap());
+        if (text:IsOk()) { return text:Unwrap(); }
+    }
+    return "";
+}
+
+fn atValue(root: ConfigValue, key: string, index: int): ConfigValue {
+    const collection: option<ConfigValue> = get(root, key);
+    if (collection:IsSome()) {
+        const item: result<ConfigValue, ConfigError> = at(collection:Unwrap(), index);
+        if (item:IsOk()) { return item:Unwrap(); }
+    }
+    return root;
+}
+
+fn main() {
+    const tomlText: string =
+        "big = 9223372036854775807\n"
+        + "exact = 0.1234567890123456789\n"
+        + "when = 2024-02-29T12:34:56Z\n"
+        + "day = 2024-02-29\n"
+        + "time = 12:34:56.25\n"
+        + "text = \"\"\"\nline1\nline2\n\"\"\"\n"
+        + "[[servers]]\nname = \"a\"\n"
+        + "[[servers]]\nname = \"b\"\n";
+    const tomlResult: result<ConfigDocument, ConfigError> = parseTomlDocument(tomlText);
+    if (tomlResult:IsOk()) {
+        const document: ConfigDocument = tomlResult:Unwrap();
+        const root: ConfigValue = documentRoot(document);
+        const second: ConfigValue = atValue(root, "servers", 1);
+        if (int64Value(root, "big") == "9223372036854775807"
+            && float64Value(root, "exact") == "0.1234567890123456789"
+            && dateTimeValue(root, "when") == "2024-02-29T12:34:56Z"
+            && length(atValue(root, "servers", 0)) == 1
+            && stringValue(second, "name") == "b"
+            && stringValue(root, "text") == "line1\nline2\n") {
+            console:print("config-toml-rich-ok");
+        }
+        const serialized: result<string, ConfigError> = serialize(document, ConfigFormat.Toml);
+        if (serialized:IsOk()) {
+            const again: result<ConfigDocument, ConfigError> = parseTomlDocument(serialized:Unwrap());
+            if (again:IsOk()) {
+                const againRoot: ConfigValue = documentRoot(again:Unwrap());
+                if (stringValue(againRoot, "big") == ""
+                    && int64Value(againRoot, "big") == "9223372036854775807"
+                    && dateTimeValue(againRoot, "when") == "2024-02-29T12:34:56Z") {
+                    console:print("config-toml-serialize-ok");
+                }
+            }
+        }
+    }
+    const tomlDuplicate: result<ConfigDocument, ConfigError> = parseTomlDocument("a = 1\na = 2\n");
+    if (tomlDuplicate:IsErr()) {
+        const failure: ConfigError = tomlDuplicate:UnwrapErr();
+        if (failure.line == 2 && failure.column > 0 && failure.message.Length > 0) {
+            console:print("config-toml-duplicate-ok");
+        }
+    }
+
+    const yamlText: string =
+        "base: &base\n  a: 1\n  b: two\n"
+        + "merged:\n  <<: *base\n  b: override\n"
+        + "list: !!seq [1, true, \"x\"]\n"
+        + "tagged: !!int \"42\"\n"
+        + "flow: { x: 1, y: [a, b] }\n"
+        + "---\nsecond: value\n";
+    const yamlResult: result<ConfigDocument, ConfigError> = parseYamlDocument(yamlText);
+    if (yamlResult:IsOk()) {
+        const document: ConfigDocument = yamlResult:Unwrap();
+        const root: ConfigValue = documentRoot(document);
+        const merged: option<ConfigValue> = get(root, "merged");
+        const tagged: option<ConfigValue> = get(root, "tagged");
+        const second: result<ConfigValue, ConfigError> = documentRootAt(document, 1);
+        if (documentCount(document) == 2) {
+            if (merged:IsSome() && tagged:IsSome()) {
+                if (optionString(merged) == "") {
+                    if (optionChildString(merged, "b") == "override") {
+                        if (second:IsOk()) {
+                            if (stringValue(second:Unwrap(), "second") == "value") {
+                                console:print("config-yaml-rich-ok");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const serialized: result<string, ConfigError> = serialize(document, ConfigFormat.Yaml);
+        if (serialized:IsOk()) {
+            const again: result<ConfigDocument, ConfigError> = parseYamlDocument(serialized:Unwrap());
+            if (again:IsOk()) {
+                if (documentCount(again:Unwrap()) == 2) {
+                    console:print("config-yaml-serialize-ok");
+                }
+            }
+        }
+    }
+    const yamlTagError: result<ConfigDocument, ConfigError> = parseYamlDocument("a: !custom x\n");
+    if (yamlTagError:IsErr()) {
+        const failure: ConfigError = yamlTagError:UnwrapErr();
+        if (failure.line == 1 && failure.message.Length > 0) { console:print("config-yaml-tag-ok"); }
+    }
+    const yamlAliasError: result<ConfigDocument, ConfigError> = parseYamlDocument("a: &a [*a]\n");
+    if (yamlAliasError:IsErr()) {
+        const failure: ConfigError = yamlAliasError:UnwrapErr();
+        if (failure.message.Length > 0) { console:print("config-yaml-alias-ok"); }
+    }
+
+    const envResult: result<ConfigDocument, ConfigError> =
+        parseEnvDocument("A=hello\nB=${A} world\nQ=\"line\\nnext\"\nEMPTY=\n");
+    if (envResult:IsOk()) {
+        const root: ConfigValue = documentRoot(envResult:Unwrap());
+        if (stringValue(root, "B") == "hello world"
+            && stringValue(root, "Q") == "line\nnext"
+            && stringValue(root, "EMPTY") == "") {
+            console:print("config-env-rich-ok");
+        }
+        const written: result<string, ConfigError> = serializeEnv(envResult:Unwrap());
+        if (written:IsOk()) {
+            const again: result<ConfigDocument, ConfigError> = parseEnvDocument(written:Unwrap());
+            if (again:IsOk()) {
+                if (stringValue(documentRoot(again:Unwrap()), "B") == "hello world") {
+                    console:print("config-env-serialize-ok");
+                }
+            }
+        }
+    }
+    const envDuplicate: result<ConfigDocument, ConfigError> =
+        parseEnvDocumentWith("A=1\nA=2\n", false, ConfigDuplicatePolicy.Reject);
+    if (envDuplicate:IsErr()) {
+        const failure: ConfigError = envDuplicate:UnwrapErr();
+        if (failure.line == 2 && failure.column > 0) { console:print("config-env-duplicate-ok"); }
+    }
+    const iniResult: result<ConfigDocument, ConfigError> =
+        parseIniDocumentWith("base = hello\n[s]\nvalue = ${base}\n", true, ConfigDuplicatePolicy.LastWins);
+    if (iniResult:IsOk()) {
+        const root: ConfigValue = documentRoot(iniResult:Unwrap());
+        const section: option<ConfigValue> = get(root, "s");
+        if (section:IsSome() && optionChildString(section, "value") == "hello") {
+            console:print("config-ini-rich-ok");
+        }
+        const written: result<string, ConfigError> = serializeIni(iniResult:Unwrap());
+        if (written:IsOk()) {
+            const again: result<ConfigDocument, ConfigError> = parseIniDocument(written:Unwrap());
+            if (again:IsOk()) {
+                const writtenRoot: ConfigValue = documentRoot(again:Unwrap());
+                const writtenSection: option<ConfigValue> = get(writtenRoot, "s");
+                if (writtenSection:IsSome() && optionChildString(writtenSection, "value") == "hello") {
+                    console:print("config-ini-serialize-ok");
+                }
+            }
+        }
+    }
+    const iniDuplicate: result<ConfigDocument, ConfigError> =
+        parseIniDocumentWith("[s]\na = 1\na = 2\n", false, ConfigDuplicatePolicy.FirstWins);
+    if (iniDuplicate:IsOk()) {
+        const root: ConfigValue = documentRoot(iniDuplicate:Unwrap());
+        const section: option<ConfigValue> = get(root, "s");
+        if (section:IsSome()) {
+            if (optionChildString(section, "a") == "1") {
+                console:print("config-ini-duplicate-ok");
+            }
+        }
+    }
+    if (detectFormat("a.toml") == ConfigFormat.Toml
+        && detectFormat("a.yml") == ConfigFormat.Yaml
+        && detectFormat("a.config") == ConfigFormat.Unknown) {
+        console:print("config-detect-ok");
+    }
+    const explicit: result<ConfigDocument, ConfigError> =
+        parseDocument("a = 1\n", ConfigFormat.Toml);
+    if (explicit:IsOk()) {
+        const root: ConfigValue = documentRoot(explicit:Unwrap());
+        if (stringValue(root, "a") == "" && int64Value(root, "a") == "1") {
+            console:print("config-explicit-ok");
+        }
+    }
+}

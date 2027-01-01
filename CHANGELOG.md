@@ -85,6 +85,22 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Built-in packages are now loaded lazily: each compilation loads only the
+  built-ins referenced by its source/package texts and their transitive built-in
+  dependencies, with per-package parse caching. This avoids parsing and analyzing
+  unrelated built-ins (including the expanded `config` library) while preserving
+  emitted-code DCE.
+- Expanded the embedded `config` package into a lossless document model:
+  `ConfigDocument`, `ConfigFormat`, document roots/count, error line/column/message,
+  text-preserving 64-bit integers and float64 values, temporal kinds, and
+  `asInt64`/`asFloat64`/`asDate`/`asTime`/`asDateTime`. Added fallible
+  `parseEnvDocument`/`parseIniDocument`/`parseTomlDocument`/`parseYamlDocument`,
+  `parseDocument`, `loadDocument`, `loadDocumentAs`, extension detection, explicit
+  `.config` rejection, `ConfigDuplicatePolicy`, env/INI interpolation and multiline
+  values, TOML arrays of tables/multiline strings/dates/duplicate-key diagnostics,
+  YAML anchors/aliases/tags/merge keys/multi-document streams, limits, and
+  serialization for env/INI/TOML/YAML. Existing `parse*`/`load` entry points remain
+  compatible wrappers; unused format parsers are still pruned by DCE.
 - One embedded `testing` package with typed equality/inequality helpers
   (`equalInt`/`notEqualInt`, `equalUint`/`notEqualUint`, `equalFloat`/
   `notEqualFloat`, `equalBool`/`notEqualBool`, `equalString`/`notEqualString`),

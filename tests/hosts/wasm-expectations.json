@@ -1359,6 +1359,68 @@
         "é😀"
       ]
     ],
+    "config-rich": [
+      [
+        "print",
+        "config-toml-rich-ok"
+      ],
+      [
+        "print",
+        "config-toml-serialize-ok"
+      ],
+      [
+        "print",
+        "config-toml-duplicate-ok"
+      ],
+      [
+        "print",
+        "config-yaml-rich-ok"
+      ],
+      [
+        "print",
+        "config-yaml-serialize-ok"
+      ],
+      [
+        "print",
+        "config-yaml-tag-ok"
+      ],
+      [
+        "print",
+        "config-yaml-alias-ok"
+      ],
+      [
+        "print",
+        "config-env-rich-ok"
+      ],
+      [
+        "print",
+        "config-env-serialize-ok"
+      ],
+      [
+        "print",
+        "config-env-duplicate-ok"
+      ],
+      [
+        "print",
+        "config-ini-rich-ok"
+      ],
+      [
+        "print",
+        "config-ini-serialize-ok"
+      ],
+      [
+        "print",
+        "config-ini-duplicate-ok"
+      ],
+      [
+        "print",
+        "config-detect-ok"
+      ],
+      [
+        "print",
+        "config-explicit-ok"
+      ]
+    ],
     "testing": [
       [
         "print",

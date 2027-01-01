@@ -16,6 +16,23 @@ native enum ConfigKind {
     String;
     Array;
     Object;
+    Date;
+    Time;
+    DateTime;
+}
+
+native enum ConfigFormat {
+    Env;
+    Ini;
+    Toml;
+    Yaml;
+    Unknown;
+}
+
+native enum ConfigDuplicatePolicy {
+    LastWins;
+    FirstWins;
+    Reject;
 }
 
 record ConfigEntry {
@@ -26,6 +43,7 @@ record ConfigEntry {
     stringValue: string;
     children: table<int>;
     keys: table<string>;
+    wide: bool;
 }
 
 record ConfigValue {
@@ -33,14 +51,30 @@ record ConfigValue {
     root: int;
 }
 
+record ConfigDocument {
+    entries: table<ConfigEntry>;
+    root: int;
+    format: ConfigFormat;
+    documents: table<int>;
+}
+
 record _YamlResult {
     root: int;
     next: int;
 }
 
+record _YamlProps {
+    anchor: string;
+    tag: string;
+    rest: string;
+}
+
 error ConfigError {
     key: string;
     index: int;
+    line: int;
+    column: int;
+    message: string;
 }
 
 fn _splitResult(value: string, separator: string): table<string> {
@@ -57,7 +91,8 @@ fn _newEntry(
     booleanValue: bool,
     intValue: int,
     floatValue: float,
-    stringValue: string
+    stringValue: string,
+    wide: bool
 ): int {
     entries:Append(ConfigEntry {
         kind: kind,
@@ -66,42 +101,95 @@ fn _newEntry(
         floatValue: floatValue,
         stringValue: stringValue,
         children: {},
-        keys: {}
+        keys: {},
+        wide: wide
     });
     return entries.Length - 1;
 }
 
 fn _nullEntry(entries: table<ConfigEntry>): int {
-    return _newEntry(entries, ConfigKind.Null, false, 0, 0.0, "");
+    return _newEntry(entries, ConfigKind.Null, false, 0, 0.0, "", false);
 }
 
 fn _boolEntry(entries: table<ConfigEntry>, value: bool): int {
-    return _newEntry(entries, ConfigKind.Bool, value, 0, 0.0, "");
+    return _newEntry(entries, ConfigKind.Bool, value, 0, 0.0, "", false);
 }
 
 fn _intEntry(entries: table<ConfigEntry>, value: int): int {
-    return _newEntry(entries, ConfigKind.Int, false, value, 0.0, "");
+    return _newEntry(entries, ConfigKind.Int, false, value, 0.0, convert:intToString(value), false);
 }
 
 fn _floatEntry(entries: table<ConfigEntry>, value: float): int {
-    return _newEntry(entries, ConfigKind.Float, false, 0, value, "");
+    return _newEntry(entries, ConfigKind.Float, false, 0, value, convert:floatToString(value), false);
 }
 
 fn _stringEntry(entries: table<ConfigEntry>, value: string): int {
-    return _newEntry(entries, ConfigKind.String, false, 0, 0.0, value);
+    return _newEntry(entries, ConfigKind.String, false, 0, 0.0, value, false);
 }
 
 fn _arrayEntry(entries: table<ConfigEntry>): int {
-    return _newEntry(entries, ConfigKind.Array, false, 0, 0.0, "");
+    return _newEntry(entries, ConfigKind.Array, false, 0, 0.0, "", false);
 }
 
 fn _objectEntry(entries: table<ConfigEntry>): int {
-    return _newEntry(entries, ConfigKind.Object, false, 0, 0.0, "");
+    return _newEntry(entries, ConfigKind.Object, false, 0, 0.0, "", false);
+}
+
+fn _intTextEntry(entries: table<ConfigEntry>, text: string, value: int, wide: bool): int {
+    return _newEntry(entries, ConfigKind.Int, false, value, 0.0, text, wide);
+}
+
+fn _floatTextEntry(entries: table<ConfigEntry>, text: string, value: float, wide: bool): int {
+    return _newEntry(entries, ConfigKind.Float, false, 0, value, text, wide);
+}
+
+fn _dateEntry(entries: table<ConfigEntry>, text: string): int {
+    return _newEntry(entries, ConfigKind.Date, false, 0, 0.0, text, false);
+}
+
+fn _timeEntry(entries: table<ConfigEntry>, text: string): int {
+    return _newEntry(entries, ConfigKind.Time, false, 0, 0.0, text, false);
+}
+
+fn _dateTimeEntry(entries: table<ConfigEntry>, text: string): int {
+    return _newEntry(entries, ConfigKind.DateTime, false, 0, 0.0, text, false);
 }
 
 fn _handle(entries: table<ConfigEntry>, root: int): ConfigValue {
     return ConfigValue { entries: entries, root: root };
 }
+
+fn _document(entries: table<ConfigEntry>, root: int, format: ConfigFormat, documents: table<int>): ConfigDocument {
+    return ConfigDocument { entries: entries, root: root, format: format, documents: documents };
+}
+
+fn documentRoot(document: ConfigDocument): ConfigValue {
+    return _handle(document.entries, document.root);
+}
+
+fn documentFormat(document: ConfigDocument): ConfigFormat {
+    return document.format;
+}
+
+fn documentCount(document: ConfigDocument): int {
+    return document.documents.Length;
+}
+
+fn documentRootAt(document: ConfigDocument, index: int): result<ConfigValue, ConfigError> {
+    if (index < 0 || index >= document.documents.Length) {
+        return err(_error("", index, "document index out of range"));
+    }
+    return ok(_handle(document.entries, document.documents:Get(index)));
+}
+
+fn _emptyObject(): ConfigValue {
+    const entries: table<ConfigEntry> = {};
+    return _handle(entries, _objectEntry(entries));
+}
+
+fn _configMaxBytes(): int { return 4 * 1024 * 1024; }
+fn _configMaxNodes(): int { return 100000; }
+fn _configMaxDepth(): int { return 64; }
 
 fn _entry(value: ConfigValue): ConfigEntry {
     return value.entries:Get(value.root);
@@ -146,6 +234,17 @@ fn isFloat(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.F
 fn isString(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.String; }
 fn isArray(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Array; }
 fn isObject(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Object; }
+fn isDate(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Date; }
+fn isTime(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.Time; }
+fn isDateTime(value: ConfigValue): bool { return _entry(value).kind == ConfigKind.DateTime; }
+
+fn _error(key: string, index: int, message: string): ConfigError {
+    return ConfigError { key: key, index: index, line: 0, column: 0, message: message };
+}
+
+fn _parseError(key: string, line: int, column: int, message: string): ConfigError {
+    return ConfigError { key: key, index: 0, line: line, column: column, message: message };
+}
 
 fn _configIsBool(value: ConfigValue): bool {
     return _entry(value).kind == ConfigKind.Bool;
@@ -168,6 +267,10 @@ fn _configIsNumeric(value: ConfigValue): bool {
     return kind == ConfigKind.Float || kind == ConfigKind.Int;
 }
 
+fn _configIsFloat(value: ConfigValue): bool {
+    return _entry(value).kind == ConfigKind.Float;
+}
+
 fn _configFloatValue(value: ConfigValue): float {
     const entry: ConfigEntry = _entry(value);
     if (entry.kind == ConfigKind.Float) { return entry.floatValue; }
@@ -183,19 +286,45 @@ fn _configStringValue(value: ConfigValue): string {
 }
 
 fn asBool(value: ConfigValue): result<bool, ConfigError> {
-    return if (!_configIsBool(value)) err(ConfigError { key: "", index: 0 }) else ok(_configBoolValue(value));
+    return if (!_configIsBool(value)) err(_error("", 0, "expected bool")) else ok(_configBoolValue(value));
 }
 
 fn asInt(value: ConfigValue): result<int, ConfigError> {
-    return if (!_configIsInt(value)) err(ConfigError { key: "", index: 0 }) else ok(_configIntValue(value));
+    return if (!_configIsInt(value) || _entry(value).wide) err(_error("", 0, "expected a 32-bit int")) else ok(_configIntValue(value));
 }
 
 fn asFloat(value: ConfigValue): result<float, ConfigError> {
-    return if (!_configIsNumeric(value)) err(ConfigError { key: "", index: 0 }) else ok(_configFloatValue(value));
+    return if (!_configIsNumeric(value) || _entry(value).wide) err(_error("", 0, "expected a 32-bit float")) else ok(_configFloatValue(value));
 }
 
 fn asString(value: ConfigValue): result<string, ConfigError> {
-    return if (!_configIsString(value)) err(ConfigError { key: "", index: 0 }) else ok(_configStringValue(value));
+    return if (!_configIsString(value)) err(_error("", 0, "expected string")) else ok(_configStringValue(value));
+}
+
+fn asInt64(value: ConfigValue): result<string, ConfigError> {
+    if (!_configIsInt(value)) {
+        return err(_error("", 0, "expected int64"));
+    }
+    return ok(_entry(value).stringValue);
+}
+
+fn asFloat64(value: ConfigValue): result<string, ConfigError> {
+    if (!_configIsFloat(value)) {
+        return err(_error("", 0, "expected float64"));
+    }
+    return ok(_entry(value).stringValue);
+}
+
+fn asDate(value: ConfigValue): result<string, ConfigError> {
+    return if (!isDate(value)) err(_error("", 0, "expected date")) else ok(_entry(value).stringValue);
+}
+
+fn asTime(value: ConfigValue): result<string, ConfigError> {
+    return if (!isTime(value)) err(_error("", 0, "expected time")) else ok(_entry(value).stringValue);
+}
+
+fn asDateTime(value: ConfigValue): result<string, ConfigError> {
+    return if (!isDateTime(value)) err(_error("", 0, "expected date-time")) else ok(_entry(value).stringValue);
 }
 
 fn _configAtIndexValid(value: ConfigValue, index: int): bool {
@@ -220,7 +349,7 @@ fn get(value: ConfigValue, key: string): option<ConfigValue> {
 }
 
 fn at(value: ConfigValue, index: int): result<ConfigValue, ConfigError> {
-    return if (!_configAtIndexValid(value, index)) err(ConfigError { key: "", index: index }) else ok(_configAtValue(value, index));
+    return if (!_configAtIndexValid(value, index)) err(_error("", index, "index out of range")) else ok(_configAtValue(value, index));
 }
 
 fn length(value: ConfigValue): int {
@@ -261,8 +390,8 @@ fn _configHasNumeric(value: ConfigValue, key: string): bool {
     if (_configChild(value, key) < 0) {
         return false;
     }
-    const kind: ConfigKind = _configChildEntry(value, key).kind;
-    return kind == ConfigKind.Float || kind == ConfigKind.Int;
+    const entry: ConfigEntry = _configChildEntry(value, key);
+    return !entry.wide && (entry.kind == ConfigKind.Float || entry.kind == ConfigKind.Int);
 }
 
 fn _configHasString(value: ConfigValue, key: string): bool {
@@ -270,7 +399,10 @@ fn _configHasString(value: ConfigValue, key: string): bool {
 }
 
 fn _configHasInt(value: ConfigValue, key: string): bool {
-    return _configHasKind(value, key, ConfigKind.Int);
+    if (!_configHasKind(value, key, ConfigKind.Int)) {
+        return false;
+    }
+    return !_configChildEntry(value, key).wide;
 }
 
 fn _configHasBool(value: ConfigValue, key: string): bool {
@@ -296,19 +428,19 @@ fn _configBoolEntry(value: ConfigValue, key: string): bool {
 }
 
 fn getString(value: ConfigValue, key: string): result<string, ConfigError> {
-    return if (!_configHasString(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configStringEntry(value, key));
+    return if (!_configHasString(value, key)) err(_error(key, 0, "expected string")) else ok(_configStringEntry(value, key));
 }
 
 fn getInt(value: ConfigValue, key: string): result<int, ConfigError> {
-    return if (!_configHasInt(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configIntEntry(value, key));
+    return if (!_configHasInt(value, key)) err(_error(key, 0, "expected a 32-bit int")) else ok(_configIntEntry(value, key));
 }
 
 fn getFloat(value: ConfigValue, key: string): result<float, ConfigError> {
-    return if (!_configHasNumeric(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configFloatEntry(value, key));
+    return if (!_configHasNumeric(value, key)) err(_error(key, 0, "expected a 32-bit float")) else ok(_configFloatEntry(value, key));
 }
 
 fn getBool(value: ConfigValue, key: string): result<bool, ConfigError> {
-    return if (!_configHasBool(value, key)) err(ConfigError { key: key, index: 0 }) else ok(_configBoolEntry(value, key));
+    return if (!_configHasBool(value, key)) err(_error(key, 0, "expected bool")) else ok(_configBoolEntry(value, key));
 }
 
 fn _setPathAt(
@@ -359,53 +491,377 @@ fn _makeRoot(entries: table<ConfigEntry>, root: int): ConfigValue {
     return _handle(entries, root);
 }
 
-fn parseEnv(value: string): ConfigValue {
-    const entries: table<ConfigEntry> = {};
-    const root: int = _objectEntry(entries);
-    const lines: table<string> = _splitResult(value, "\n");
-    for (var i: int = 0; i < lines.Length; i += 1) {
-        var line: string = trim(lines:Get(i));
-        if (line.Length == 0 || _hasCommentStart(line)) { continue; }
-        if (startsWith(line, "export ")) {
-            line = trim(substring(line, 7, line.Length - 7));
-        }
-        const equals: int = indexOf(line, "=");
-        if (equals <= 0) { continue; }
-        const key: string = trim(substring(line, 0, equals));
-        const raw: string = trim(substring(line, equals + 1, line.Length - equals - 1));
-        _setObjectChild(entries, root, key, _stringEntry(entries, _stripQuotes(raw)));
+fn _stripCarriageReturn(value: string): string {
+    if (value.Length > 0 && substring(value, value.Length - 1, 1) == "\r") {
+        return substring(value, 0, value.Length - 1);
     }
-    return _makeRoot(entries, root);
+    return value;
 }
 
-fn parseIni(value: string): ConfigValue {
+fn _unclosedQuote(value: string): int {
+    const length: int = strings:byteLength(value);
+    var quote: int = 0;
+    var i: int = 0;
+    while (i < length) {
+        const byte: int = strings:byteAt(value, i);
+        if (quote == 0) {
+            if (byte == 34 || byte == 39) { quote = byte; }
+        } else if (quote == 34) {
+            if (byte == 92 && i + 1 < length) { i += 1; }
+            else if (byte == 34) { quote = 0; }
+        } else if (byte == 39) {
+            quote = 0;
+        }
+        i += 1;
+    }
+    return quote;
+}
+
+fn _endsWithContinuation(value: string): bool {
+    var i: int = strings:byteLength(value) - 1;
+    var count: int = 0;
+    while (i >= 0 && strings:byteAt(value, i) == 92) {
+        count += 1;
+        i -= 1;
+    }
+    return count % 2 == 1;
+}
+
+fn _appendStringBytes(buffer: table<int>, value: string): void {
+    const length: int = strings:byteLength(value);
+    for (var i: int = 0; i < length; i += 1) {
+        buffer:Append(strings:byteAt(value, i));
+    }
+}
+
+fn _isConfigNameStart(byte: int): bool {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
+}
+
+fn _isConfigNameByte(byte: int): bool {
+    return _isConfigNameStart(byte) || (byte >= 48 && byte <= 57);
+}
+
+fn _isConfigSpace(byte: int): bool {
+    return byte == 32 || byte == 9;
+}
+
+fn _configCommentIndex(value: string, semicolon: bool): int {
+    const length: int = strings:byteLength(value);
+    var quote: int = 0;
+    var i: int = 0;
+    while (i < length) {
+        const byte: int = strings:byteAt(value, i);
+        if (quote == 0) {
+            if (byte == 34 || byte == 39) {
+                quote = byte;
+            } else if ((byte == 35 || (semicolon && byte == 59)) && (i == 0 || _isConfigSpace(strings:byteAt(value, i - 1)))) {
+                return i;
+            }
+        } else if (quote == 34) {
+            if (byte == 92 && i + 1 < length) { i += 1; }
+            else if (byte == 34) { quote = 0; }
+        } else if (byte == 39) {
+            quote = 0;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn _configLookupString(entries: table<ConfigEntry>, root: int, name: string): option<string> {
+    const child: int = _objectChild(entries, root, name);
+    if (child < 0) { return none(); }
+    const entry: ConfigEntry = entries:Get(child);
+    if (entry.kind != ConfigKind.String) { return none(); }
+    return some(entry.stringValue);
+}
+
+fn _configInterpolate(value: string, entries: table<ConfigEntry>, root: int): string {
+    const length: int = strings:byteLength(value);
+    const output: table<int> = {};
+    var i: int = 0;
+    while (i < length) {
+        const byte: int = strings:byteAt(value, i);
+        if (byte != 36) {
+            output:Append(byte);
+            i += 1;
+            continue;
+        }
+        if (i + 1 < length && strings:byteAt(value, i + 1) == 36) {
+            output:Append(36);
+            i += 2;
+            continue;
+        }
+        var start: int = i + 1;
+        var braced: bool = false;
+        if (start < length && strings:byteAt(value, start) == 123) {
+            braced = true;
+            start += 1;
+        }
+        if (start < length && _isConfigNameStart(strings:byteAt(value, start))) {
+            var finish: int = start + 1;
+            while (finish < length && _isConfigNameByte(strings:byteAt(value, finish))) {
+                finish += 1;
+            }
+            var valid: bool = true;
+            if (braced) {
+                if (finish < length && strings:byteAt(value, finish) == 125) {
+                    finish += 1;
+                } else {
+                    valid = false;
+                }
+            }
+            if (valid) {
+                const rawName: string =
+                    substring(value, start, (if (braced) finish - 1 else finish) - start);
+                const replacement: option<string> = _configLookupString(entries, root, rawName);
+                if (replacement:IsSome()) {
+                    _appendStringBytes(output, replacement:Unwrap());
+                    i = finish;
+                    continue;
+                }
+            }
+        }
+        output:Append(36);
+        i += 1;
+    }
+    return strings:fromBytes(output);
+}
+
+fn _configLogicalLines(
+    value: string
+): result<table<string>, ConfigError> {
+    const rawLines: table<string> = _splitResult(value, "\n");
+    const logical: table<string> = {};
+    var i: int = 0;
+    while (i < rawLines.Length) {
+        var line: string = _stripCarriageReturn(rawLines:Get(i));
+        const lineNumber: int = i + 1;
+        i += 1;
+        while ((_unclosedQuote(line) != 0 || _endsWithContinuation(line)) && i < rawLines.Length) {
+            const next: string = _stripCarriageReturn(rawLines:Get(i));
+            i += 1;
+            if (_unclosedQuote(line) != 0) {
+                line = line + "\n" + next;
+            } else {
+                line = substring(line, 0, line.Length - 1) + next;
+            }
+        }
+        if (_unclosedQuote(line) != 0) {
+            return err(_parseError("", lineNumber, 1, "unterminated quoted value"));
+        }
+        if (_endsWithContinuation(line)) {
+            return err(_parseError("", lineNumber, 1, "line continuation at end of input"));
+        }
+        logical:Append(line);
+    }
+    return ok(logical);
+}
+
+fn _configDuplicate(
+    duplicate: bool,
+    policy: ConfigDuplicatePolicy,
+    format: string,
+    line: int,
+    column: int,
+    key: string
+): result<bool, ConfigError> {
+    if (!duplicate) { return ok(true); }
+    if (policy == ConfigDuplicatePolicy.FirstWins) { return ok(false); }
+    if (policy == ConfigDuplicatePolicy.Reject) {
+        return err(_parseError(format, line, column, "duplicate key '" + key + "'"));
+    }
+    return ok(true);
+}
+
+fn parseEnvDocumentWith(
+    value: string,
+    interpolate: bool,
+    duplicates: ConfigDuplicatePolicy
+): result<ConfigDocument, ConfigError> {
+    if (strings:byteLength(value) > _configMaxBytes()) {
+        return err(_parseError("env", 1, 1, "config text exceeds the size limit"));
+    }
     const entries: table<ConfigEntry> = {};
     const root: int = _objectEntry(entries);
+    const linesResult: result<table<string>, ConfigError> = _configLogicalLines(value);
+    if (linesResult:IsErr()) {
+        const failure: ConfigError = linesResult:UnwrapErr();
+        return err(_parseError("env", failure.line, failure.column, failure.message));
+    }
+    const lines: table<string> = linesResult:Unwrap();
+    for (var i: int = 0; i < lines.Length; i += 1) {
+        var line: string = trimStart(lines:Get(i));
+        if (line.Length == 0 || substring(line, 0, 1) == "#") { continue; }
+        if (startsWith(line, "export ")) {
+            line = trimStart(substring(line, 7, line.Length - 7));
+        } else if (startsWith(line, "export\t")) {
+            line = trimStart(substring(line, 7, line.Length - 7));
+        }
+        const equals: int = indexOf(line, "=");
+        if (equals <= 0) {
+            return err(_parseError("env", i + 1, 1, "expected KEY=VALUE"));
+        }
+        const key: string = trim(substring(line, 0, equals));
+        if (key.Length == 0) {
+            return err(_parseError("env", i + 1, 1, "empty key"));
+        }
+        var raw: string = trim(substring(line, equals + 1, line.Length - equals - 1));
+        const comment: int = _configCommentIndex(raw, false);
+        if (comment >= 0) {
+            raw = trimEnd(substring(raw, 0, comment));
+        }
+        var textValue: string = raw;
+        if (raw.Length >= 1) {
+            const first: string = substring(raw, 0, 1);
+            if (first == "\"" || first == "'") {
+                if (raw.Length < 2 || substring(raw, raw.Length - 1, 1) != first) {
+                    return err(_parseError("env", i + 1, equals + 2, "unterminated quoted value"));
+                }
+                textValue = _quoted(raw);
+            }
+        }
+        if (interpolate) {
+            textValue = _configInterpolate(textValue, entries, root);
+        }
+        const existing: int = _objectChild(entries, root, key);
+        const decision: result<bool, ConfigError> =
+            _configDuplicate(existing >= 0, duplicates, "env", i + 1, equals + 1, key);
+        if (decision:IsErr()) { return err(decision:UnwrapErr()); }
+        if (!decision:Unwrap()) { continue; }
+        _setObjectChild(entries, root, key, _stringEntry(entries, textValue));
+    }
+    if (entries.Length > _configMaxNodes()) {
+        return err(_parseError("env", 1, 1, "config node limit exceeded"));
+    }
+    const documents: table<int> = { root };
+    return ok(_document(entries, root, ConfigFormat.Env, documents));
+}
+
+fn parseEnvDocument(value: string): result<ConfigDocument, ConfigError> {
+    return parseEnvDocumentWith(value, true, ConfigDuplicatePolicy.LastWins);
+}
+
+fn _ensureObjectAt(
+    entries: table<ConfigEntry>,
+    current: int,
+    path: table<string>,
+    start: int
+): int {
+    var node: int = current;
+    var i: int = start;
+    while (i < path.Length) {
+        const key: string = path:Get(i);
+        var child: int = _objectChild(entries, node, key);
+        if (child < 0 || entries:Get(child).kind != ConfigKind.Object) {
+            child = _objectEntry(entries);
+            _setObjectChild(entries, node, key, child);
+        }
+        node = child;
+        i += 1;
+    }
+    return node;
+}
+
+fn parseIniDocumentWith(
+    value: string,
+    interpolate: bool,
+    duplicates: ConfigDuplicatePolicy
+): result<ConfigDocument, ConfigError> {
+    if (strings:byteLength(value) > _configMaxBytes()) {
+        return err(_parseError("ini", 1, 1, "config text exceeds the size limit"));
+    }
+    const entries: table<ConfigEntry> = {};
+    const root: int = _objectEntry(entries);
+    const linesResult: result<table<string>, ConfigError> = _configLogicalLines(value);
+    if (linesResult:IsErr()) {
+        const failure: ConfigError = linesResult:UnwrapErr();
+        return err(_parseError("ini", failure.line, failure.column, failure.message));
+    }
+    const lines: table<string> = linesResult:Unwrap();
     var sectionPath: table<string> = {};
-    const lines: table<string> = _splitResult(value, "\n");
     for (var i: int = 0; i < lines.Length; i += 1) {
         const line: string = trim(lines:Get(i));
-        if (line.Length == 0 || _hasCommentStart(line)) { continue; }
-        if (startsWith(line, "[") && endsWith(line, "]")) {
-            sectionPath = _splitResult(trim(substring(line, 1, line.Length - 2)), ".");
+        if (line.Length == 0 || substring(line, 0, 1) == "#" || substring(line, 0, 1) == ";") { continue; }
+        if (substring(line, 0, 1) == "[") {
+            if (!endsWith(line, "]")) {
+                return err(_parseError("ini", i + 1, 1, "unterminated section header"));
+            }
+            const sectionText: string = trim(substring(line, 1, line.Length - 2));
+            if (sectionText.Length == 0) {
+                return err(_parseError("ini", i + 1, 1, "empty section name"));
+            }
+            sectionPath = _trimParts(_splitResult(sectionText, "."));
             continue;
         }
         var separator: int = indexOf(line, "=");
-        if (separator < 0) { separator = indexOf(line, ":"); }
-        if (separator <= 0) { continue; }
+        const colonSeparator: int = indexOf(line, ":");
+        if (colonSeparator >= 0 && (separator < 0 || colonSeparator < separator)) {
+            separator = colonSeparator;
+        }
+        if (separator <= 0) {
+            return err(_parseError("ini", i + 1, 1, "expected key = value"));
+        }
         const key: string = trim(substring(line, 0, separator));
-        const raw: string = trim(substring(line, separator + 1, line.Length - separator - 1));
-        const path: table<string> = {};
-        for (var j: int = 0; j < sectionPath.Length; j += 1) {
-            path:Append(sectionPath:Get(j));
+        if (key.Length == 0) {
+            return err(_parseError("ini", i + 1, 1, "empty key"));
         }
-        const keyParts: table<string> = _splitResult(key, ".");
-        for (var j: int = 0; j < keyParts.Length; j += 1) {
-            path:Append(keyParts:Get(j));
+        var raw: string = trim(substring(line, separator + 1, line.Length - separator - 1));
+        const comment: int = _configCommentIndex(raw, true);
+        if (comment >= 0) {
+            raw = trimEnd(substring(raw, 0, comment));
         }
-        _setPath(entries, root, path, _stringEntry(entries, _stripQuotes(raw)));
+        var textValue: string = raw;
+        if (raw.Length >= 1) {
+            const first: string = substring(raw, 0, 1);
+            if (first == "\"" || first == "'") {
+                if (raw.Length < 2 || substring(raw, raw.Length - 1, 1) != first) {
+                    return err(_parseError("ini", i + 1, separator + 2, "unterminated quoted value"));
+                }
+                textValue = _quoted(raw);
+            }
+        }
+        if (interpolate) {
+            textValue = _configInterpolate(textValue, entries, root);
+        }
+        const keyParts: table<string> = _trimParts(_splitResult(key, "."));
+        if (keyParts.Length == 0) {
+            return err(_parseError("ini", i + 1, 1, "empty key"));
+        }
+        const objectPath: table<string> = {};
+        for (var j: int = 0; j < sectionPath.Length; j += 1) { objectPath:Append(sectionPath:Get(j)); }
+        for (var j: int = 0; j < keyParts.Length - 1; j += 1) { objectPath:Append(keyParts:Get(j)); }
+        const container: int = _ensureObjectAt(entries, root, objectPath, 0);
+        const leaf: string = keyParts:Get(keyParts.Length - 1);
+        const duplicate: bool = _objectChild(entries, container, leaf) >= 0;
+        const decision: result<bool, ConfigError> =
+            _configDuplicate(duplicate, duplicates, "ini", i + 1, separator + 1, key);
+        if (decision:IsErr()) { return err(decision:UnwrapErr()); }
+        if (!decision:Unwrap()) { continue; }
+        _setObjectChild(entries, container, leaf, _stringEntry(entries, textValue));
     }
-    return _makeRoot(entries, root);
+    if (entries.Length > _configMaxNodes()) {
+        return err(_parseError("ini", 1, 1, "config node limit exceeded"));
+    }
+    const documents: table<int> = { root };
+    return ok(_document(entries, root, ConfigFormat.Ini, documents));
+}
+
+fn parseIniDocument(value: string): result<ConfigDocument, ConfigError> {
+    return parseIniDocumentWith(value, false, ConfigDuplicatePolicy.LastWins);
+}
+
+fn parseEnv(value: string): ConfigValue {
+    const parsed: result<ConfigDocument, ConfigError> = parseEnvDocument(value);
+    if (parsed:IsOk()) { return documentRoot(parsed:Unwrap()); }
+    return _emptyObject();
+}
+
+fn parseIni(value: string): ConfigValue {
+    const parsed: result<ConfigDocument, ConfigError> = parseIniDocument(value);
+    if (parsed:IsOk()) { return documentRoot(parsed:Unwrap()); }
+    return _emptyObject();
 }
 
 fn _singleNull(): ConfigValue {
@@ -500,6 +956,42 @@ fn _bracketBalance(value: string): int {
     return depth;
 }
 
+fn _configHexValue(byte: int): int {
+    if (byte >= 48 && byte <= 57) { return byte - 48; }
+    if (byte >= 65 && byte <= 70) { return byte - 55; }
+    if (byte >= 97 && byte <= 102) { return byte - 87; }
+    return -1;
+}
+
+fn _configHexNumber(value: string, start: int, count: int): int {
+    if (start + count > value.Length) { return -1; }
+    var result: int = 0;
+    for (var i: int = 0; i < count; i += 1) {
+        const digit: int = _configHexValue(strings:byteAt(value, start + i));
+        if (digit < 0) { return -1; }
+        result = result * 16 + digit;
+    }
+    return result;
+}
+
+fn _appendCodePoint(buffer: table<int>, codePoint: int): void {
+    if (codePoint <= 127) {
+        buffer:Append(codePoint);
+    } else if (codePoint <= 2047) {
+        buffer:Append(192 + (codePoint >> 6));
+        buffer:Append(128 + (codePoint & 63));
+    } else if (codePoint <= 65535) {
+        buffer:Append(224 + (codePoint >> 12));
+        buffer:Append(128 + ((codePoint >> 6) & 63));
+        buffer:Append(128 + (codePoint & 63));
+    } else {
+        buffer:Append(240 + (codePoint >> 18));
+        buffer:Append(128 + ((codePoint >> 12) & 63));
+        buffer:Append(128 + ((codePoint >> 6) & 63));
+        buffer:Append(128 + (codePoint & 63));
+    }
+}
+
 fn _unescapeDouble(value: string): string {
     const bytes: table<int> = {};
     const length: int = strings:byteLength(value);
@@ -514,7 +1006,38 @@ fn _unescapeDouble(value: string): string {
             else if (next == 116) { bytes:Append(9); }
             else if (next == 98) { bytes:Append(8); }
             else if (next == 102) { bytes:Append(12); }
-            else { bytes:Append(next); }
+            else if (next == 117) {
+                const codePoint: int = _configHexNumber(value, i + 1, 4);
+                if (codePoint >= 0 && codePoint <= 65535) {
+                    _appendCodePoint(bytes, codePoint);
+                    i += 4;
+                } else {
+                    bytes:Append(next);
+                }
+            } else if (next == 85) {
+                const codePoint: int = _configHexNumber(value, i + 1, 8);
+                if (codePoint >= 0 && codePoint <= 1114111) {
+                    _appendCodePoint(bytes, codePoint);
+                    i += 8;
+                } else {
+                    bytes:Append(next);
+                }
+            } else if (next == 120) {
+                const codePoint: int = _configHexNumber(value, i + 1, 2);
+                if (codePoint >= 0) {
+                    _appendCodePoint(bytes, codePoint);
+                    i += 2;
+                } else {
+                    bytes:Append(next);
+                }
+            } else if (next == 10 || next == 13) {
+                if (next == 13 && i + 1 < length && strings:byteAt(value, i + 1) == 10) { i += 1; }
+                while (i + 1 < length) {
+                    const skipped: int = strings:byteAt(value, i + 1);
+                    if (skipped != 32 && skipped != 9 && skipped != 10 && skipped != 13) { break; }
+                    i += 1;
+                }
+            } else { bytes:Append(next); }
         } else {
             bytes:Append(byte);
         }
@@ -612,12 +1135,296 @@ fn _tomlKeyParts(value: string): table<string> {
     return _trimParts(_splitTopLevel(value, 46, false));
 }
 
-fn _tomlParseValue(raw: string, entries: table<ConfigEntry>): int {
+fn _tomlContains(values: table<string>, value: string): bool {
+    for (var i: int = 0; i < values.Length; i += 1) {
+        if (values:Get(i) == value) { return true; }
+    }
+    return false;
+}
+
+fn _tomlCompareDigits(left: string, right: string): int {
+    if (left.Length < right.Length) { return -1; }
+    if (left.Length > right.Length) { return 1; }
+    for (var i: int = 0; i < left.Length; i += 1) {
+        const a: int = strings:byteAt(left, i);
+        const b: int = strings:byteAt(right, i);
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+    }
+    return 0;
+}
+
+fn _tomlUnescape(value: string, _multiline: bool): string {
+    return _unescapeDouble(value);
+}
+
+fn _tomlStringAt(value: string, index: int): string {
+    if (index < 0 || index >= value.Length) { return ""; }
+    return substring(value, index, 1);
+}
+
+fn _tomlDigitsAt(value: string, start: int, count: int): bool {
+    if (start + count > value.Length) { return false; }
+    for (var i: int = 0; i < count; i += 1) {
+        const byte: int = strings:byteAt(value, start + i);
+        if (byte < 48 || byte > 57) { return false; }
+    }
+    return true;
+}
+
+fn _tomlDateText(value: string, start: int): bool {
+    return value.Length >= start + 10
+        && _tomlDigitsAt(value, start, 4)
+        && _tomlStringAt(value, start + 4) == "-"
+        && _tomlDigitsAt(value, start + 5, 2)
+        && _tomlStringAt(value, start + 7) == "-"
+        && _tomlDigitsAt(value, start + 8, 2);
+}
+
+fn _tomlTimeText(value: string, start: int, allowOffset: bool): bool {
+    if (value.Length < start + 8
+        || !_tomlDigitsAt(value, start, 2)
+        || _tomlStringAt(value, start + 2) != ":"
+        || !_tomlDigitsAt(value, start + 3, 2)
+        || _tomlStringAt(value, start + 5) != ":"
+        || !_tomlDigitsAt(value, start + 6, 2)) {
+        return false;
+    }
+    var i: int = start + 8;
+    if (i < value.Length && _tomlStringAt(value, i) == ".") {
+        i += 1;
+        const fractionStart: int = i;
+        while (i < value.Length) {
+            const byte: int = strings:byteAt(value, i);
+            if (byte < 48 || byte > 57) { break; }
+            i += 1;
+        }
+        if (i == fractionStart) { return false; }
+    }
+    if (i == value.Length) { return true; }
+    if (!allowOffset) { return false; }
+    const marker: string = _tomlStringAt(value, i);
+    if (marker == "Z" || marker == "z") { return i + 1 == value.Length; }
+    if (marker != "+" && marker != "-") { return false; }
+    i += 1;
+    return value.Length == i + 5
+        && _tomlDigitsAt(value, i, 2)
+        && _tomlStringAt(value, i + 2) == ":"
+        && _tomlDigitsAt(value, i + 3, 2);
+}
+
+fn _tomlTemporalKind(value: string): int {
+    if (_tomlDateText(value, 0)) {
+        if (value.Length == 10) { return 1; }
+        const separator: string = _tomlStringAt(value, 10);
+        if (separator == "T" || separator == "t" || separator == " ") {
+            if (_tomlTimeText(value, 11, true)) { return 3; }
+        }
+        return 0;
+    }
+    if (_tomlTimeText(value, 0, false)) { return 2; }
+    return 0;
+}
+
+fn _isInt32Text(value: string): bool {
+    var start: int = 0;
+    var negative: bool = false;
+    if (value.Length > 0 && substring(value, 0, 1) == "-") {
+        negative = true;
+        start = 1;
+    } else if (value.Length > 0 && substring(value, 0, 1) == "+") {
+        start = 1;
+    }
+    while (start < value.Length && substring(value, start, 1) == "0") { start += 1; }
+    const digits: string = substring(value, start, value.Length - start);
+    if (digits.Length < 10) { return true; }
+    if (digits.Length > 10) { return false; }
+    const limit: string = if (negative) "2147483648" else "2147483647";
+    return _tomlCompareDigits(digits, limit) <= 0;
+}
+
+fn _isTomlFloatText(value: string): bool {
+    const lower: string = toLowerAscii(value);
+    if (lower == "inf" || lower == "+inf" || lower == "-inf" || lower == "nan" || lower == "+nan" || lower == "-nan") {
+        return true;
+    }
+    return _isFloatText(value);
+}
+
+fn _tomlFloatSafe(value: string): bool {
+    const lower: string = toLowerAscii(value);
+    if (lower == "inf" || lower == "+inf" || lower == "-inf" || lower == "nan" || lower == "+nan" || lower == "-nan") {
+        return false;
+    }
+    const exponent: int = indexOf(lower, "e");
+    if (exponent >= 0) {
+        const tail: string = substring(lower, exponent + 1, lower.Length - exponent - 1);
+        var start: int = 0;
+        if (tail.Length > 0 && (substring(tail, 0, 1) == "+" || substring(tail, 0, 1) == "-")) { start = 1; }
+        var magnitude: int = 0;
+        for (var i: int = start; i < tail.Length; i += 1) {
+            const digit: int = strings:byteAt(tail, i) - 48;
+            if (digit < 0 || digit > 9) { return false; }
+            magnitude = magnitude * 10 + digit;
+            if (magnitude > 30) { return false; }
+        }
+    }
+    return value.Length <= 120;
+}
+
+fn _tomlAssign(
+    entries: table<ConfigEntry>,
+    container: int,
+    path: table<string>,
+    item: int,
+    line: int,
+    column: int
+): result<int, ConfigError> {
+    if (path.Length == 0) {
+        return err(_parseError("toml", line, column, "empty key"));
+    }
+    var node: int = container;
+    for (var i: int = 0; i < path.Length - 1; i += 1) {
+        const key: string = path:Get(i);
+        var child: int = _objectChild(entries, node, key);
+        if (child < 0) {
+            child = _objectEntry(entries);
+            _setObjectChild(entries, node, key, child);
+        } else if (entries:Get(child).kind != ConfigKind.Object) {
+            return err(_parseError("toml", line, column, "key conflicts with a non-table value: " + key));
+        }
+        node = child;
+    }
+    const leaf: string = path:Get(path.Length - 1);
+    if (_objectChild(entries, node, leaf) >= 0) {
+        return err(_parseError("toml", line, column, "duplicate key: " + leaf));
+    }
+    _setObjectChild(entries, node, leaf, item);
+    return ok(0);
+}
+
+fn _tomlTableChild(
+    entries: table<ConfigEntry>,
+    container: int,
+    key: string,
+    line: int,
+    column: int
+): result<int, ConfigError> {
+    var child: int = _objectChild(entries, container, key);
+    if (child < 0) {
+        child = _objectEntry(entries);
+        _setObjectChild(entries, container, key, child);
+        return ok(child);
+    }
+    const entry: ConfigEntry = entries:Get(child);
+    if (entry.kind == ConfigKind.Object) { return ok(child); }
+    if (entry.kind == ConfigKind.Array && entry.children.Length > 0) {
+        const last: int = entry.children:Get(entry.children.Length - 1);
+        if (entries:Get(last).kind == ConfigKind.Object) { return ok(last); }
+    }
+    return err(_parseError("toml", line, column, "key conflicts with a table header: " + key));
+}
+
+fn _tomlResolveTable(
+    entries: table<ConfigEntry>,
+    root: int,
+    path: table<string>,
+    line: int,
+    column: int
+): result<int, ConfigError> {
+    if (path.Length == 0) {
+        return err(_parseError("toml", line, column, "empty table name"));
+    }
+    var node: int = root;
+    for (var i: int = 0; i < path.Length - 1; i += 1) {
+        const next: result<int, ConfigError> =
+            _tomlTableChild(entries, node, path:Get(i), line, column);
+        if (next:IsErr()) { return err(next:UnwrapErr()); }
+        node = next:Unwrap();
+    }
+    const leaf: string = path:Get(path.Length - 1);
+    var child: int = _objectChild(entries, node, leaf);
+    if (child < 0) {
+        child = _objectEntry(entries);
+        _setObjectChild(entries, node, leaf, child);
+    } else if (entries:Get(child).kind != ConfigKind.Object) {
+        return err(_parseError("toml", line, column, "table conflicts with an existing value: " + leaf));
+    }
+    return ok(child);
+}
+
+fn _tomlResolveArrayTable(
+    entries: table<ConfigEntry>,
+    root: int,
+    path: table<string>,
+    line: int,
+    column: int
+): result<int, ConfigError> {
+    if (path.Length == 0) {
+        return err(_parseError("toml", line, column, "empty array-table name"));
+    }
+    var node: int = root;
+    for (var i: int = 0; i < path.Length - 1; i += 1) {
+        const next: result<int, ConfigError> =
+            _tomlTableChild(entries, node, path:Get(i), line, column);
+        if (next:IsErr()) { return err(next:UnwrapErr()); }
+        node = next:Unwrap();
+    }
+    const leaf: string = path:Get(path.Length - 1);
+    var arrayId: int = _objectChild(entries, node, leaf);
+    if (arrayId < 0) {
+        arrayId = _arrayEntry(entries);
+        _setObjectChild(entries, node, leaf, arrayId);
+    } else if (entries:Get(arrayId).kind != ConfigKind.Array) {
+        return err(_parseError("toml", line, column, "array table conflicts with an existing value: " + leaf));
+    }
+    const objectId: int = _objectEntry(entries);
+    _appendChild(entries, arrayId, objectId);
+    return ok(objectId);
+}
+
+fn _tomlParseValue(
+    raw: string,
+    entries: table<ConfigEntry>,
+    line: int,
+    column: int,
+    depth: int
+): result<int, ConfigError> {
+    if (depth > _configMaxDepth()) {
+        return err(_parseError("toml", line, column, "value nesting depth exceeded"));
+    }
     const value: string = trim(raw);
-    if (value.Length == 0) { return _stringEntry(entries, ""); }
+    if (value.Length == 0) {
+        return err(_parseError("toml", line, column, "missing value"));
+    }
+    if (startsWith(value, "\"\"\"") || startsWith(value, "'''")) {
+        const delimiter: string = substring(value, 0, 3);
+        const end: int = indexOf(substring(value, 3, value.Length - 3), delimiter);
+        if (end < 0) {
+            return err(_parseError("toml", line, column, "unterminated multi-line string"));
+        }
+        var inner: string = substring(value, 3, end);
+        if (inner.Length > 0 && (substring(inner, 0, 1) == "\n" || substring(inner, 0, 1) == "\r")) {
+            if (inner.Length > 1 && substring(inner, 0, 2) == "\r\n") {
+                inner = substring(inner, 2, inner.Length - 2);
+            } else {
+                inner = substring(inner, 1, inner.Length - 1);
+            }
+        }
+        if (delimiter == "\"\"\"") {
+            return ok(_stringEntry(entries, _tomlUnescape(inner, true)));
+        }
+        return ok(_stringEntry(entries, inner));
+    }
     const first: string = substring(value, 0, 1);
     if (first == "\"" || first == "'") {
-        return _stringEntry(entries, _quoted(value));
+        if (value.Length < 2 || substring(value, value.Length - 1, 1) != first) {
+            return err(_parseError("toml", line, column, "unterminated string"));
+        }
+        if (first == "\"") {
+            return ok(_stringEntry(entries, _tomlUnescape(substring(value, 1, value.Length - 2), false)));
+        }
+        return ok(_stringEntry(entries, substring(value, 1, value.Length - 2)));
     }
     if (first == "[" && endsWith(value, "]")) {
         const arrayId: int = _arrayEntry(entries);
@@ -627,11 +1434,14 @@ fn _tomlParseValue(raw: string, entries: table<ConfigEntry>): int {
             for (var i: int = 0; i < parts.Length; i += 1) {
                 const part: string = trim(parts:Get(i));
                 if (part.Length > 0) {
-                    _appendChild(entries, arrayId, _tomlParseValue(part, entries));
+                    const item: result<int, ConfigError> =
+                        _tomlParseValue(part, entries, line, column, depth + 1);
+                    if (item:IsErr()) { return err(item:UnwrapErr()); }
+                    _appendChild(entries, arrayId, item:Unwrap());
                 }
             }
         }
-        return arrayId;
+        return ok(arrayId);
     }
     if (first == "{" && endsWith(value, "}")) {
         const objectId: int = _objectEntry(entries);
@@ -640,61 +1450,142 @@ fn _tomlParseValue(raw: string, entries: table<ConfigEntry>): int {
             const parts: table<string> = _splitTopLevel(inner, 44, true);
             for (var i: int = 0; i < parts.Length; i += 1) {
                 const part: string = trim(parts:Get(i));
+                if (part.Length == 0) { continue; }
                 const equals: int = _findTopLevelByte(part, 61, true);
-                if (equals > 0) {
-                    const key: string = trim(substring(part, 0, equals));
-                    const val: string = substring(part, equals + 1, part.Length - equals - 1);
-                    _setPath(entries, objectId, _tomlKeyParts(key), _tomlParseValue(val, entries));
+                if (equals <= 0) {
+                    return err(_parseError("toml", line, column, "invalid inline table entry"));
                 }
+                const keyText: string = trim(substring(part, 0, equals));
+                const valText: string = substring(part, equals + 1, part.Length - equals - 1);
+                const parsed: result<int, ConfigError> =
+                    _tomlParseValue(valText, entries, line, column, depth + 1);
+                if (parsed:IsErr()) { return err(parsed:UnwrapErr()); }
+                const assigned: result<int, ConfigError> =
+                    _tomlAssign(entries, objectId, _tomlKeyParts(keyText), parsed:Unwrap(), line, column);
+                if (assigned:IsErr()) { return err(assigned:UnwrapErr()); }
             }
         }
-        return objectId;
+        return ok(objectId);
     }
-    if (value == "true") { return _boolEntry(entries, true); }
-    if (value == "false") { return _boolEntry(entries, false); }
+    if (value == "true") { return ok(_boolEntry(entries, true)); }
+    if (value == "false") { return ok(_boolEntry(entries, false)); }
+    const temporal: int = _tomlTemporalKind(value);
+    if (temporal == 1) { return ok(_dateEntry(entries, value)); }
+    if (temporal == 2) { return ok(_timeEntry(entries, value)); }
+    if (temporal == 3) { return ok(_dateTimeEntry(entries, value)); }
     const clean: string = _replaceResult(value, "_", "");
-    if (_isIntText(clean)) { return _intEntry(entries, convert:stringToInt(clean)); }
-    if (_isFloatText(clean)) { return _floatEntry(entries, convert:stringToFloat(clean)); }
-    return _stringEntry(entries, value);
+    if (_isIntText(clean)) {
+        if (clean.Length > 0 && (substring(clean, 0, 1) == "+" || substring(clean, 0, 1) == "-")) {
+            if (!_isInt32Text(clean)) { return ok(_intTextEntry(entries, value, 0, true)); }
+            return ok(_intTextEntry(entries, clean, convert:stringToInt(clean), false));
+        }
+        if (_isInt32Text(clean)) {
+            return ok(_intTextEntry(entries, clean, convert:stringToInt(clean), false));
+        }
+        return ok(_intTextEntry(entries, clean, 0, true));
+    }
+    if ((startsWith(clean, "0x") || startsWith(clean, "0o") || startsWith(clean, "0b")) && clean.Length > 2) {
+        return ok(_intTextEntry(entries, value, 0, true));
+    }
+    if (_isTomlFloatText(clean)) {
+        if (_tomlFloatSafe(clean)) {
+            return ok(_floatTextEntry(entries, clean, convert:stringToFloat(clean), false));
+        }
+        return ok(_floatTextEntry(entries, clean, 0.0, true));
+    }
+    return err(_parseError("toml", line, column, "invalid TOML value"));
 }
 
-fn parseToml(value: string): ConfigValue {
+fn _parseTomlDocumentValue(value: string): result<ConfigDocument, ConfigError> {
+    if (strings:byteLength(value) > _configMaxBytes()) {
+        return err(_parseError("toml", 1, 1, "config text exceeds the size limit"));
+    }
     const entries: table<ConfigEntry> = {};
     const root: int = _objectEntry(entries);
-    var tablePath: table<string> = {};
-    const lines: table<string> = _splitResult(value, "\n");
+    var currentTable: int = root;
+    const seenTables: table<string> = {};
+    const rawLines: table<string> = _splitResult(value, "\n");
     var i: int = 0;
-    while (i < lines.Length) {
-        const line: string = trim(_stripTomlComment(lines:Get(i)));
+    while (i < rawLines.Length) {
+        const lineNumber: int = i + 1;
+        const rawLine: string = _stripCarriageReturn(rawLines:Get(i));
         i += 1;
+        const line: string = trim(_stripTomlComment(rawLine));
         if (line.Length == 0) { continue; }
-        if (startsWith(line, "[[") && endsWith(line, "]]")) {
-            tablePath = _tomlKeyParts(trim(substring(line, 2, line.Length - 4)));
+        if (startsWith(line, "[[")) {
+            if (!endsWith(line, "]]")) {
+                return err(_parseError("toml", lineNumber, 1, "unterminated array-table header"));
+            }
+            const path: table<string> = _tomlKeyParts(trim(substring(line, 2, line.Length - 4)));
+            const table: result<int, ConfigError> =
+                _tomlResolveArrayTable(entries, root, path, lineNumber, 1);
+            if (table:IsErr()) { return err(table:UnwrapErr()); }
+            currentTable = table:Unwrap();
             continue;
         }
-        if (startsWith(line, "[") && endsWith(line, "]")) {
-            tablePath = _tomlKeyParts(trim(substring(line, 1, line.Length - 2)));
+        if (startsWith(line, "[")) {
+            if (!endsWith(line, "]")) {
+                return err(_parseError("toml", lineNumber, 1, "unterminated table header"));
+            }
+            const path: table<string> = _tomlKeyParts(trim(substring(line, 1, line.Length - 2)));
+            const table: result<int, ConfigError> =
+                _tomlResolveTable(entries, root, path, lineNumber, 1);
+            if (table:IsErr()) { return err(table:UnwrapErr()); }
+            const resolved: int = table:Unwrap();
+            var headerKey: string = "";
+            for (var j: int = 0; j < path.Length; j += 1) {
+                headerKey = headerKey + "\u0000" + path:Get(j);
+            }
+            headerKey = headerKey + "#" + convert:intToString(resolved);
+            if (_tomlContains(seenTables, headerKey)) {
+                return err(_parseError("toml", lineNumber, 1, "duplicate table header"));
+            }
+            seenTables:Append(headerKey);
+            currentTable = resolved;
             continue;
         }
         const equals: int = _findTopLevelByte(line, 61, true);
-        if (equals <= 0) { continue; }
+        if (equals <= 0) {
+            return err(_parseError("toml", lineNumber, 1, "expected key = value"));
+        }
         const keyText: string = trim(substring(line, 0, equals));
         var valueText: string = trim(substring(line, equals + 1, line.Length - equals - 1));
-        while (_bracketBalance(valueText) > 0 && i < lines.Length) {
-            valueText = valueText + " " + trim(_stripTomlComment(lines:Get(i)));
-            i += 1;
+        if (startsWith(valueText, "\"\"\"") || startsWith(valueText, "'''")) {
+            const delimiter: string = substring(valueText, 0, 3);
+            while (countOccurrences(valueText, delimiter) < 2 && i < rawLines.Length) {
+                valueText = valueText + "\n" + _stripCarriageReturn(rawLines:Get(i));
+                i += 1;
+            }
+            if (countOccurrences(valueText, delimiter) < 2) {
+                return err(_parseError("toml", lineNumber, equals + 2, "unterminated multi-line string"));
+            }
+        } else {
+            while (_bracketBalance(valueText) > 0 && i < rawLines.Length) {
+                valueText = valueText + " " + trim(_stripTomlComment(_stripCarriageReturn(rawLines:Get(i))));
+                i += 1;
+            }
+            if (_bracketBalance(valueText) > 0) {
+                return err(_parseError("toml", lineNumber, equals + 2, "unterminated array or inline table"));
+            }
         }
-        const fullPath: table<string> = {};
-        for (var j: int = 0; j < tablePath.Length; j += 1) {
-            fullPath:Append(tablePath:Get(j));
-        }
-        const keyParts: table<string> = _tomlKeyParts(keyText);
-        for (var j: int = 0; j < keyParts.Length; j += 1) {
-            fullPath:Append(keyParts:Get(j));
-        }
-        _setPath(entries, root, fullPath, _tomlParseValue(valueText, entries));
+        const parsed: result<int, ConfigError> =
+            _tomlParseValue(valueText, entries, lineNumber, equals + 2, 0);
+        if (parsed:IsErr()) { return err(parsed:UnwrapErr()); }
+        const assigned: result<int, ConfigError> =
+            _tomlAssign(entries, currentTable, _tomlKeyParts(keyText), parsed:Unwrap(), lineNumber, equals + 1);
+        if (assigned:IsErr()) { return err(assigned:UnwrapErr()); }
     }
-    return _makeRoot(entries, root);
+    if (entries.Length > _configMaxNodes()) {
+        return err(_parseError("toml", 1, 1, "config node limit exceeded"));
+    }
+    const documents: table<int> = { root };
+    return ok(_document(entries, root, ConfigFormat.Toml, documents));
+}
+
+fn parseToml(value: string): ConfigValue {
+    const parsed: result<ConfigDocument, ConfigError> = _parseTomlDocumentValue(value);
+    if (parsed:IsOk()) { return documentRoot(parsed:Unwrap()); }
+    return _emptyObject();
 }
 
 fn _yamlClean(value: string): string {
@@ -716,14 +1607,146 @@ fn _yamlSkipBlank(lines: table<string>, index: int): int {
     return i;
 }
 
-fn _yamlParseScalar(raw: string, entries: table<ConfigEntry>): int {
-    const value: string = trim(raw);
-    if (value.Length == 0) { return _nullEntry(entries); }
+fn _yamlSetError(errors: table<string>, line: int, column: int, message: string): void {
+    if (errors.Length > 0) { return; }
+    errors:Append(message);
+    errors:Append(convert:intToString(line));
+    errors:Append(convert:intToString(column));
+}
+
+fn _yamlAnchorGet(anchors: table<string>, name: string): int {
+    var i: int = 0;
+    while (i + 1 < anchors.Length) {
+        if (anchors:Get(i) == name) { return convert:stringToInt(anchors:Get(i + 1)); }
+        i += 2;
+    }
+    return -1;
+}
+
+fn _yamlAnchorAdd(anchors: table<string>, name: string, root: int): void {
+    if (name.Length == 0) { return; }
+    anchors:Append(name);
+    anchors:Append(convert:intToString(root));
+}
+
+fn _yamlPropertyEnd(value: string): int {
+    var i: int = 1;
+    const length: int = strings:byteLength(value);
+    while (i < length) {
+        const byte: int = strings:byteAt(value, i);
+        if (byte <= 32 || byte == 44 || byte == 91 || byte == 93 || byte == 123 || byte == 125) {
+            break;
+        }
+        i += 1;
+    }
+    return i;
+}
+
+fn _yamlAllowedTag(tag: string): bool {
+    return tag == "!!str" || tag == "!!int" || tag == "!!float" || tag == "!!bool"
+        || tag == "!!null" || tag == "!!seq" || tag == "!!map";
+}
+
+fn _yamlProps(raw: string, errors: table<string>, line: int): _YamlProps {
+    var value: string = trim(raw);
+    var anchor: string = "";
+    var tag: string = "";
+    var scanning: bool = true;
+    while (scanning && value.Length > 0) {
+        const first: string = substring(value, 0, 1);
+        if (first == "&") {
+            const end: int = _yamlPropertyEnd(value);
+            if (end <= 1) {
+                _yamlSetError(errors, line, 1, "empty anchor name");
+                return _YamlProps { anchor: anchor, tag: tag, rest: value };
+            }
+            anchor = substring(value, 1, end - 1);
+            value = trimStart(substring(value, end, value.Length - end));
+        } else if (first == "!") {
+            const end: int = _yamlPropertyEnd(value);
+            tag = substring(value, 0, end);
+            if (!_yamlAllowedTag(tag)) {
+                _yamlSetError(errors, line, 1, "unsupported YAML tag: " + tag);
+                return _YamlProps { anchor: anchor, tag: tag, rest: value };
+            }
+            value = trimStart(substring(value, end, value.Length - end));
+        } else {
+            scanning = false;
+        }
+    }
+    return _YamlProps { anchor: anchor, tag: tag, rest: value };
+}
+
+fn _yamlTaggedScalar(
+    tag: string,
+    text: string,
+    entries: table<ConfigEntry>,
+    errors: table<string>,
+    line: int
+): int {
+    if (tag == "!!str") { return _stringEntry(entries, text); }
+    if (tag == "!!null") {
+        const lower: string = toLowerAscii(text);
+        if (lower == "null" || lower == "~" || lower == "") { return _nullEntry(entries); }
+        _yamlSetError(errors, line, 1, "invalid !!null scalar");
+        return _nullEntry(entries);
+    }
+    if (tag == "!!bool") {
+        const lower: string = toLowerAscii(text);
+        if (lower == "true") { return _boolEntry(entries, true); }
+        if (lower == "false") { return _boolEntry(entries, false); }
+        _yamlSetError(errors, line, 1, "invalid !!bool scalar");
+        return _boolEntry(entries, false);
+    }
+    if (tag == "!!int" || tag == "!!float") {
+        const parsed: result<int, ConfigError> = _tomlParseValue(text, entries, line, 1, 0);
+        if (parsed:IsErr()) {
+            _yamlSetError(errors, line, 1, "invalid " + tag + " scalar");
+            return _nullEntry(entries);
+        }
+        const id: int = parsed:Unwrap();
+        const kind: ConfigKind = entries:Get(id).kind;
+        if (kind != ConfigKind.Int && kind != ConfigKind.Float) {
+            _yamlSetError(errors, line, 1, "invalid " + tag + " scalar");
+            return _nullEntry(entries);
+        }
+        return id;
+    }
+    if (tag == "!!seq" || tag == "!!map") {
+        _yamlSetError(errors, line, 1, "tag " + tag + " requires a collection");
+        return _nullEntry(entries);
+    }
+    return _nullEntry(entries);
+}
+
+fn _yamlParseScalarCore(
+    valueRaw: string,
+    tag: string,
+    entries: table<ConfigEntry>,
+    anchors: table<string>,
+    errors: table<string>,
+    line: int,
+    depth: int
+): int {
+    if (errors.Length > 0) { return _nullEntry(entries); }
+    if (depth > _configMaxDepth()) {
+        _yamlSetError(errors, line, 1, "YAML nesting depth exceeded");
+        return _nullEntry(entries);
+    }
+    const value: string = trim(valueRaw);
+    if (value.Length == 0) {
+        return _yamlTaggedScalar(tag, "", entries, errors, line);
+    }
     const first: string = substring(value, 0, 1);
-    if (first == "\"" || first == "'") { return _stringEntry(entries, _quoted(value)); }
-    if (value == "[]") { return _arrayEntry(entries); }
-    if (value == "{}") { return _objectEntry(entries); }
-    if (startsWith(value, "[") && endsWith(value, "]")) {
+    if (first == "[") {
+        if (tag != "" && tag != "!!seq") {
+            _yamlSetError(errors, line, 1, "tag " + tag + " conflicts with a sequence");
+            return _nullEntry(entries);
+        }
+        if (!endsWith(value, "]")) {
+            _yamlSetError(errors, line, 1, "unterminated flow sequence");
+            return _nullEntry(entries);
+        }
         const arrayId: int = _arrayEntry(entries);
         const inner: string = trim(substring(value, 1, value.Length - 2));
         if (inner.Length > 0) {
@@ -731,13 +1754,21 @@ fn _yamlParseScalar(raw: string, entries: table<ConfigEntry>): int {
             for (var i: int = 0; i < parts.Length; i += 1) {
                 const part: string = trim(parts:Get(i));
                 if (part.Length > 0) {
-                    _appendChild(entries, arrayId, _yamlParseScalar(part, entries));
+                    _appendChild(entries, arrayId, _yamlParseScalar(part, entries, anchors, errors, line, depth + 1));
                 }
             }
         }
         return arrayId;
     }
-    if (startsWith(value, "{") && endsWith(value, "}")) {
+    if (first == "{") {
+        if (tag != "" && tag != "!!map") {
+            _yamlSetError(errors, line, 1, "tag " + tag + " conflicts with a mapping");
+            return _nullEntry(entries);
+        }
+        if (!endsWith(value, "}")) {
+            _yamlSetError(errors, line, 1, "unterminated flow mapping");
+            return _nullEntry(entries);
+        }
         const objectId: int = _objectEntry(entries);
         const inner: string = trim(substring(value, 1, value.Length - 2));
         if (inner.Length > 0) {
@@ -745,23 +1776,81 @@ fn _yamlParseScalar(raw: string, entries: table<ConfigEntry>): int {
             for (var i: int = 0; i < parts.Length; i += 1) {
                 const part: string = trim(parts:Get(i));
                 const colon: int = _findTopLevelByte(part, 58, true);
-                if (colon > 0) {
-                    const key: string = trim(substring(part, 0, colon));
-                    const val: string = substring(part, colon + 1, part.Length - colon - 1);
-                    _setObjectChild(entries, objectId, _quoted(key), _yamlParseScalar(val, entries));
+                if (colon <= 0) {
+                    _yamlSetError(errors, line, 1, "expected key: value in flow mapping");
+                    continue;
                 }
+                const key: string = _quoted(trim(substring(part, 0, colon)));
+                const val: string = substring(part, colon + 1, part.Length - colon - 1);
+                _setObjectChild(
+                    entries,
+                    objectId,
+                    key,
+                    _yamlParseScalar(val, entries, anchors, errors, line, depth + 1)
+                );
             }
         }
         return objectId;
     }
-    if (value == "null" || value == "Null" || value == "NULL" || value == "~") {
+    if (first == "\"" || first == "'") {
+        if (value.Length < 2 || substring(value, value.Length - 1, 1) != first) {
+            _yamlSetError(errors, line, 1, "unterminated quoted scalar");
+            return _nullEntry(entries);
+        }
+        const text: string = _quoted(value);
+        if (tag == "" || tag == "!!str") { return _stringEntry(entries, text); }
+        return _yamlTaggedScalar(tag, text, entries, errors, line);
+    }
+    if (tag != "") {
+        if (tag == "!!seq" || tag == "!!map") {
+            _yamlSetError(errors, line, 1, "tag " + tag + " requires a collection");
+            return _nullEntry(entries);
+        }
+        return _yamlTaggedScalar(tag, value, entries, errors, line);
+    }
+    const lower: string = toLowerAscii(value);
+    if (value == "~" || lower == "null") { return _nullEntry(entries); }
+    if (lower == "true") { return _boolEntry(entries, true); }
+    if (lower == "false") { return _boolEntry(entries, false); }
+    const firstByte: int = strings:byteAt(value, 0);
+    if ((firstByte >= 48 && firstByte <= 57) || firstByte == 43 || firstByte == 45 || firstByte == 46) {
+        const parsed: result<int, ConfigError> = _tomlParseValue(value, entries, line, 1, depth);
+        if (parsed:IsOk()) {
+            const id: int = parsed:Unwrap();
+            if (entries:Get(id).kind != ConfigKind.String) { return id; }
+        }
+    }
+    return _stringEntry(entries, value);
+}
+
+fn _yamlParseScalar(
+    raw: string,
+    entries: table<ConfigEntry>,
+    anchors: table<string>,
+    errors: table<string>,
+    line: int,
+    depth: int
+): int {
+    if (errors.Length > 0) { return _nullEntry(entries); }
+    if (depth > _configMaxDepth()) {
+        _yamlSetError(errors, line, 1, "YAML nesting depth exceeded");
         return _nullEntry(entries);
     }
-    if (value == "true" || value == "True" || value == "TRUE") { return _boolEntry(entries, true); }
-    if (value == "false" || value == "False" || value == "FALSE") { return _boolEntry(entries, false); }
-    if (_isIntText(value)) { return _intEntry(entries, convert:stringToInt(value)); }
-    if (_isFloatText(value)) { return _floatEntry(entries, convert:stringToFloat(value)); }
-    return _stringEntry(entries, value);
+    const props: _YamlProps = _yamlProps(raw, errors, line);
+    if (errors.Length > 0) { return _nullEntry(entries); }
+    const value: string = trim(props.rest);
+    if (value.Length > 0 && substring(value, 0, 1) == "*") {
+        const alias: string = trim(substring(value, 1, value.Length - 1));
+        const target: int = _yamlAnchorGet(anchors, alias);
+        if (target < 0) {
+            _yamlSetError(errors, line, 1, "unknown or recursive alias: " + alias);
+            return _nullEntry(entries);
+        }
+        return target;
+    }
+    const root: int = _yamlParseScalarCore(value, props.tag, entries, anchors, errors, line, depth);
+    if (errors.Length == 0) { _yamlAnchorAdd(anchors, props.anchor, root); }
+    return root;
 }
 
 fn _yamlBlockScalar(
@@ -796,12 +1885,51 @@ fn _yamlBlockScalar(
     return _YamlResult { root: _stringEntry(entries, content), next: i };
 }
 
+fn _yamlMergeInto(
+    entries: table<ConfigEntry>,
+    target: int,
+    source: int,
+    errors: table<string>,
+    line: int
+): void {
+    const entry: ConfigEntry = entries:Get(source);
+    if (entry.kind == ConfigKind.Object) {
+        for (var i: int = 0; i < entry.keys.Length; i += 1) {
+            const key: string = entry.keys:Get(i);
+            if (_objectChild(entries, target, key) < 0) {
+                _setObjectChild(entries, target, key, entry.children:Get(i));
+            }
+        }
+        return;
+    }
+    if (entry.kind == ConfigKind.Array) {
+        for (var i: int = 0; i < entry.children.Length; i += 1) {
+            const child: int = entry.children:Get(i);
+            if (entries:Get(child).kind != ConfigKind.Object) {
+                _yamlSetError(errors, line, 1, "merge sequence entries must be mappings");
+                return;
+            }
+            _yamlMergeInto(entries, target, child, errors, line);
+        }
+        return;
+    }
+    _yamlSetError(errors, line, 1, "merge value must be a mapping or a sequence of mappings");
+}
+
 fn _yamlParseBlock(
     lines: table<string>,
     start: int,
     indent: int,
-    entries: table<ConfigEntry>
+    entries: table<ConfigEntry>,
+    anchors: table<string>,
+    errors: table<string>,
+    depth: int,
+    lineBase: int
 ): _YamlResult {
+    if (depth > _configMaxDepth()) {
+        _yamlSetError(errors, lineBase + start + 1, 1, "YAML nesting depth exceeded");
+        return _YamlResult { root: _nullEntry(entries), next: start };
+    }
     var i: int = _yamlSkipBlank(lines, start);
     if (i >= lines.Length) {
         return _YamlResult { root: _nullEntry(entries), next: i };
@@ -819,26 +1947,43 @@ fn _yamlParseBlock(
             const line: string = lines:Get(i);
             const text: string = trim(line);
             if (_yamlIndent(line) != indent || !(text == "-" || startsWith(text, "- "))) { break; }
+            const lineNumber: int = lineBase + i + 1;
             const rest: string = trim(substring(text, 1, text.Length - 1));
             i += 1;
-            if (rest.Length == 0) {
+            const props: _YamlProps = _yamlProps(rest, errors, lineNumber);
+            if (errors.Length > 0) { break; }
+            var child: int = _nullEntry(entries);
+            if (props.rest.Length == 0) {
                 const next: int = _yamlSkipBlank(lines, i);
                 if (next < lines.Length && _yamlIndent(lines:Get(next)) > indent) {
                     const nested: _YamlResult =
-                        _yamlParseBlock(lines, next, _yamlIndent(lines:Get(next)), entries);
-                    _appendChild(entries, arrayId, nested.root);
+                        _yamlParseBlock(lines, next, _yamlIndent(lines:Get(next)), entries, anchors, errors, depth + 1, lineBase);
+                    child = nested.root;
                     i = nested.next;
-                } else {
-                    _appendChild(entries, arrayId, _nullEntry(entries));
                 }
-            } else if (rest == "|" || rest == ">" || rest == "|-" || rest == ">-") {
+                if (props.tag != "" && props.tag != "!!map" && props.tag != "!!seq") {
+                    _yamlSetError(errors, lineNumber, 1, "tag " + props.tag + " conflicts with a block collection");
+                }
+                _yamlAnchorAdd(anchors, props.anchor, child);
+            } else if (startsWith(props.rest, "|") || startsWith(props.rest, ">")) {
+                if (props.tag != "" && props.tag != "!!str") {
+                    _yamlSetError(errors, lineNumber, 1, "block scalar requires the !!str tag");
+                }
                 const block: _YamlResult =
-                    _yamlBlockScalar(lines, i, indent, rest == ">" || rest == ">-", entries);
-                _appendChild(entries, arrayId, block.root);
+                    _yamlBlockScalar(lines, i, indent, startsWith(props.rest, ">"), entries);
+                child = block.root;
                 i = block.next;
+                _yamlAnchorAdd(anchors, props.anchor, child);
             } else {
-                _appendChild(entries, arrayId, _yamlParseScalar(rest, entries));
+                var scalarText: string = rest;
+                while (_bracketBalance(scalarText) > 0 && i < lines.Length) {
+                    scalarText = scalarText + " " + trim(_stripCarriageReturn(lines:Get(i)));
+                    i += 1;
+                }
+                child = _yamlParseScalar(scalarText, entries, anchors, errors, lineNumber, depth + 1);
             }
+            _appendChild(entries, arrayId, child);
+            if (errors.Length > 0) { break; }
         }
         return _YamlResult { root: arrayId, next: i };
     }
@@ -849,73 +1994,507 @@ fn _yamlParseBlock(
         const line: string = lines:Get(i);
         const text: string = trim(line);
         if (_yamlIndent(line) != indent || text == "-" || startsWith(text, "- ")) { break; }
+        const lineNumber: int = lineBase + i + 1;
         const colon: int = _findTopLevelByte(text, 58, true);
-        if (colon <= 0) { break; }
+        if (colon <= 0) {
+            _yamlSetError(errors, lineNumber, 1, "expected key: value");
+            break;
+        }
         const key: string = _quoted(trim(substring(text, 0, colon)));
         const rest: string = trim(substring(text, colon + 1, text.Length - colon - 1));
         i += 1;
+        const props: _YamlProps = _yamlProps(rest, errors, lineNumber);
+        if (errors.Length > 0) { break; }
         var child: int = _nullEntry(entries);
-        if (rest.Length == 0) {
+        if (props.rest.Length == 0) {
             const next: int = _yamlSkipBlank(lines, i);
             if (next < lines.Length && _yamlIndent(lines:Get(next)) > indent) {
                 const nested: _YamlResult =
-                    _yamlParseBlock(lines, next, _yamlIndent(lines:Get(next)), entries);
+                    _yamlParseBlock(lines, next, _yamlIndent(lines:Get(next)), entries, anchors, errors, depth + 1, lineBase);
                 child = nested.root;
                 i = nested.next;
             }
-        } else if (rest == "|" || rest == ">" || rest == "|-" || rest == ">-") {
+            if (props.tag != "" && props.tag != "!!map" && props.tag != "!!seq") {
+                _yamlSetError(errors, lineNumber, 1, "tag " + props.tag + " conflicts with a block collection");
+            }
+            _yamlAnchorAdd(anchors, props.anchor, child);
+        } else if (startsWith(props.rest, "|") || startsWith(props.rest, ">")) {
+            if (props.tag != "" && props.tag != "!!str") {
+                _yamlSetError(errors, lineNumber, 1, "block scalar requires the !!str tag");
+            }
             const block: _YamlResult =
-                _yamlBlockScalar(lines, i, indent, rest == ">" || rest == ">-", entries);
+                _yamlBlockScalar(lines, i, indent, startsWith(props.rest, ">"), entries);
             child = block.root;
             i = block.next;
+            _yamlAnchorAdd(anchors, props.anchor, child);
         } else {
-            child = _yamlParseScalar(rest, entries);
+            var scalarText: string = rest;
+            while (_bracketBalance(scalarText) > 0 && i < lines.Length) {
+                scalarText = scalarText + " " + trim(_stripCarriageReturn(lines:Get(i)));
+                i += 1;
+            }
+            child = _yamlParseScalar(scalarText, entries, anchors, errors, lineNumber, depth + 1);
         }
-        _setObjectChild(entries, objectId, key, child);
+        if (errors.Length > 0) { break; }
+        if (key == "<<") {
+            _yamlMergeInto(entries, objectId, child, errors, lineNumber);
+        } else {
+            _setObjectChild(entries, objectId, key, child);
+        }
+        if (errors.Length > 0) { break; }
     }
     return _YamlResult { root: objectId, next: i };
 }
 
-fn parseYaml(value: string): ConfigValue {
+fn _yamlAddDocument(
+    segment: table<string>,
+    lineOffset: int,
+    entries: table<ConfigEntry>,
+    anchors: table<string>,
+    errors: table<string>,
+    documents: table<int>
+): void {
+    const start: int = _yamlSkipBlank(segment, 0);
+    if (start >= segment.Length) { return; }
+    const parsed: _YamlResult =
+        _yamlParseBlock(segment, start, _yamlIndent(segment:Get(start)), entries, anchors, errors, 0, lineOffset);
+    if (errors.Length == 0) { documents:Append(parsed.root); }
+}
+
+fn _parseYamlDocumentValue(value: string): result<ConfigDocument, ConfigError> {
+    if (strings:byteLength(value) > _configMaxBytes()) {
+        return err(_parseError("yaml", 1, 1, "config text exceeds the size limit"));
+    }
     const entries: table<ConfigEntry> = {};
-    const lines: table<string> = {};
+    const documents: table<int> = {};
+    const errors: table<string> = {};
     const rawLines: table<string> = _splitResult(value, "\n");
+    var segment: table<string> = {};
+    var lineOffset: int = 0;
+    var hasOffset: bool = false;
     for (var i: int = 0; i < rawLines.Length; i += 1) {
-        const clean: string = _yamlClean(rawLines:Get(i));
+        const originalLine: int = i + 1;
+        const clean: string = _yamlClean(_stripCarriageReturn(rawLines:Get(i)));
         const text: string = trim(clean);
-        if (text == "---" || text == "...") {
-            lines:Append("");
-        } else {
-            lines:Append(clean);
+        if (startsWith(text, "%")) { continue; }
+        const marker: bool = text == "---" || text == "..." || startsWith(text, "--- ") || startsWith(text, "... ");
+        if (marker) {
+            if (segment.Length > 0) {
+                const anchors: table<string> = {};
+                _yamlAddDocument(segment, lineOffset, entries, anchors, errors, documents);
+                if (errors.Length > 0) {
+                    return err(_parseError("yaml", convert:stringToInt(errors:Get(1)), convert:stringToInt(errors:Get(2)), errors:Get(0)));
+                }
+            }
+            segment = {};
+            hasOffset = false;
+            continue;
+        }
+        if (!hasOffset) {
+            lineOffset = originalLine - 1;
+            hasOffset = true;
+        }
+        segment:Append(clean);
+    }
+    if (segment.Length > 0) {
+        const anchors: table<string> = {};
+        _yamlAddDocument(segment, lineOffset, entries, anchors, errors, documents);
+        if (errors.Length > 0) {
+            return err(_parseError("yaml", convert:stringToInt(errors:Get(1)), convert:stringToInt(errors:Get(2)), errors:Get(0)));
         }
     }
-    const start: int = _yamlSkipBlank(lines, 0);
-    if (start >= lines.Length) {
-        return _makeRoot(entries, _nullEntry(entries));
+    if (documents.Length == 0) {
+        documents:Append(_nullEntry(entries));
     }
-    const parsed: _YamlResult =
-        _yamlParseBlock(lines, start, _yamlIndent(lines:Get(start)), entries);
-    return _makeRoot(entries, parsed.root);
+    if (entries.Length > _configMaxNodes()) {
+        return err(_parseError("yaml", 1, 1, "config node limit exceeded"));
+    }
+    return ok(_document(entries, documents:Get(0), ConfigFormat.Yaml, documents));
 }
 
-fn _configLoadValid(path: string): bool {
+fn parseYaml(value: string): ConfigValue {
+    const parsed: result<ConfigDocument, ConfigError> = _parseYamlDocumentValue(value);
+    if (parsed:IsOk()) { return documentRoot(parsed:Unwrap()); }
+    return _emptyObject();
+}
+
+fn _quoteConfigString(value: string, escapeDollar: bool): string {
+    const output: table<int> = { 34 };
+    const length: int = strings:byteLength(value);
+    for (var i: int = 0; i < length; i += 1) {
+        const byte: int = strings:byteAt(value, i);
+        if (byte == 34) {
+            output:Append(92);
+            output:Append(34);
+        } else if (byte == 92) {
+            output:Append(92);
+            output:Append(92);
+        } else if (byte == 10) {
+            output:Append(92);
+            output:Append(110);
+        } else if (byte == 13) {
+            output:Append(92);
+            output:Append(114);
+        } else if (byte == 9) {
+            output:Append(92);
+            output:Append(116);
+        } else if (byte == 36 && escapeDollar) {
+            output:Append(36);
+            output:Append(36);
+        } else {
+            output:Append(byte);
+        }
+    }
+    output:Append(34);
+    return strings:fromBytes(output);
+}
+
+fn _indentSpaces(count: int): string {
+    const output: table<int> = {};
+    for (var i: int = 0; i < count; i += 1) { output:Append(32); }
+    return strings:fromBytes(output);
+}
+
+fn _scalarText(entry: ConfigEntry): string {
+    if (entry.kind == ConfigKind.Int) {
+        if (entry.stringValue.Length > 0) { return entry.stringValue; }
+        return convert:intToString(entry.intValue);
+    }
+    if (entry.kind == ConfigKind.Float) {
+        if (entry.stringValue.Length > 0) { return entry.stringValue; }
+        return convert:floatToString(entry.floatValue);
+    }
+    if (entry.kind == ConfigKind.Bool) {
+        return if (entry.booleanValue) "true" else "false";
+    }
+    if (entry.kind == ConfigKind.String) { return entry.stringValue; }
+    if (entry.kind == ConfigKind.Date || entry.kind == ConfigKind.Time || entry.kind == ConfigKind.DateTime) {
+        return entry.stringValue;
+    }
+    return "null";
+}
+
+fn _tomlInlineValue(
+    entries: table<ConfigEntry>,
+    root: int,
+    line: int
+): result<string, ConfigError> {
+    const entry: ConfigEntry = entries:Get(root);
+    if (entry.kind == ConfigKind.Null) {
+        return err(_parseError("toml", line, 1, "TOML cannot represent null"));
+    }
+    if (entry.kind == ConfigKind.String) {
+        return ok(_quoteConfigString(entry.stringValue, false));
+    }
+    if (entry.kind == ConfigKind.Array) {
+        if (entry.children.Length == 0) { return ok("[]"); }
+        const parts: table<string> = {};
+        for (var i: int = 0; i < entry.children.Length; i += 1) {
+            const item: result<string, ConfigError> = _tomlInlineValue(entries, entry.children:Get(i), line);
+            if (item:IsErr()) { return err(item:UnwrapErr()); }
+            parts:Append(item:Unwrap());
+        }
+        return ok("[" + join(parts, ", ") + "]");
+    }
+    if (entry.kind == ConfigKind.Object) {
+        if (entry.keys.Length == 0) { return ok("{}"); }
+        const parts: table<string> = {};
+        for (var i: int = 0; i < entry.keys.Length; i += 1) {
+            const item: result<string, ConfigError> =
+                _tomlInlineValue(entries, entry.children:Get(i), line);
+            if (item:IsErr()) { return err(item:UnwrapErr()); }
+            parts:Append(_quoteConfigString(entry.keys:Get(i), false) + " = " + item:Unwrap());
+        }
+        return ok("{ " + join(parts, ", ") + " }");
+    }
+    return ok(_scalarText(entry));
+}
+
+fn _tomlWriteTable(
+    entries: table<ConfigEntry>,
+    objectId: int,
+    path: table<string>,
+    output: table<string>,
+    line: int
+): result<int, ConfigError> {
+    const entry: ConfigEntry = entries:Get(objectId);
+    for (var i: int = 0; i < entry.keys.Length; i += 1) {
+        const child: int = entry.children:Get(i);
+        if (entries:Get(child).kind == ConfigKind.Object) { continue; }
+        const item: result<string, ConfigError> = _tomlInlineValue(entries, child, line);
+        if (item:IsErr()) { return err(item:UnwrapErr()); }
+        output:Append(_quoteConfigString(entry.keys:Get(i), false) + " = " + item:Unwrap());
+    }
+    for (var i: int = 0; i < entry.keys.Length; i += 1) {
+        const child: int = entry.children:Get(i);
+        if (entries:Get(child).kind != ConfigKind.Object) { continue; }
+        const childPath: table<string> = {};
+        for (var j: int = 0; j < path.Length; j += 1) { childPath:Append(path:Get(j)); }
+        childPath:Append(entry.keys:Get(i));
+        if (output.Length > 0) { output:Append(""); }
+        const header: table<string> = {};
+        for (var j: int = 0; j < childPath.Length; j += 1) {
+            header:Append(_quoteConfigString(childPath:Get(j), false));
+        }
+        output:Append("[" + join(header, ".") + "]");
+        const nested: result<int, ConfigError> =
+            _tomlWriteTable(entries, child, childPath, output, line);
+        if (nested:IsErr()) { return err(nested:UnwrapErr()); }
+    }
+    return ok(0);
+}
+
+fn serializeToml(document: ConfigDocument): result<string, ConfigError> {
+    if (document.documents.Length != 1) {
+        return err(_error("", 0, "TOML does not support multi-document serialization"));
+    }
+    const entries: table<ConfigEntry> = document.entries;
+    const root: int = document.root;
+    if (entries:Get(root).kind != ConfigKind.Object) {
+        return err(_error("", 0, "TOML document root must be an object"));
+    }
+    const output: table<string> = {};
+    const path: table<string> = {};
+    const written: result<int, ConfigError> = _tomlWriteTable(entries, root, path, output, 0);
+    if (written:IsErr()) { return err(written:UnwrapErr()); }
+    if (output.Length == 0) { return ok(""); }
+    return ok(join(output, "\n") + "\n");
+}
+
+fn _iniScalarText(entry: ConfigEntry): string {
+    if (entry.kind == ConfigKind.String) { return _quoteConfigString(entry.stringValue, false); }
+    if (entry.kind == ConfigKind.Null) { return "\"\""; }
+    return _scalarText(entry);
+}
+
+fn _iniWriteObject(
+    entries: table<ConfigEntry>,
+    objectId: int,
+    path: table<string>,
+    output: table<string>,
+    line: int
+): result<int, ConfigError> {
+    const entry: ConfigEntry = entries:Get(objectId);
+    if (path.Length > 0) {
+        output:Append("[" + join(path, ".") + "]");
+    }
+    for (var i: int = 0; i < entry.keys.Length; i += 1) {
+        const child: int = entry.children:Get(i);
+        const childEntry: ConfigEntry = entries:Get(child);
+        if (childEntry.kind == ConfigKind.Object) { continue; }
+        if (childEntry.kind == ConfigKind.Array) {
+            return err(_parseError("ini", line, 1, "INI cannot represent arrays"));
+        }
+        output:Append(entry.keys:Get(i) + " = " + _iniScalarText(childEntry));
+    }
+    for (var i: int = 0; i < entry.keys.Length; i += 1) {
+        const child: int = entry.children:Get(i);
+        if (entries:Get(child).kind != ConfigKind.Object) { continue; }
+        const childPath: table<string> = {};
+        for (var j: int = 0; j < path.Length; j += 1) { childPath:Append(path:Get(j)); }
+        childPath:Append(entry.keys:Get(i));
+        if (output.Length > 0) { output:Append(""); }
+        const nested: result<int, ConfigError> = _iniWriteObject(entries, child, childPath, output, line);
+        if (nested:IsErr()) { return err(nested:UnwrapErr()); }
+    }
+    return ok(0);
+}
+
+fn serializeIni(document: ConfigDocument): result<string, ConfigError> {
+    if (document.documents.Length != 1) {
+        return err(_error("", 0, "INI does not support multi-document serialization"));
+    }
+    if (document.entries:Get(document.root).kind != ConfigKind.Object) {
+        return err(_error("", 0, "INI document root must be an object"));
+    }
+    const output: table<string> = {};
+    const path: table<string> = {};
+    const written: result<int, ConfigError> =
+        _iniWriteObject(document.entries, document.root, path, output, 0);
+    if (written:IsErr()) { return err(written:UnwrapErr()); }
+    return ok(join(output, "\n") + "\n");
+}
+
+fn serializeEnv(document: ConfigDocument): result<string, ConfigError> {
+    if (document.documents.Length != 1) {
+        return err(_error("", 0, "env does not support multi-document serialization"));
+    }
+    const entries: table<ConfigEntry> = document.entries;
+    const root: int = document.root;
+    const entry: ConfigEntry = entries:Get(root);
+    if (entry.kind != ConfigKind.Object) {
+        return err(_error("", 0, "env document root must be an object"));
+    }
+    const output: table<string> = {};
+    for (var i: int = 0; i < entry.keys.Length; i += 1) {
+        const child: int = entry.children:Get(i);
+        const childEntry: ConfigEntry = entries:Get(child);
+        if (childEntry.kind == ConfigKind.Object || childEntry.kind == ConfigKind.Array) {
+            return err(_error(entry.keys:Get(i), 0, "env cannot represent nested values"));
+        }
+        var textValue: string = _scalarText(childEntry);
+        if (childEntry.kind == ConfigKind.Null) { textValue = ""; }
+        if (childEntry.kind == ConfigKind.String) {
+            textValue = _quoteConfigString(childEntry.stringValue, true);
+        }
+        output:Append(entry.keys:Get(i) + "=" + textValue);
+    }
+    if (output.Length == 0) { return ok(""); }
+    return ok(join(output, "\n") + "\n");
+}
+
+fn _yamlScalarText(entry: ConfigEntry): string {
+    if (entry.kind == ConfigKind.String) { return _quoteConfigString(entry.stringValue, false); }
+    if (entry.kind == ConfigKind.Null) { return "null"; }
+    return _scalarText(entry);
+}
+
+fn _yamlWriteNode(
+    entries: table<ConfigEntry>,
+    root: int,
+    indent: int,
+    output: table<string>
+): result<int, ConfigError> {
+    const entry: ConfigEntry = entries:Get(root);
+    if (entry.kind == ConfigKind.Object) {
+        if (entry.keys.Length == 0) {
+            output:Append(_indentSpaces(indent) + "{}");
+            return ok(0);
+        }
+        for (var i: int = 0; i < entry.keys.Length; i += 1) {
+            const child: int = entry.children:Get(i);
+            const childEntry: ConfigEntry = entries:Get(child);
+            const key: string = _quoteConfigString(entry.keys:Get(i), false);
+            const prefix: string = _indentSpaces(indent) + key + ":";
+            if (childEntry.kind == ConfigKind.Object) {
+                if (childEntry.keys.Length == 0) {
+                    output:Append(prefix + " {}");
+                } else {
+                    output:Append(prefix);
+                    const nested: result<int, ConfigError> =
+                        _yamlWriteNode(entries, child, indent + 2, output);
+                    if (nested:IsErr()) { return err(nested:UnwrapErr()); }
+                }
+            } else if (childEntry.kind == ConfigKind.Array) {
+                if (childEntry.children.Length == 0) {
+                    output:Append(prefix + " []");
+                } else {
+                    output:Append(prefix);
+                    const nested: result<int, ConfigError> =
+                        _yamlWriteNode(entries, child, indent + 2, output);
+                    if (nested:IsErr()) { return err(nested:UnwrapErr()); }
+                }
+            } else {
+                output:Append(prefix + " " + _yamlScalarText(childEntry));
+            }
+        }
+        return ok(0);
+    }
+    if (entry.kind == ConfigKind.Array) {
+        if (entry.children.Length == 0) {
+            output:Append(_indentSpaces(indent) + "[]");
+            return ok(0);
+        }
+        for (var i: int = 0; i < entry.children.Length; i += 1) {
+            const child: int = entry.children:Get(i);
+            const childEntry: ConfigEntry = entries:Get(child);
+            if (childEntry.kind == ConfigKind.Object || childEntry.kind == ConfigKind.Array) {
+                if ((childEntry.kind == ConfigKind.Object && childEntry.keys.Length == 0)
+                    || (childEntry.kind == ConfigKind.Array && childEntry.children.Length == 0)) {
+                    output:Append(_indentSpaces(indent) + "- " + (if (childEntry.kind == ConfigKind.Object) "{}" else "[]"));
+                } else {
+                    output:Append(_indentSpaces(indent) + "-");
+                    const nested: result<int, ConfigError> =
+                        _yamlWriteNode(entries, child, indent + 2, output);
+                    if (nested:IsErr()) { return err(nested:UnwrapErr()); }
+                }
+            } else {
+                output:Append(_indentSpaces(indent) + "- " + _yamlScalarText(childEntry));
+            }
+        }
+        return ok(0);
+    }
+    output:Append(_indentSpaces(indent) + _yamlScalarText(entry));
+    return ok(0);
+}
+
+fn serializeYaml(document: ConfigDocument): result<string, ConfigError> {
+    const output: table<string> = {};
+    for (var i: int = 0; i < document.documents.Length; i += 1) {
+        if (output.Length > 0) { output:Append(""); }
+        output:Append("---");
+        const written: result<int, ConfigError> =
+            _yamlWriteNode(document.entries, document.documents:Get(i), 0, output);
+        if (written:IsErr()) { return err(written:UnwrapErr()); }
+    }
+    return ok(join(output, "\n") + "\n");
+}
+
+fn serialize(document: ConfigDocument, format: ConfigFormat): result<string, ConfigError> {
+    if (format == ConfigFormat.Env) { return serializeEnv(document); }
+    if (format == ConfigFormat.Ini) { return serializeIni(document); }
+    if (format == ConfigFormat.Toml) { return serializeToml(document); }
+    if (format == ConfigFormat.Yaml) { return serializeYaml(document); }
+    return err(_error("", 0, "unknown config format"));
+}
+
+fn _documentFromValue(parsed: ConfigValue, format: ConfigFormat): ConfigDocument {
+    const documents: table<int> = { parsed.root };
+    return _document(parsed.entries, parsed.root, format, documents);
+}
+
+fn parseTomlDocument(value: string): result<ConfigDocument, ConfigError> {
+    return _parseTomlDocumentValue(value);
+}
+
+fn parseYamlDocument(value: string): result<ConfigDocument, ConfigError> {
+    return _parseYamlDocumentValue(value);
+}
+
+fn detectFormat(path: string): ConfigFormat {
+    const lowerPath: string = toLowerAscii(path);
+    if (endsWith(lowerPath, ".env")) { return ConfigFormat.Env; }
+    if (endsWith(lowerPath, ".ini")) { return ConfigFormat.Ini; }
+    if (endsWith(lowerPath, ".toml")) { return ConfigFormat.Toml; }
+    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return ConfigFormat.Yaml; }
+    return ConfigFormat.Unknown;
+}
+
+fn parseDocument(value: string, format: ConfigFormat): result<ConfigDocument, ConfigError> {
+    if (format == ConfigFormat.Env) { return parseEnvDocument(value); }
+    if (format == ConfigFormat.Ini) { return parseIniDocument(value); }
+    if (format == ConfigFormat.Toml) { return parseTomlDocument(value); }
+    if (format == ConfigFormat.Yaml) { return parseYamlDocument(value); }
+    return err(_parseError("", 0, 0, "unknown config format"));
+}
+
+fn loadDocumentAs(path: string, format: ConfigFormat): result<ConfigDocument, ConfigError> {
     if (!exists(path) || !isFile(path)) {
-        return false;
+        return err(_error(path, 0, "config file does not exist"));
     }
-    const lowerPath: string = toLowerAscii(path);
-    return endsWith(lowerPath, ".toml") || endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml") || endsWith(lowerPath, ".env") || endsWith(lowerPath, ".ini");
+    if (format == ConfigFormat.Unknown) {
+        return err(_error(path, 0, "unknown config format"));
+    }
+    const content: string = os:readText(path);
+    return parseDocument(content, format);
 }
 
-fn _configLoadValue(path: string): ConfigValue {
+fn loadDocument(path: string): result<ConfigDocument, ConfigError> {
+    if (!exists(path) || !isFile(path)) {
+        return err(_error(path, 0, "config file does not exist"));
+    }
+    const format: ConfigFormat = detectFormat(path);
+    if (format == ConfigFormat.Unknown) {
+        return err(_error(path, 0, "unsupported config extension (use loadDocumentAs)"));
+    }
     const content: string = os:readText(path);
-    const lowerPath: string = toLowerAscii(path);
-    if (endsWith(lowerPath, ".toml")) { return parseToml(content); }
-    if (endsWith(lowerPath, ".yaml") || endsWith(lowerPath, ".yml")) { return parseYaml(content); }
-    if (endsWith(lowerPath, ".env")) { return parseEnv(content); }
-    if (endsWith(lowerPath, ".ini")) { return parseIni(content); }
-    return parseEnv("");
+    return parseDocument(content, format);
 }
 
 fn load(path: string): result<ConfigValue, ConfigError> {
-    return if (!_configLoadValid(path)) err(ConfigError { key: path, index: 0 }) else ok(_configLoadValue(path));
+    const parsed: result<ConfigDocument, ConfigError> = loadDocument(path);
+    if (parsed:IsErr()) {
+        return err(parsed:UnwrapErr());
+    }
+    return ok(documentRoot(parsed:Unwrap()));
 }
