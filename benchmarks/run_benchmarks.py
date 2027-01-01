@@ -202,7 +202,12 @@ def main() -> int:
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--markdown", type=Path, default=None)
     parser.add_argument("--rebuild-csharp", action="store_true")
-    parser.add_argument("--fuel", type=int, default=100_000_000_000)
+    parser.add_argument(
+        "--fuel",
+        type=int,
+        default=None,
+        help="meter execution with a fuel budget; by default run without fuel metering",
+    )
     parser.add_argument("--max-memory-mib", type=int, default=512)
     args = parser.parse_args()
 
@@ -233,6 +238,16 @@ def main() -> int:
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     csharp_dll = build_csharp(env, args.rebuild_csharp)
 
+    def yenrun_command(wasm: Path) -> list[str]:
+        command = [str(yenrun), "run", str(wasm), "--max-memory-mib", str(args.max_memory_mib)]
+
+        if args.fuel is None:
+            command.extend(["--no-fuel", "--signals-traps"])
+        else:
+            command.extend(["--fuel", str(args.fuel)])
+
+        return command
+
     compile_times: dict[str, float] = {}
     comparison: list[dict] = []
 
@@ -244,7 +259,7 @@ def main() -> int:
 
         for _ in range(args.warmups):
             ys_out, ys_err = run_process(
-                [str(yenrun), "run", str(wasm), "--fuel", str(args.fuel), "--max-memory-mib", str(args.max_memory_mib)],
+                yenrun_command(wasm),
                 env,
                 args.timeout,
             )[1:]
@@ -263,7 +278,7 @@ def main() -> int:
         checksum = ""
         for _ in range(args.repeats):
             ys_seconds, ys_stdout, ys_stderr = run_process(
-                [str(yenrun), "run", str(wasm), "--fuel", str(args.fuel), "--max-memory-mib", str(args.max_memory_mib)],
+                yenrun_command(wasm),
                 env,
                 args.timeout,
             )
@@ -314,6 +329,7 @@ def main() -> int:
         "yenrun_sha256": sha256(yenrun),
         "dotnet_version": dotnet_version,
         "fuel": args.fuel,
+        "signals_traps": args.fuel is None,
         "max_memory_mib": args.max_memory_mib,
     }
     report = {

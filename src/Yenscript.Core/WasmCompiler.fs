@@ -4375,6 +4375,13 @@ module WasmCompiler =
                 && primitiveType declaration.ReturnType
                 && List.forall statementSafe declaration.Body
 
+            let userEnumNames =
+                syntax.Members
+                |> List.choose (function
+                    | Enum e -> Some e.Name
+                    | _ -> None)
+                |> Set.ofList
+
             let expressionUsesOnlyParameters allowErrorPropagation (parameterNames: Set<string>) (expr: Expr) =
                 let rec check allowPropagation (value: Expr) =
                     match value.Kind with
@@ -4388,6 +4395,10 @@ module WasmCompiler =
                     | Intrinsic _
                     | PipeVariant _ -> true
                     | TypeApplication(target, _) -> check allowPropagation target
+                    | Member({ Kind = Name enumName }, _) when
+                        userEnumNames.Contains enumName && not (parameterNames.Contains enumName)
+                        ->
+                        true
                     | Member(receiver, _) -> check allowPropagation receiver
                     | OptionalMember(receiver, _) -> check allowPropagation receiver
                     | Call({ Kind = Name _ }, args) -> args |> List.forall (check allowPropagation)
@@ -4418,7 +4429,14 @@ module WasmCompiler =
                         check allowPropagation discriminant
                         && (cases
                             |> List.forall (fun case ->
-                                List.forall (check allowPropagation) case.Values
+                                List.forall
+                                    (fun (value: Expr) ->
+                                        // Pattern values such as `Mode.Running` are
+                                        // compile-time constants, not variable reads.
+                                        match value.Kind with
+                                        | Member({ Kind = Name _ }, _) -> true
+                                        | _ -> check allowPropagation value)
+                                    case.Values
                                 && check allowPropagation case.Arm))
                         && (defaultArm |> Option.forall (check allowPropagation))
                     | RecordLiteral(_, fields) -> fields |> List.forall (snd >> check allowPropagation)

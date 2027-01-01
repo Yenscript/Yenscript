@@ -484,6 +484,85 @@ module WasmIrTests =
         )
 
     [<Fact>]
+    let ``range analysis removes checked multiplication for a bounded loop counter`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "fn main() { var sum: int = 0; for (var i: int = 0; i < 1000; i += 1) { sum = sum + i * 3; } }"
+            |> TestHelpers.unwrap
+
+        let main = ir.Functions |> List.find (fun function' -> function'.Name = "main")
+        let optimized, changes = ForgeCheckedArithmetic.eliminate main
+
+        Assert.True(changes > 0)
+
+        let operations = flatten optimized.Body
+
+        Assert.DoesNotContain(
+            operations,
+            function
+            | Numeric(ValType.I32, NumericOp.CheckedMultiply) -> true
+            | _ -> false
+        )
+
+    [<Fact>]
+    let ``range analysis keeps checked arithmetic for unbounded parameters`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "export fn add(a: int, b: int): int { return a + b; } fn main() { }"
+            |> TestHelpers.unwrap
+
+        let add = ir.Functions |> List.find (fun function' -> function'.Name = "add")
+        let optimized, _ = ForgeCheckedArithmetic.eliminate add
+
+        Assert.Contains(
+            flatten optimized.Body,
+            function
+            | Numeric(ValType.I32, NumericOp.CheckedAdd) -> true
+            | _ -> false
+        )
+
+    [<Fact>]
+    let ``range analysis removes table bounds checks for a constant-sized resized table`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "fn main() { const values: table<int> = {}; values:Resize(16); for (var i: int = 0; i < 16; i += 1) { values:Set(i, i); const x: int = values:Get(i); } }"
+            |> TestHelpers.unwrap
+
+        let main = ir.Functions |> List.find (fun function' -> function'.Name = "main")
+        let optimized, _ = ForgeCheckedArithmetic.eliminate main
+        let instructions = flatten optimized.Body
+
+        Assert.DoesNotContain(
+            instructions,
+            function
+            | TableGetInline _
+            | TableGetInlineNonNull _
+            | TableSetInline _
+            | TableSetInlineNonNull _ -> true
+            | _ -> false
+        )
+
+        Assert.Contains(
+            instructions,
+            function
+            | TableGetInlineUnchecked _ -> true
+            | _ -> false
+        )
+
+        Assert.Contains(
+            instructions,
+            function
+            | TableSetInlineUnchecked _ -> true
+            | _ -> false
+        )
+
+    [<Fact>]
     let ``YenForge GVN covers f32 values and same-block duplicates`` () =
         let ir =
             WasmCompiler.lowerWithOptions
@@ -674,7 +753,9 @@ module WasmIrTests =
     [<Fact>]
     let ``ForgeUseDef tracks reaching local definitions across branches`` () =
         let ir =
-            WasmCompiler.lower
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
                 "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
             |> TestHelpers.unwrap
 
@@ -728,7 +809,9 @@ module WasmIrTests =
     [<Fact>]
     let ``ForgeValues links local reads to ForgeSsa values`` () =
         let ir =
-            WasmCompiler.lower
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
                 "export fn choose(flag: bool) { var x: int = 1; if (flag) { x = 2; } const y: int = x; } fn main() { }"
             |> TestHelpers.unwrap
 

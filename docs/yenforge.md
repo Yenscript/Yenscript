@@ -23,13 +23,16 @@ The compiler uses `YenForge.defaultOptions` (`O3`).
 | --- | --- | --- | --- | --- |
 | `structured-cse` | value-numbering of repeated pure numeric operations on locals/constants, propagated through structured branches and loop bodies | yes | yes | yes |
 | `peephole` | local stack-machine simplifications | yes | yes | yes |
+| `range-checked-arithmetic` | interval analysis; remove proven-non-overflowing checked arithmetic, proven table bounds/null checks, and unreachable branches | yes | yes | yes |
 | `dead-write-elimination` | remove/neutralize unused local writes |  | yes | yes |
+| `post-range-peephole` | remove comparison/drop scaffolding left by eliminated checks | yes | yes | yes |
 | `ssa-value-numbering` | apply safe GVN candidates with scratch-local materialization |  | yes | yes |
 
 `O0` bypasses optimization. `O3` is the compiler default and runs the SSA GVN
-phase for functions up to 2048 instructions with at most 16 transformations per
-function. `O2` is the conservative fallback with a 512-instruction GVN budget
-and at most 8 transformations per function. `O1` runs only CSE and peephole.
+phase for functions up to 8192 instructions with at most 64 transformations per
+function. `O2` is the conservative fallback with a 2048-instruction GVN budget
+and at most 16 transformations per function. `O1` runs CSE, peephole, range
+checked-arithmetic elimination and the post-range peephole cleanup.
 
 Every Wasm IR phase reports `OptimizationPhaseMetrics` with instruction counts
 before and after. `WasmOptimizer.optimizeFunctionWithMetrics` and
@@ -89,6 +92,31 @@ compiler also has value-level analyses with their own metrics described below.
   expose the facts to the compiler;
 - disjunctions, effectful expressions and unsupported arithmetic are ignored
   rather than approximated unsafely.
+
+### `ForgeCheckedArithmetic`
+
+`ForgeCheckedArithmetic.fs` runs an integer interval analysis over the structured
+Wasm IR:
+
+- locals start at their machine defaults (parameters are unknown, zero-initialized
+  locals are `0`); constants, comparisons, arithmetic, remainder, shifts and
+  bitwise operations transfer intervals;
+- branch conditions refine local bounds, including compound `&&`/`||` boolean
+  values built through `IfValue`; loop headers use fixpoint iteration with
+  widening and narrowing, while explicit `break`/`continue` loops conservatively
+  widen modified locals;
+- a `Numeric(CheckedAdd/CheckedSubtract/CheckedMultiply)` is rewritten to the
+  unchecked operation only when every possible operand/result value stays in
+  range; checked unsigned operations additionally require non-negative operands;
+- loops whose constant `TableResize`/table construction proves a length can turn
+  `TableGetInline`/`TableSetInline` (and their non-null forms) into unchecked
+  variants; table lengths are tracked through simple local copies and invalidated
+  by mutation or unknown calls;
+- branches whose refinement makes one side impossible are removed; the
+  following peephole pass cleans up the dead comparison/drop scaffolding.
+
+The implementation is conservative: unsupported instructions, unknown calls or
+insufficient bounds simply leave the original checked instruction in place.
 
 ### `ForgeValues`
 
@@ -159,8 +187,8 @@ per-function report.
 - Stack SSA models reachable CFG stacks, including merge and loop-header PHIs;
   unusual stack shapes fall back to block-local analysis and remain visible in
   the unresolved/unsupported metrics.
-- The SSA GVN phase is enabled in default `O3` (2048 instructions / 16 changes)
-  and conservative `O2` (512 instructions / 8 changes).
+- The SSA GVN phase is enabled in default `O3` (8192 instructions / 64 changes)
+  and conservative `O2` (2048 instructions / 16 changes).
 - Inlining is context-aware: local and imported module functions (including
   loop/early-return bodies and recursion-aware SCC skipping) and package
   functions with primitive, context-independent bodies are eligible. Ownership
@@ -168,10 +196,10 @@ per-function report.
   Package functions with package-specific calls or types keep their existing
   paths, and there is no whole-program LTO or dead-code pass beyond reachability
   pruning.
-- Range analysis is linear and conservative; disjunctions and non-affine
-  arithmetic are not used to prove bounds. Range facts feed table/slice bounds
-  proofs and allow proven loop increments to use raw arithmetic; general
-  redundant-check elimination remains future work.
+- `ForgeRanges` remains a linear source-level analysis; `ForgeCheckedArithmetic`
+  adds a conservative IR interval analysis. It does not model slice bounds,
+  effectful memory contents or arbitrary calls, so those checks remain unless a
+  separate proof (for example `@UncheckedTables;`) is supplied.
 
 DAOP contracts and owned values are optimization barriers/effects: inlining,
 release elimination and allocation checks must preserve them.
@@ -180,6 +208,7 @@ release elimination and allocation checks must preserve them.
 
 Remaining directions are package-scoped LTO for functions with package-specific
 calls or types, escape analysis beyond the current scalarization/stable-table
-patterns, general range-based elimination of redundant checked arithmetic, and
-effect-aware GVN/memory analysis. The SSA value graph can also replace more of
-the structured CSE in the default pipeline.
+patterns, effect-aware GVN/memory analysis, and replacing more of the structured
+CSE with the SSA value graph. Range-based checked-arithmetic and table bounds
+elimination are implemented; slices and effectful memory still need their own
+proofs.

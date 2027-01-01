@@ -147,7 +147,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``integer arithmetic uses checked overflow helpers`` () =
         let source =
-            "fn main() { var x: int = 1 + 2 * 3; const y: int = x - 1; const z: int = -y; x += 2; x++; }"
+            "export fn calc(a: int, b: int): int { var x: int = a + b; const y: int = x - b; const z: int = -y; const m: int = a * b; x += m; x++; return x + z; } fn main() { }"
 
         match WasmCompiler.compile source with
         | Ok wat ->
@@ -173,7 +173,7 @@ module WasmCompilerTests =
     [<Fact>]
     let ``math factorial uses checked integer multiplication`` () =
         let source =
-            "using package math; from math import *; fn main() { const r: result<int, InvalidFactorial> = factorial(5); if (r:IsOk()) { const n: int = r:Unwrap(); } }"
+            "using package math; from math import *; export fn calc(n: int): result<int, InvalidFactorial> { return factorial(n); } fn main() { }"
 
         match WasmCompiler.compile source with
         | Ok wat ->

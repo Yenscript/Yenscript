@@ -220,8 +220,46 @@ module WasmOptimizer =
         cseListWith (System.Collections.Generic.Dictionary<string, int * int list>()) (List.ofSeq mapped)
 
     and private peephole (instructions: WasmInstruction list) =
+        let pureBooleanOperation operation =
+            match operation with
+            | NumericOp.Equal
+            | NumericOp.NotEqual
+            | NumericOp.LessThan
+            | NumericOp.GreaterThan
+            | NumericOp.LessOrEqual
+            | NumericOp.GreaterOrEqual
+            | NumericOp.UnsignedLessThan
+            | NumericOp.UnsignedLessOrEqual
+            | NumericOp.UnsignedGreaterThan
+            | NumericOp.UnsignedGreaterOrEqual
+            | NumericOp.IsZero -> true
+            | _ -> false
+
         let rec loop accumulated remaining =
             match remaining with
+            | LocalTee local :: Constant _ :: Numeric(ValType.I32, operation) :: Drop _ :: LocalGet next :: rest when
+                pureBooleanOperation operation && next.Index = local.Index
+                ->
+                loop (LocalTee local :: accumulated) rest
+            | LocalTee local :: Constant _ :: Numeric(ValType.I32, operation) :: Drop _ :: rest when
+                pureBooleanOperation operation
+                ->
+                loop (LocalSet local :: accumulated) rest
+            | LocalGet _ :: Constant _ :: Numeric(ValType.I32, operation) :: Drop _ :: rest when
+                pureBooleanOperation operation
+                ->
+                loop accumulated rest
+            | LocalGet _ :: LocalGet _ :: Numeric(ValType.I32, operation) :: Drop _ :: rest when
+                pureBooleanOperation operation
+                ->
+                loop accumulated rest
+            | LocalTee local :: Numeric(ValType.I32, NumericOp.IsZero) :: Drop _ :: LocalGet next :: rest when
+                next.Index = local.Index
+                ->
+                loop (LocalTee local :: accumulated) rest
+            | LocalTee local :: Numeric(ValType.I32, NumericOp.IsZero) :: Drop _ :: rest ->
+                loop (LocalSet local :: accumulated) rest
+            | LocalGet _ :: Numeric(ValType.I32, NumericOp.IsZero) :: Drop _ :: rest -> loop accumulated rest
             | LocalSet first :: LocalGet second :: rest when first.Index = second.Index ->
                 loop (LocalTee first :: accumulated) rest
             | LocalGet first :: LocalSet second :: LocalGet third :: rest when second.Index = third.Index ->

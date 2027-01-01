@@ -85,6 +85,18 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Added `ForgeCheckedArithmetic`: a conservative structured-IR interval analysis
+  with branch refinement, loop fixpoints/widening, and post-range peephole
+  cleanup. Checked `int`/`uint` arithmetic is lowered to raw operations only when
+  overflow is provably impossible; proven table accesses with known constant
+  lengths lower to unchecked variants. `O3` now uses an 8192-instruction /
+  64-change GVN budget (`O2`: 2048 / 16), and `O1` also runs the range pass.
+- Benchmark throughput mode now uses Yenrun's `--no-fuel --signals-traps` path by
+  default instead of a 100-billion-fuel budget, matching the documented
+  measurement mode.
+- Inlining eligibility now accepts compile-time enum switch values and
+  type-qualified enum cases, allowing small user helpers with enum switches to
+  inline while keeping the existing recursion, ownership and context guards.
 - Added a reproducible config conformance harness
   (`scripts/config-conformance.py`) pinned to official `toml-test` and
   `yaml-test-suite` revisions, with a checked-in selected case matrix and a

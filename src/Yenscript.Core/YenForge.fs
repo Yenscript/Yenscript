@@ -45,10 +45,19 @@ module YenForge =
         | OptimizationLevel.O2
         | OptimizationLevel.O3 -> WasmOptimizer.pipelinePhases
 
+    let private rangeOptimize (function': WasmFunction) =
+        if WasmOptimizer.countInstructions function'.Body > 8192 then
+            function', 0
+        else
+            ForgeCheckedArithmetic.eliminate function'
+
     let phasesForLevel level =
         match level with
+        | OptimizationLevel.O1 -> wasmPhasesForLevel level @ [ "range-checked-arithmetic"; "post-range-peephole" ]
         | OptimizationLevel.O2
-        | OptimizationLevel.O3 -> wasmPhasesForLevel level @ [ "ssa-value-numbering" ]
+        | OptimizationLevel.O3 ->
+            wasmPhasesForLevel level
+            @ [ "range-checked-arithmetic"; "post-range-peephole"; "ssa-value-numbering" ]
         | _ -> wasmPhasesForLevel level
 
     let optimizeFunctionWithMetrics (options: ForgeOptions) (function': WasmFunction) =
@@ -56,31 +65,58 @@ module YenForge =
             WasmOptimizer.optimizeFunctionWithPhases (wasmPhasesForLevel options.Level) function'
 
         match options.Level with
-        | OptimizationLevel.O0
-        | OptimizationLevel.O1 -> baseResult
+        | OptimizationLevel.O0 -> baseResult
         | OptimizationLevel.O2
         | OptimizationLevel.O3 ->
             let before = WasmOptimizer.countInstructions baseResult.Function.Body
 
+            let rangeOptimized, _ = rangeOptimize baseResult.Function
+            let rangeAfter = WasmOptimizer.countInstructions rangeOptimized.Body
+
+            let cleaned = WasmOptimizer.runOptimizationPhase "peephole" rangeOptimized
+            let cleanedAfter = WasmOptimizer.countInstructions cleaned.Body
+
             let instructionLimit, maxChanges =
                 match options.Level with
-                | OptimizationLevel.O2 -> 512, 8
-                | OptimizationLevel.O3 -> 2048, 16
+                | OptimizationLevel.O2 -> 2048, 16
+                | OptimizationLevel.O3 -> 8192, 64
                 | _ -> 0, 0
 
             let transformed, after =
-                if before <= instructionLimit then
-                    let transformed, _ = ForgeGvn.eliminateWithLimit maxChanges baseResult.Function
+                if cleanedAfter <= instructionLimit then
+                    let transformed, _ = ForgeGvn.eliminateWithLimit maxChanges cleaned
                     transformed, WasmOptimizer.countInstructions transformed.Body
                 else
-                    baseResult.Function, before
+                    cleaned, cleanedAfter
 
             { Function = transformed
               Metrics =
                 baseResult.Metrics
-                @ [ { Name = "ssa-value-numbering"
+                @ [ { Name = "range-checked-arithmetic"
                       InstructionsBefore = before
+                      InstructionsAfter = rangeAfter } ]
+                @ [ { Name = "post-range-peephole"
+                      InstructionsBefore = rangeAfter
+                      InstructionsAfter = cleanedAfter } ]
+                @ [ { Name = "ssa-value-numbering"
+                      InstructionsBefore = cleanedAfter
                       InstructionsAfter = after } ] }
+        | OptimizationLevel.O1 ->
+            let before = WasmOptimizer.countInstructions baseResult.Function.Body
+            let rangeOptimized, _ = rangeOptimize baseResult.Function
+            let rangeAfter = WasmOptimizer.countInstructions rangeOptimized.Body
+
+            let cleaned = WasmOptimizer.runOptimizationPhase "peephole" rangeOptimized
+
+            { Function = cleaned
+              Metrics =
+                baseResult.Metrics
+                @ [ { Name = "range-checked-arithmetic"
+                      InstructionsBefore = before
+                      InstructionsAfter = rangeAfter } ]
+                @ [ { Name = "post-range-peephole"
+                      InstructionsBefore = rangeAfter
+                      InstructionsAfter = WasmOptimizer.countInstructions cleaned.Body } ] }
 
     let optimizeFunction (options: ForgeOptions) (function': WasmFunction) =
         (optimizeFunctionWithMetrics options function').Function

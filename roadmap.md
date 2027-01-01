@@ -58,9 +58,9 @@ infrastructure.
       value graph (`ForgeValues`) and cross-block value numbering
       (`ForgeValueNumbering`).
 - [x] First conservative GVN transformation (`ForgeGvn`) and `ssa-value-numbering`
-      enabled in the default `O3` path (up to 2048 instructions / 16 changes per
+      enabled in the default `O3` path (up to 8192 instructions / 64 changes per
       function), with `WasmCompiler.lowerWithOptions` for explicit levels; `O2`
-      remains a conservative 512-instruction / 8-change fallback.
+      remains a conservative 2048-instruction / 16-change fallback.
 - [x] Lift the GVN size budget and cover `i32`/`f32` numeric values, including
       same-block duplicates.
 
@@ -81,6 +81,17 @@ infrastructure.
       non-negative loop starts.
 - [x] Range-based raw `+= 1` lowering inside counted loops when an affine strict
       upper bound is proven.
+- [x] Structured-IR interval analysis (`ForgeCheckedArithmetic`) with branch
+      refinement, loop fixpoints/widening, and elimination of checked arithmetic
+      whose operands provably stay in range.
+- [x] Range-based table bounds/null-check elimination, including constant table
+      lengths tracked through local copies and Resize; proven accesses lower to
+      `TableGetInlineUnchecked`/`TableSetInlineUnchecked`.
+- [x] Unreachable-branch elimination and post-range peephole cleanup of dead
+      comparison/drop scaffolding.
+- [x] Inlining heuristics recognize enum switch patterns and pure compile-time
+      enum member expressions, covering small user helpers such as `nextMode`
+      and `weigh` while retaining recursion/context safety checks.
 
 ### Further optimization work
 
@@ -88,8 +99,6 @@ infrastructure.
       beyond the context-independent primitive subset.
 - [ ] Escape analysis beyond the current option/result/slice/stable-table
       scalarization patterns.
-- [ ] General range-based elimination of redundant checked arithmetic outside
-      proven loop increments.
 - [ ] Effect-aware GVN/memory analysis for calls and loads while preserving
       observable side effects.
 
