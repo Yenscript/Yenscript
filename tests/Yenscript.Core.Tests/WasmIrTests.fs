@@ -144,6 +144,7 @@ module WasmIrTests =
     [<InlineData("testing")>]
     [<InlineData("config")>]
     [<InlineData("config-rich")>]
+    [<InlineData("csv")>]
     [<InlineData("maps")>]
     [<InlineData("stdlib")>]
     [<InlineData("trap")>]

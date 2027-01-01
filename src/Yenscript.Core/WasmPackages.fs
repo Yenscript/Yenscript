@@ -513,6 +513,7 @@ module WasmPackages =
           "operating_system"
           "config"
           "testing"
+          "csv"
           "aom"
           "aom-auto" ]
 

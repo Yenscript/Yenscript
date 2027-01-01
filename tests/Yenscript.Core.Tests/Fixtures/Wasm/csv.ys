@@ -1,0 +1,100 @@
+using package csv;
+using package system;
+from csv import *;
+from system import *;
+using package operating_system as os;
+from os import removeFile;
+
+fn stringOf(value: result<string, CsvError>): string {
+    if (value:IsOk()) { return value:Unwrap(); }
+    return "";
+}
+
+fn intOf(value: result<int, CsvError>): int {
+    if (value:IsOk()) { return value:Unwrap(); }
+    return 0;
+}
+
+fn main() {
+    const parsed: result<CsvTable, CsvError> = parse(
+        "name,age\n\"Ada, \"\"Countess\"\" Lovelace\",36\n\"Line\nBreak\",7\n",
+        ",",
+        true
+    );
+    if (parsed:IsOk()) {
+        const data: CsvTable = parsed:Unwrap();
+        if (rowCount(data) == 2 && columnCount(data) == 2
+            && stringOf(cellAt(data, 0, 0)) == "Ada, \"Countess\" Lovelace"
+            && stringOf(cellAt(data, 1, 0)) == "Line\nBreak"
+            && stringOf(cellByHeader(data, 0, "age")) == "36"
+            && stringOf(headerAt(data, 1)) == "age"
+            && intOf(columnIndex(data, "age")) == 1) {
+            console:print("csv-parse-ok");
+        }
+        const text: result<string, CsvError> = stringify(data, ",");
+        if (text:IsOk()) {
+            const again: result<CsvTable, CsvError> = parse(text:Unwrap(), ",", true);
+            if (again:IsOk()) {
+                if (stringOf(cellAt(again:Unwrap(), 1, 0)) == "Line\nBreak"
+                    && stringOf(cellByHeader(again:Unwrap(), 0, "name")) == "Ada, \"Countess\" Lovelace") {
+                    console:print("csv-stringify-ok");
+                }
+            }
+        }
+        const semicolon: result<string, CsvError> = stringify(data, ";");
+        if (semicolon:IsOk()) {
+            const again: result<CsvTable, CsvError> = parse(semicolon:Unwrap(), ";", true);
+            if (again:IsOk()) {
+                if (stringOf(cellByHeader(again:Unwrap(), 1, "age")) == "7") {
+                    console:print("csv-delimiter-ok");
+                }
+            }
+        }
+        const saved: result<int, CsvError> = save(".ys-csv-fixture.csv", data, ",");
+        if (saved:IsOk()) {
+            const loaded: result<CsvTable, CsvError> = loadDefault(".ys-csv-fixture.csv");
+            if (loaded:IsOk()) {
+                if (stringOf(cellByHeader(loaded:Unwrap(), 0, "name")) == "Ada, \"Countess\" Lovelace") {
+                    console:print("csv-file-ok");
+                }
+            }
+            removeFile(".ys-csv-fixture.csv");
+        }
+    }
+    const headerless: result<CsvTable, CsvError> = parseRows("a;b\n1;2\n", ";");
+    if (headerless:IsOk()) {
+        const rows: CsvTable = headerless:Unwrap();
+        if (rowCount(rows) == 2 && columnCount(rows) == 2
+            && stringOf(cellAt(rows, 1, 1)) == "2") {
+            console:print("csv-headerless-ok");
+        }
+    }
+    const unterminated: result<CsvTable, CsvError> = parse("\"unterminated", ",", true);
+    if (unterminated:IsErr()) {
+        const failure: CsvError = unterminated:UnwrapErr();
+        if (failure.line == 1 && failure.column == 1 && failure.message.Length > 0) {
+            console:print("csv-diagnostic-ok");
+        }
+    }
+    const ragged: result<CsvTable, CsvError> = parse("a,b\n1,2,3\n", ",", true);
+    if (ragged:IsErr()) {
+        const failure: CsvError = ragged:UnwrapErr();
+        if (failure.line == 2 && failure.column == 1) {
+            console:print("csv-row-diagnostic-ok");
+        }
+    }
+    const badQuote: result<CsvTable, CsvError> = parse("a,b\n1,\"x\"y\n", ",", true);
+    if (badQuote:IsErr()) {
+        const failure: CsvError = badQuote:UnwrapErr();
+        if (failure.line == 2 && failure.column > 0 && failure.message.Length > 0) {
+            console:print("csv-quote-diagnostic-ok");
+        }
+    }
+    const badDelimiter: result<CsvTable, CsvError> = parse("a,b", "::", true);
+    if (badDelimiter:IsErr()) {
+        const failure: CsvError = badDelimiter:UnwrapErr();
+        if (failure.line == 1 && failure.column == 1) {
+            console:print("csv-delimiter-error-ok");
+        }
+    }
+}

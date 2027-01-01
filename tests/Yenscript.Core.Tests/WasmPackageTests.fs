@@ -172,6 +172,7 @@ module WasmPackageTests =
     [<InlineData("text")>]
     [<InlineData("collections")>]
     [<InlineData("testing")>]
+    [<InlineData("csv")>]
     [<InlineData("operating_system")>]
     let ``built-in packages cannot be replaced`` reference =
         match WasmCompiler.compileWithPackages (Map.ofList [ reference, host ]) "fn main() {}" with
@@ -304,6 +305,21 @@ fn main() {}
         Assert.Contains("parseEnvDocument", wat)
         Assert.DoesNotContain("_parseTomlDocumentValue", wat)
         Assert.DoesNotContain("_parseYamlDocumentValue", wat)
+
+    [<Fact>]
+    let ``csv package parses and serializes rows with headers and file access`` () =
+        let package = WasmPackages.loadBuiltin "csv" |> TestHelpers.unwrap
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "parse"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "stringify"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "cellByHeader"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "load"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "save"))
+
+        let source =
+            "using package csv; from csv import *; fn main() { const t: result<CsvTable, CsvError> = parse(\"a,b\\n1,2\\n\", \",\", true); if (t:IsOk()) { const r: CsvTable = t:Unwrap(); const x: result<string, CsvError> = cellByHeader(r, 0, \"b\"); } }"
+
+        let wat = WasmCompiler.compile source |> TestHelpers.unwrap
+        Assert.Contains("cellByHeader", wat)
 
     [<Fact>]
     let ``host argument types are validated`` () =

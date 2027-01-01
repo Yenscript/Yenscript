@@ -50,6 +50,7 @@
     {"name": "record-view", "watSha256": "41dffed4779962aba43dc715ad883d44d0b81821f260d21ad77672eed90f0f34", "wasmSha256": "748968b864f369eb14dbd04ce8e40d620d3c3a69f8c5b14bdf3513ea39f0ec9f", "sourceMarkers": 11},
     {"name": "maps", "watSha256": "a3862b04c370e5899036a52b1a417704c45818831fbac622f446517994217f9c", "wasmSha256": "05b180b8f42c978e994a7e28bc3b1b86b068b05fd07cf783fe5ef89dbcd27fc1", "sourceMarkers": 113},
     {"name": "config", "watSha256": "d1fe2b64fad5e18f8cd7821c4a77a387805372b2e0c7fe4e2fdda49606e4ae76", "wasmSha256": "bb7b8d4a8f5060e7dcab2399f9ae6d6e05469ea5adc6340bbc7857dd9e634dd1", "sourceMarkers": 70},
-    {"name": "config-rich", "watSha256": "f82d36729978067589ebd46b2ba31597efbbf08e689593cc3cf31a1fb7b5332f", "wasmSha256": "14c103880507ba01abdede7634ca578cc0277e6613c834ea4ebc3f8bd29c68a0", "sourceMarkers": 132}
+    {"name": "config-rich", "watSha256": "f82d36729978067589ebd46b2ba31597efbbf08e689593cc3cf31a1fb7b5332f", "wasmSha256": "14c103880507ba01abdede7634ca578cc0277e6613c834ea4ebc3f8bd29c68a0", "sourceMarkers": 132},
+    {"name": "csv", "watSha256": "810dfbcd3046c239387c1be5f6cdafbb59386fec1e1bc0a0a48cf0a003c9e23d", "wasmSha256": "022c354ad11e846952a3fd43292abda82455e1de25dd84b69dea7bf6984f3ae5", "sourceMarkers": 69}
   ]
 }

@@ -401,7 +401,7 @@ assembles the WAT (for example with the WABT `wat2wasm` binary embedded in the C
 with its own copy), and instantiates WASM with a runtime of its choice.
 `WasmPackages.parse` exposes the manifest parser without file I/O.
 `WasmPackages.loadBuiltin`/`loadBuiltins` read the embedded `system`, `math`,
-`json`, `encoding`, `text`, `collections`, `testing`, `config`, and `operating_system` package texts from `Yenscript.Core` resources; the compiler core adds those
+`json`, `encoding`, `text`, `collections`, `testing`, `csv`, `config`, and `operating_system` package texts from `Yenscript.Core` resources; the compiler core adds those
 packages automatically and rejects host-supplied sources using the same references
 with `E212`. A Native AOT publication carries the resources inside the compiler
 executable.

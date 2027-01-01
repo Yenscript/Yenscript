@@ -1,0 +1,354 @@
+package csv;
+version "0.1.0";
+
+using package system;
+from system import convert, strings;
+using package operating_system as fs;
+from fs import exists, isFile, readText, writeText;
+
+record CsvTable {
+    headers: table<string>;
+    rows: table<table<string>>;
+    hasHeaders: bool;
+    delimiter: string;
+}
+
+error CsvError {
+    line: int;
+    column: int;
+    message: string;
+}
+
+fn _csvError(line: int, column: int, message: string): CsvError {
+    return CsvError { line: line, column: column, message: message };
+}
+
+fn _csvIndexError(message: string): CsvError {
+    return _csvError(0, 0, message);
+}
+
+fn _csvMaxBytes(): int { return 8 * 1024 * 1024; }
+
+fn _csvDelimiterByte(delimiter: string): result<int, CsvError> {
+    if (strings:byteLength(delimiter) != 1) {
+        return err(_csvError(1, 1, "delimiter must be exactly one byte"));
+    }
+    const byte: int = strings:byteAt(delimiter, 0);
+    if (byte == 34 || byte == 10 || byte == 13) {
+        return err(_csvError(1, 1, "delimiter cannot be a quote or newline"));
+    }
+    return ok(byte);
+}
+
+fn _csvAdvance(text: string, cursor: table<int>): int {
+    const position: int = cursor:Get(0);
+    const byte: int = strings:byteAt(text, position);
+    cursor:Set(0, position + 1);
+    if (byte == 10) {
+        cursor:Set(1, cursor:Get(1) + 1);
+        cursor:Set(2, 1);
+    } else if (byte != 13 && (byte & 192) != 128) {
+        cursor:Set(2, cursor:Get(2) + 1);
+    }
+    return byte;
+}
+
+fn _csvConsumeNewline(
+    text: string,
+    cursor: table<int>,
+    output: table<int>,
+    capture: bool
+): void {
+    const length: int = strings:byteLength(text);
+    const byte: int = strings:byteAt(text, cursor:Get(0));
+    if (byte == 13) {
+        if (capture) { output:Append(13); }
+        _csvAdvance(text, cursor);
+        if (cursor:Get(0) < length && strings:byteAt(text, cursor:Get(0)) == 10) {
+            if (capture) { output:Append(10); }
+            _csvAdvance(text, cursor);
+        } else {
+            cursor:Set(1, cursor:Get(1) + 1);
+            cursor:Set(2, 1);
+        }
+    } else if (byte == 10) {
+        if (capture) { output:Append(10); }
+        _csvAdvance(text, cursor);
+    }
+}
+
+fn _csvReadField(
+    text: string,
+    cursor: table<int>,
+    delimiter: int
+): result<string, CsvError> {
+    const length: int = strings:byteLength(text);
+    const startLine: int = cursor:Get(1);
+    const startColumn: int = cursor:Get(2);
+    const output: table<int> = {};
+    if (cursor:Get(0) >= length) { return ok(""); }
+    const first: int = strings:byteAt(text, cursor:Get(0));
+    if (first == 34) {
+        _csvAdvance(text, cursor);
+        var closed: bool = false;
+        while (cursor:Get(0) < length) {
+            const byte: int = strings:byteAt(text, cursor:Get(0));
+            if (byte == 34) {
+                const nextPosition: int = cursor:Get(0) + 1;
+                if (nextPosition < length && strings:byteAt(text, nextPosition) == 34) {
+                    output:Append(34);
+                    _csvAdvance(text, cursor);
+                    _csvAdvance(text, cursor);
+                } else {
+                    _csvAdvance(text, cursor);
+                    closed = true;
+                    break;
+                }
+            } else if (byte == 13 || byte == 10) {
+                _csvConsumeNewline(text, cursor, output, true);
+            } else {
+                output:Append(byte);
+                _csvAdvance(text, cursor);
+            }
+        }
+        if (!closed) {
+            return err(_csvError(startLine, startColumn, "unterminated quoted field"));
+        }
+        if (cursor:Get(0) < length) {
+            const after: int = strings:byteAt(text, cursor:Get(0));
+            if (after != delimiter && after != 10 && after != 13) {
+                return err(_csvError(cursor:Get(1), cursor:Get(2), "unexpected character after closing quote"));
+            }
+        }
+        return ok(strings:fromBytes(output));
+    }
+    while (cursor:Get(0) < length) {
+        const byte: int = strings:byteAt(text, cursor:Get(0));
+        if (byte == delimiter || byte == 10 || byte == 13) { break; }
+        if (byte == 34) {
+            return err(_csvError(cursor:Get(1), cursor:Get(2), "unexpected quote in unquoted field"));
+        }
+        output:Append(byte);
+        _csvAdvance(text, cursor);
+    }
+    return ok(strings:fromBytes(output));
+}
+
+fn parse(text: string, delimiter: string, hasHeader: bool): result<CsvTable, CsvError> {
+    if (strings:byteLength(text) > _csvMaxBytes()) {
+        return err(_csvError(1, 1, "CSV input exceeds the size limit"));
+    }
+    const delimiterResult: result<int, CsvError> = _csvDelimiterByte(delimiter);
+    if (delimiterResult:IsErr()) {
+        return err(delimiterResult:UnwrapErr());
+    }
+    const delimiterByte: int = delimiterResult:Unwrap();
+    const length: int = strings:byteLength(text);
+    const cursor: table<int> = { 0, 1, 1 };
+    var headers: table<string> = {};
+    const rows: table<table<string>> = {};
+    var expectedColumns: int = -1;
+    var hasHeaderRow: bool = false;
+
+    if (length >= 3
+        && strings:byteAt(text, 0) == 239
+        && strings:byteAt(text, 1) == 187
+        && strings:byteAt(text, 2) == 191) {
+        cursor:Set(0, 3);
+    }
+
+    const blank: table<int> = {};
+    while (cursor:Get(0) < length) {
+        while (cursor:Get(0) < length
+            && (strings:byteAt(text, cursor:Get(0)) == 10 || strings:byteAt(text, cursor:Get(0)) == 13)) {
+            _csvConsumeNewline(text, cursor, blank, false);
+        }
+        if (cursor:Get(0) >= length) { break; }
+        const rowLine: int = cursor:Get(1);
+        const rowColumn: int = cursor:Get(2);
+        const fields: table<string> = {};
+        var rowDone: bool = false;
+        while (!rowDone) {
+            const field: result<string, CsvError> = _csvReadField(text, cursor, delimiterByte);
+            if (field:IsErr()) { return err(field:UnwrapErr()); }
+            fields:Append(field:Unwrap());
+            if (cursor:Get(0) >= length) {
+                rowDone = true;
+            } else {
+                const next: int = strings:byteAt(text, cursor:Get(0));
+                if (next == delimiterByte) {
+                    _csvAdvance(text, cursor);
+                } else if (next == 10 || next == 13) {
+                    _csvConsumeNewline(text, cursor, blank, false);
+                    rowDone = true;
+                } else {
+                    return err(_csvError(cursor:Get(1), cursor:Get(2), "expected delimiter or newline"));
+                }
+            }
+        }
+        if (expectedColumns < 0) {
+            expectedColumns = fields.Length;
+        } else if (fields.Length != expectedColumns) {
+            return err(_csvError(
+                rowLine,
+                rowColumn,
+                "row has " + convert:intToString(fields.Length) + " fields, expected " + convert:intToString(expectedColumns)
+            ));
+        }
+        if (hasHeader && !hasHeaderRow) {
+            headers = fields;
+            hasHeaderRow = true;
+        } else {
+            rows:Append(fields);
+        }
+    }
+    return ok(CsvTable { headers: headers, rows: rows, hasHeaders: hasHeader, delimiter: delimiter });
+}
+
+fn parseDefault(text: string): result<CsvTable, CsvError> {
+    return parse(text, ",", true);
+}
+
+fn parseRows(text: string, delimiter: string): result<CsvTable, CsvError> {
+    return parse(text, delimiter, false);
+}
+
+fn rowCount(table: CsvTable): int {
+    return table.rows.Length;
+}
+
+fn columnCount(table: CsvTable): int {
+    if (table.hasHeaders) { return table.headers.Length; }
+    if (table.rows.Length > 0) { return table.rows:Get(0).Length; }
+    return 0;
+}
+
+fn headers(table: CsvTable): table<string> {
+    return table.headers;
+}
+
+fn hasHeaders(table: CsvTable): bool {
+    return table.hasHeaders;
+}
+
+fn rowAt(table: CsvTable, index: int): result<table<string>, CsvError> {
+    if (index < 0 || index >= table.rows.Length) {
+        return err(_csvIndexError("row index out of range"));
+    }
+    return ok(table.rows:Get(index));
+}
+
+fn headerAt(table: CsvTable, index: int): result<string, CsvError> {
+    if (index < 0 || index >= table.headers.Length) {
+        return err(_csvIndexError("header index out of range"));
+    }
+    return ok(table.headers:Get(index));
+}
+
+fn columnIndex(table: CsvTable, header: string): result<int, CsvError> {
+    for (var i: int = 0; i < table.headers.Length; i += 1) {
+        if (table.headers:Get(i) == header) { return ok(i); }
+    }
+    return err(_csvIndexError("unknown header: " + header));
+}
+
+fn cellAt(table: CsvTable, row: int, column: int): result<string, CsvError> {
+    if (row < 0 || row >= table.rows.Length) {
+        return err(_csvIndexError("row index out of range"));
+    }
+    const fields: table<string> = table.rows:Get(row);
+    if (column < 0 || column >= fields.Length) {
+        return err(_csvIndexError("column index out of range"));
+    }
+    return ok(fields:Get(column));
+}
+
+fn cellByHeader(table: CsvTable, row: int, header: string): result<string, CsvError> {
+    const column: result<int, CsvError> = columnIndex(table, header);
+    if (column:IsErr()) { return err(column:UnwrapErr()); }
+    return cellAt(table, row, column:Unwrap());
+}
+
+fn _csvNeedsQuote(value: string, delimiter: int): bool {
+    if (value.Length == 0) { return true; }
+    const first: int = strings:byteAt(value, 0);
+    const last: int = strings:byteAt(value, value.Length - 1);
+    if (first == 32 || first == 9 || last == 32 || last == 9) { return true; }
+    for (var i: int = 0; i < strings:byteLength(value); i += 1) {
+        const byte: int = strings:byteAt(value, i);
+        if (byte == delimiter || byte == 34 || byte == 10 || byte == 13) { return true; }
+    }
+    return false;
+}
+
+fn _csvAppendField(output: table<int>, value: string, delimiter: int): void {
+    if (_csvNeedsQuote(value, delimiter)) {
+        output:Append(34);
+        for (var i: int = 0; i < strings:byteLength(value); i += 1) {
+            const byte: int = strings:byteAt(value, i);
+            if (byte == 34) { output:Append(34); }
+            output:Append(byte);
+        }
+        output:Append(34);
+    } else {
+        for (var i: int = 0; i < strings:byteLength(value); i += 1) {
+            output:Append(strings:byteAt(value, i));
+        }
+    }
+}
+
+fn _csvWriteRow(output: table<int>, fields: table<string>, delimiter: int): void {
+    for (var i: int = 0; i < fields.Length; i += 1) {
+        if (i > 0) { output:Append(delimiter); }
+        _csvAppendField(output, fields:Get(i), delimiter);
+    }
+    output:Append(10);
+}
+
+fn stringifyRows(rows: table<table<string>>, delimiter: string): result<string, CsvError> {
+    const delimiterResult: result<int, CsvError> = _csvDelimiterByte(delimiter);
+    if (delimiterResult:IsErr()) { return err(delimiterResult:UnwrapErr()); }
+    const delimiterByte: int = delimiterResult:Unwrap();
+    const output: table<int> = {};
+    for (var i: int = 0; i < rows.Length; i += 1) {
+        _csvWriteRow(output, rows:Get(i), delimiterByte);
+    }
+    return ok(strings:fromBytes(output));
+}
+
+fn stringify(table: CsvTable, delimiter: string): result<string, CsvError> {
+    const delimiterResult: result<int, CsvError> = _csvDelimiterByte(delimiter);
+    if (delimiterResult:IsErr()) { return err(delimiterResult:UnwrapErr()); }
+    const delimiterByte: int = delimiterResult:Unwrap();
+    const output: table<int> = {};
+    if (table.hasHeaders && table.headers.Length > 0) {
+        _csvWriteRow(output, table.headers, delimiterByte);
+    }
+    for (var i: int = 0; i < table.rows.Length; i += 1) {
+        _csvWriteRow(output, table.rows:Get(i), delimiterByte);
+    }
+    return ok(strings:fromBytes(output));
+}
+
+fn load(path: string, delimiter: string, hasHeader: bool): result<CsvTable, CsvError> {
+    if (!exists(path) || !isFile(path)) {
+        return err(_csvError(0, 0, "CSV file does not exist: " + path));
+    }
+    const text: string = fs:readText(path);
+    return parse(text, delimiter, hasHeader);
+}
+
+fn loadDefault(path: string): result<CsvTable, CsvError> {
+    return load(path, ",", true);
+}
+
+fn loadRows(path: string, delimiter: string): result<CsvTable, CsvError> {
+    return load(path, delimiter, false);
+}
+
+fn save(path: string, table: CsvTable, delimiter: string): result<int, CsvError> {
+    const text: result<string, CsvError> = stringify(table, delimiter);
+    if (text:IsErr()) { return err(text:UnwrapErr()); }
+    fs:writeText(path, text:Unwrap());
+    return ok(0);
+}

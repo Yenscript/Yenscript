@@ -85,6 +85,12 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Added the embedded `csv` package: strict RFC 4180-style parsing with quoted
+  fields, doubled-quote escapes, embedded CR/LF, configurable one-byte delimiters,
+  optional headers, rectangular-row validation, UTF-8 BOM handling, row/cell/header
+  accessors, one-based line/column diagnostics, quoting-aware `stringify`, and
+  file load/save helpers using the `operating_system` filesystem capability
+  imported as `fs`. Header-name lookup is exact and cells remain strings.
 - Built-in packages are now loaded lazily: each compilation loads only the
   built-ins referenced by its source/package texts and their transitive built-in
   dependencies, with per-package parse caching. This avoids parsing and analyzing

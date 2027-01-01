@@ -132,7 +132,7 @@ operators.
 
 Still planned for v0.2 (tracked in the
 [v0.2 checklist](docs/v0.2-checklist.md)):
-remaining `config` YAML/TOML conformance edge cases; CSV; and release engineering
+remaining `config` YAML/TOML conformance edge cases; and release engineering
 (version 0.2.0,
 v0.2.0 release notes, hosted AOT/package verification, and the final tag).
 Transcendental functions without core WASM opcodes require explicit host/software

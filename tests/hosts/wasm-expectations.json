@@ -1359,6 +1359,44 @@
         "é😀"
       ]
     ],
+    "csv": [
+      [
+        "print",
+        "csv-parse-ok"
+      ],
+      [
+        "print",
+        "csv-stringify-ok"
+      ],
+      [
+        "print",
+        "csv-delimiter-ok"
+      ],
+      [
+        "print",
+        "csv-file-ok"
+      ],
+      [
+        "print",
+        "csv-headerless-ok"
+      ],
+      [
+        "print",
+        "csv-diagnostic-ok"
+      ],
+      [
+        "print",
+        "csv-row-diagnostic-ok"
+      ],
+      [
+        "print",
+        "csv-quote-diagnostic-ok"
+      ],
+      [
+        "print",
+        "csv-delimiter-error-ok"
+      ]
+    ],
     "config-rich": [
       [
         "print",

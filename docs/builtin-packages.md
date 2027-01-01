@@ -1,6 +1,6 @@
 # Built-in packages
 
-Yenscript ships nine built-in packages, embedded in the compiler and available
+Yenscript ships ten built-in packages, embedded in the compiler and available
 without `.ysp` files:
 
 | Package | Contents |
@@ -12,6 +12,7 @@ without `.ysp` files:
 | `text` | high-level byte/UTF-8 string operations |
 | `collections` | stacks for int/float/string and an int queue |
 | `testing` | assertions, typed equality helpers, and explicit failure; no test runner |
+| `csv` | RFC 4180-style CSV parsing/stringifying, headers, row accessors, and file helpers over `fs` |
 | `config` | `.env`, INI, TOML, and YAML configuration values over filesystem helpers |
 | `operating_system` | host-backed args/env/cwd/filesystem/date-time/sleep/exit; import it `as os` |
 
@@ -35,6 +36,7 @@ using package encoding;
 using package text;
 using package collections;
 using package testing;
+using package csv;
 using package operating_system as os;
 
 from system import *;
@@ -44,6 +46,7 @@ from encoding import *;
 from text import *;
 from collections import *;
 from testing import *;
+from csv import *;
 from os import *;
 ```
 
@@ -804,6 +807,55 @@ use the language `==`/`!=` operators directly for records, enums, variants, and
 other types that support equality. Because failures are WASM traps, a test
 process cannot continue after the first failed assertion and deferred blocks do
 not run during failure.
+
+## `csv`
+
+`csv` is an embedded CSV reader/writer for comma-separated data and configurable
+one-byte delimiters. Cells are always strings; CSV has no implicit numeric or
+boolean type conversion.
+
+`CsvTable` contains `headers: table<string>`, `rows: table<table<string>>`,
+`hasHeaders: bool`, and `delimiter: string`. `CsvError` contains `line`,
+`column`, and `message`; parse diagnostics are one-based and point at the
+offending field or row.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `parse(text, delimiter, hasHeader)` | `(string, string, bool): result<CsvTable, CsvError>` | Parse CSV; delimiter must be one byte and not a quote/CR/LF |
+| `parseDefault(text)` | `(string): result<CsvTable, CsvError>` | Comma delimiter with a header row |
+| `parseRows(text, delimiter)` | `(string, string): result<CsvTable, CsvError>` | Headerless parsing |
+| `stringify(table, delimiter)` | `(CsvTable, string): result<string, CsvError>` | Serialize header (when present) and rows with LF line endings |
+| `stringifyRows(rows, delimiter)` | `(table<table<string>>, string): result<string, CsvError>` | Serialize rows without headers |
+| `load(path, delimiter, hasHeader)` | `(string, string, bool): result<CsvTable, CsvError>` | Read a file through the `fs` filesystem functions |
+| `loadDefault(path)` | `(string): result<CsvTable, CsvError>` | Comma delimiter with a header row |
+| `loadRows(path, delimiter)` | `(string, string): result<CsvTable, CsvError>` | Headerless file parsing |
+| `save(path, table, delimiter)` | `(string, CsvTable, string): result<int, CsvError>` | Write serialized CSV through the `fs` filesystem functions |
+| `rowCount(table)`, `columnCount(table)` | `(CsvTable): int` | Row and effective column counts |
+| `headers(table)`, `hasHeaders(table)` | `(CsvTable): table<string>/bool` | Header metadata |
+| `rowAt(table, row)`, `headerAt(table, index)` | `(CsvTable, int): result<table<string>/string, CsvError>` | Bounds-checked row/header access |
+| `cellAt(table, row, column)` | `(CsvTable, int, int): result<string, CsvError>` | Bounds-checked cell access |
+| `columnIndex(table, header)`, `cellByHeader(table, row, header)` | `(CsvTable, string...): result<int/string, CsvError>` | Exact header-name lookup |
+
+CSV quoting follows the usual RFC 4180 style: a field is quoted when needed, a
+quoted field may contain delimiters and embedded CR/LF/newlines, and a quote in
+a quoted field is written as `""`. The parser accepts quoted fields with embedded
+newlines, `""` escapes, CRLF or LF row endings, optional UTF-8 BOM, and blank
+lines between rows. Quotes inside unquoted fields, characters between a closing
+quote and the delimiter/newline, unterminated quotes, and rows with inconsistent
+field counts return `CsvError`. A blank line is skipped; a quoted empty field is
+a real one-cell row. The parser is strict about leading whitespace before an
+opening quote and spaces after a closing quote. `stringify` quotes empty fields,
+fields containing the delimiter/quote/newlines, and fields with leading or
+trailing spaces/tabs. It emits LF line endings and includes the header row when
+`table.hasHeaders` is true and `headers` is non-empty.
+
+`load`/`loadDefault`/`loadRows` and `save` use the filesystem capability exposed
+by `operating_system` (imported by this package under the alias `fs`); the host
+still supplies filesystem permissions. A missing path returns `CsvError`, while
+lower-level host read/write failures keep their normal trap behavior. `save`
+returns `ok(0)` on success. `CsvError` accessor failures (out-of-range
+row/column or unknown header) use line/column `0` because they are not parse
+positions.
 
 ## `config`
 
