@@ -85,7 +85,7 @@ after the 16-byte descriptor (`descriptor + 16`); `Append` and `Resize` may allo
 separate payload and update the descriptor's pointer, so table aliases remain valid.
 Tables are mutable; aliases share contents. `Get`/`Set` trap for null or invalid
 indices. `Append`/`Resize` are compiler/runtime operations; their payload buffers use
-the raw allocator and are freed with the descriptor in automatic ownership mode.
+the raw allocator and are freed with the descriptor in AOM mode.
 Length of a string is its byte length.
 
 ## Portability and required features
@@ -168,39 +168,42 @@ Do not free data-segment literals. Do not retain a pointer after free or free an
 object still referenced by source code. Opaque handles belong to host-side storage,
 not this allocator. Invalid native handles must be rejected by the host.
 
-There is **no tracing garbage collector**: manual-mode dynamic strings/tables
-remain live until freed by their owner or the instance is discarded. Automatic
-mode adds deterministic reference counting for acyclic values, described below.
+Yenscript has exactly two deterministic memory-management modes: **AOM**
+(`AutomaticOwnershipManagement`) and **MOM** (`ManualOwnershipManagement`).
+There is **no tracing garbage collector**: MOM dynamic strings/tables remain live
+until freed by their owner or the instance is discarded. AOM adds deterministic
+reference counting for acyclic values, described below. The `aom` namespace is a
+host ABI for `@managed` handles, not a third ownership mode.
 Embeddings should still limit memory, fuel, and instance lifetime. No allocator
 can make arbitrary host writes safe: a host can corrupt module memory.
 
-In `@AutomaticOwnershipManagement` mode, dynamic strings and tables allocated by
+In AOM (`@AutomaticOwnershipManagement;`), dynamic strings and tables allocated by
 generated code carry a 16-byte managed header (marker, reference count, block
 size) before their descriptor. The compiler inserts retain/release operations
 for readers, copies, table element replacement, function parameters/returns, and
 scope exits, so source-level allocations are reclaimed during execution without
 a garbage collector. Values returned to the host are retained for host use and
 are not reclaimed automatically; pointers returned by host calls without a
-managed header are treated as borrowed. Manual mode keeps the original
-allocator/lifetime behavior.
+managed header are treated as borrowed. MOM (`@ManualOwnershipManagement;`) keeps
+the original allocator/lifetime behavior.
 
 ## Instance lifetime and reclamation
 
-The host owns the instance lifetime, not the module. In `@ManualOwnershipManagement`
-mode (`@ManualOwnershipManagement` is also accepted), generated code does not track
-roots, and the host cannot reclaim source-allocated strings/tables directly:
-`free` requires the exact requested size. Use bounded batches and a fresh instance
-when manual-mode allocation pressure matters. In `@AutomaticOwnershipManagement`
-mode, compiler-inserted reference counting releases acyclic managed locals,
-  parameters, and container elements during execution; values returned to the host
-  stay retained. Reference cycles in managed records/variants are rejected at
-  compile time with `E028`, so automatic mode never creates one.
+The host owns the instance lifetime, not the module. In MOM
+(`@ManualOwnershipManagement;`), generated code does not track roots, and the
+host cannot reclaim source-allocated strings/tables directly: `free` requires
+the exact requested size. Use bounded batches and a fresh instance when MOM
+allocation pressure matters. In AOM (`@AutomaticOwnershipManagement;`),
+compiler-inserted reference counting releases acyclic managed locals,
+parameters, and container elements during execution; values returned to the
+host stay retained. Reference cycles in managed records/variants are rejected
+at compile time with `E028`, so AOM never creates one.
 
 Plan around these lifetime rules:
 
-- **One instance = one execution.** For manual-mode workloads with unbounded
+- **One instance = one execution.** For MOM workloads with unbounded
   allocation, instantiate per request or job, invoke `_start` once, then drop
-  the instance. Automatic mode can reuse an instance while it stays within its
+  the instance. AOM mode can reuse an instance while it stays within its
   memory budget, but host-held returns still accumulate.
 - **Never rerun `_start`** in a partially executed instance; create a new one.
 - **Pooling needs a retire policy.** If instantiation cost matters, keep a pool but
@@ -215,8 +218,8 @@ Plan around these lifetime rules:
   contained trap instead of unbounded process growth.
 
 There are no `heap_used`, allocation-counter, or reset exports. Adding them would be
-an ABI change. Long-lived manual-mode instances that allocate dynamic strings in
-loops need an explicit retirement policy; automatic mode removes acyclic
+an ABI change. Long-lived MOM instances that allocate dynamic strings in
+loops need an explicit retirement policy; AOM mode removes acyclic
 source-level allocations, and cyclic managed types are rejected at compile time
 rather than left to a collector.
 

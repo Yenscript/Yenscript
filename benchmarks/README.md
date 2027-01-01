@@ -21,12 +21,12 @@ Both implementations must print the same checksum or the runner fails.
 | `map_int` | `ys/map_int.ys` | `Program.cs:MapInt` | Built-in `map<int, int>` insert/get/update |
 | `map_string` | `ys/map_string.ys` | `Program.cs:MapString` | String hashing/equality, `map<string, int>` |
 | `set_int` | `ys/set_int.ys` | `Program.cs:SetInt` | Built-in `set<int>` insertion and membership |
-| `string_builder` | `ys/string_builder.ys` | `Program.cs:StringBuilderBench` | Automatic ownership string append |
+| `string_builder` | `ys/string_builder.ys` | `Program.cs:StringBuilderBench` | AOM string append |
 | `allocations` | `ys/allocations.ys` | `Program.cs:Allocations` | Short-lived managed strings and integer conversion |
 
 All Yenscript files avoid benchmark-only output except for the final checksum.
 `map_string`, `string_builder`, and `allocations` use
-`@AutomaticOwnershipManagement`; the rest use Manual ownership.
+`@AutomaticOwnershipManagement`; the rest use MOM.
 
 ## Running
 

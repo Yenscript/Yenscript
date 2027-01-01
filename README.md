@@ -158,24 +158,40 @@ themselves use packages and other modules, and may carry their
 own ownership directive. Only the executing file needs the single `fn main()` entry
 point.
 
-## Ownership modes
+## Ownership modes: AOM and MOM
 
-An optional directive at the very beginning of a file selects ownership:
+Yenscript has exactly two deterministic memory-management modes:
+
+- **AOM — AutomaticOwnershipManagement** (`@AutomaticOwnershipManagement;`):
+  the compiler manages ordinary strings, tables, and `@managed` native handles
+  with deterministic reference counting and no garbage collector.
+- **MOM — ManualOwnershipManagement** (`@ManualOwnershipManagement;`): the default
+  when no directive is present; ownership is explicit and programmer-controlled,
+  and records/table allocations are not reclaimed automatically.
+
+The old `Managment` spellings are accepted only as compatibility aliases for
+these same two modes. Historical labels such as "Legacy", "MAOM", and "AAOM" do
+not add modes: Legacy is implicit MOM, MAOM is explicit MOM, and AAOM is AOM.
+The built-in `aom` namespace and Yenrun's host-side AOM object manager are a
+separate host ABI for `@managed` objects, not a third ownership mode.
+
+An optional directive at the very beginning of a file selects the mode:
 
 ```yenscript
 @AutomaticOwnershipManagement;
 ```
 
-`@ManualOwnershipManagement;` is the default explicit model. In automatic mode,
+In MOM (`@ManualOwnershipManagement;`, the default explicit model), ownership
+uses the manual allocator/lifetime model. In AOM (`@AutomaticOwnershipManagement;`),
 the compiler manages ordinary strings and tables with deterministic reference
 counting and inserts the same ownership operations for native package types
 marked `@managed`. It does not use GC, and ordinary code does not import AOM.
 The Yenrun AOM ABI is a built-in `aom` namespace: no `aom.ysp` package import is
-needed, manual mode uses integer handles, and automatic mode uses `AomHandle`
+needed, MOM mode uses integer handles, and AOM mode uses `AomHandle`
 with compiler-managed ownership. `aom.*` host imports are emitted only when the
 namespace is used.
 Imported modules without their own ownership directive inherit the program's
-mode; manual mode does not automatically reclaim record allocations.
+mode; MOM does not automatically reclaim record allocations.
 See [Language reference](docs/language.md) and [Packages](docs/packages.md).
 
 ## Execution and embedding
@@ -285,7 +301,7 @@ bash scripts/publish.sh linux-x64 # Linux with clang and zlib1g-dev
 
 The compiler is published with Native AOT for Windows/Linux x64. WABT `wat2wasm` 1.0.42
 (Windows/Linux x64) is embedded in the CLI, so no external assembler is required. The
-WASM backend uses i32, f32, UTF-8, and linear memory. Automatic ownership releases
+WASM backend uses i32, f32, UTF-8, and linear memory. AOM releases
 acyclic managed values by deterministic reference counting; cyclic-reference
 collection is not implemented. Detailed limitations are documented in the ABI
 reference. This backend is incompatible with earlier versions.

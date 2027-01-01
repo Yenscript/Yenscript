@@ -160,7 +160,7 @@ native function create(): Counter @host "host" "counter_create";
   `map<K, V>`, `set<T>`, `option<T>`, and `result<T, E>`.
 - `@managed` marks a native type whose values are managed by the compiler in
   `@AutomaticOwnershipManagement` mode. The package must also declare
-  `retain`, `release`, `adopt`, and `publish` native functions; in manual mode
+  `retain`, `release`, `adopt`, and `publish` native functions; in MOM mode
   the type remains an ordinary opaque handle. Ordinary strings and tables are
   managed automatically in that mode without package declarations.
 - `system`, `math`, `json`, `encoding`, `text`, `collections`, `testing`, `csv`, `config`, `operating_system`, and module namespace `__yenscript` are reserved.

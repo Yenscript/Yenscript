@@ -132,7 +132,7 @@ platforms; other hosts may choose a different implementation. The order is
 a newly allocated string. The host writes at most 4096 UTF-8 bytes into the module's
 input buffer; longer lines are truncated by the host. At end of input the result is
 an empty string. The automatically generated string follows the current ownership
-mode (legacy/manual or automatic).
+mode (MOM or AOM).
 
 The expanded terminal helpers are ordinary Yenscript functions in the `system`
 package, exposed as methods of the same `console` object: `write`, `writeRaw`,
@@ -1102,7 +1102,7 @@ package declaration.
 - `values:Append(value)` appends one element, growing capacity geometrically.
 - `values:Resize(newLength)` changes the length. Growing zero/default-initializes new
   elements (empty strings for `string`); shrinking keeps the prefix and, under
-  automatic ownership, releases removed managed elements. Negative lengths trap.
+  AOM, releases removed managed elements. Negative lengths trap.
 - Indices are zero-based. Negative/out-of-range indices trap; accessing a null table
   traps.
 - Tables are mutable and shared by reference. Strings and nested tables are stored as
@@ -1110,7 +1110,7 @@ package declaration.
 - `table<Record>` supports the same `Append`/`Resize` operations with flat inline
   record slots. There is no delete or keyed-table API; iterate with
   `for (const item: T in values) { ... }`. Tables are not garbage-collected;
-  automatic ownership releases acyclic managed values by reference counting,
+  AOM releases acyclic managed values by reference counting,
   and cyclic managed types are rejected with `E028`.
 - Empty literal `{}` needs an expected `table<T>` type; a literal mixing incompatible
   element types is rejected (`E107`).

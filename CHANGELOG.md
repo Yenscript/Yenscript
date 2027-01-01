@@ -838,6 +838,11 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Changed
 
+- Documentation now defines exactly two deterministic memory-management modes:
+  AOM (`AutomaticOwnershipManagement`) and MOM (`ManualOwnershipManagement`).
+  Historical labels such as Legacy/MAOM/AAOM are documented as aliases for those
+  same two modes, and the built-in `aom` namespace is described as a host ABI
+  rather than a third ownership mode.
 - String concatenation is now the `+` operator for `string` operands (`+=` also works
   for variables). Mixed `string + int/bool/float` is a compile error; use `convert`.
   Interpolation continues to use the internal builtin and the new operator participates

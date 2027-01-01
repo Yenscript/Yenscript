@@ -25,7 +25,7 @@ Nominal wrappers are not implicitly interchangeable with bare `int`/`uint`/`floa
 or other units. Unit bases may be `int`, `uint`, or `float`; `uint`-based units
 use unsigned arithmetic and comparisons. `+`/`-` require equal units; `*`/`/` combine normalized dimension
 maps, and empty dimensions collapse back to the base primitive. Cyclic unit
-declarations and cyclic managed references under automatic ownership report
+declarations and cyclic managed references under AOM report
 `E028`. Units have the same `i32`/`f32` machine
 representation as their base primitive and emit no wrapper instructions.
 Units declared in `.ys` modules and `.ysp` packages can be imported with
@@ -178,12 +178,28 @@ fn next(): int {
 
 There is no package state, and module state cannot hold managed values.
 
-## Ownership directives
+## Ownership directives (AOM and MOM)
+
+Yenscript has exactly two deterministic memory-management modes:
+
+- **AOM — AutomaticOwnershipManagement** (`@AutomaticOwnershipManagement;`):
+  the compiler manages ordinary strings, tables, and `@managed` native handles
+  with deterministic reference counting and no garbage collector.
+- **MOM — ManualOwnershipManagement** (`@ManualOwnershipManagement;`): the default
+  when no directive is present; ownership is explicit and programmer-controlled,
+  and records/table allocations are not reclaimed automatically.
+
+No other ownership modes exist. The former `Managment` spellings are accepted
+only as compatibility aliases for these same two modes. Historical labels such
+as "Legacy", "MAOM", and "AAOM" do not add modes: Legacy is implicit MOM, MAOM
+is explicit MOM, and AAOM is AOM. The built-in `aom` namespace (and Yenrun's
+host-side AOM object manager) is a separate host ABI for `@managed` native
+handles and host objects, not a third Yenscript ownership mode. DAOP is an
+orthogonal compile-time aspect mechanism, also not a memory-management mode.
 
 An optional directive at the very beginning of a source file selects the ownership
 mode for that compilation unit. It must appear before package imports and any
-declarations. The canonical spellings use `Management`; the former `Managment`
-spellings remain accepted for compatibility with existing sources.
+declarations.
 Imported modules without their own directive inherit the ownership mode of the
 executing program; an explicit directive in a module overrides that inheritance.
 
@@ -191,19 +207,19 @@ executing program; an explicit directive in a module overrides that inheritance.
 @AutomaticOwnershipManagement;
 ```
 
-- `@ManualOwnershipManagement;` is the default: ownership uses the current explicit
-  model. Strings and tables remain in linear memory, and AOM handles are ordinary
+- MOM (`@ManualOwnershipManagement;`) is the default: ownership uses the current
+  explicit model. Strings and tables remain in linear memory, and AOM handles are ordinary
   native values whose lifetime the program/host controls. Record values and
   temporaries are copied onto the heap as needed and are not reclaimed
-  automatically in manual mode; long-running allocation-heavy loops should use
-  automatic ownership.
-- `@AutomaticOwnershipManagement;` makes the compiler manage ordinary strings and
+  automatically in MOM mode; long-running allocation-heavy loops should use
+  AOM instead.
+- AOM (`@AutomaticOwnershipManagement;`) makes the compiler manage ordinary strings and
   tables automatically, plus native values whose package type is declared with
   `@managed`. The compiler inserts ownership operations and deterministic
   reference counting under the hood; there is no garbage collector and no
   special AOM package or API in normal program source.
 
-In automatic mode, ordinary `string` and `table<T>` values use managed
+In AOM mode, ordinary `string` and `table<T>` values use managed
 linear-memory descriptors with reference-counted headers. The compiler inserts
 retain/release operations for reads, copies, assignments, function parameters
 and returns, table element reads/writes, and scope exits. Table literals and
@@ -221,9 +237,9 @@ native function publish(value: Handle): Handle @host "aom" "publish";
 ```
 
 The Yenrun AOM host ABI is available as a built-in `aom` namespace in the
-compiler; no `aom.ysp` package or `using` declaration is needed. In manual mode
-`aom:newObject()` and the other AOM calls use integer handles. In automatic mode
-the same namespace exposes `AomHandle` and the compiler inserts the
+compiler; no `aom.ysp` package or `using` declaration is needed. In MOM mode
+`aom:newObject()` and the other AOM calls use integer handles. In AOM mode the
+same namespace exposes `AomHandle` and the compiler inserts the
 `retain`/`release`/`adopt`/`publish` operations for those handles. The compiler
 emits `aom.*` host imports only when a compilation unit or module uses this
 namespace. A host other than Yenrun must still provide the AOM imports if a
@@ -241,12 +257,11 @@ The compiler-generated behavior is:
 
 Reference cycles between managed records or variants—directly or through
 options, results, tables, maps, sets, or fields—are rejected with `E028`
-whenever automatic ownership is active anywhere in the compilation. Manual
-ownership does not reference-count record values and therefore still permits
-such cycles.
+whenever AOM is active anywhere in the compilation. MOM does not
+reference-count record values and therefore still permits such cycles.
 
 Tables may contain strings, nested tables, and `@managed` native handles in
-automatic mode. Managed native elements are retained and released through the
+AOM mode. Managed native elements are retained and released through the
 package ownership operations. Values returned to the host are retained for the
 host and are not automatically reclaimed by the module; host-owned
 strings/tables without managed headers are treated as borrowed. The complete
@@ -335,8 +350,8 @@ There is no `null` literal: references and handles are non-null values, and abse
 failure is represented explicitly with `option<T>` or `result<T, E>`. An empty table
 literal gets its element type from its expected type.
 
-A native package type may be marked `@managed` by its package. In automatic
-ownership mode the compiler manages values of that type; in manual mode it is
+A native package type may be marked `@managed` by its package. In AOM the
+compiler manages values of that type; in MOM it is
 an ordinary opaque handle.
 
 `void` is valid only as a function result (explicitly or by omitting the result type) and
@@ -463,7 +478,7 @@ the right operand is not evaluated when the result is already known (`false && .
   `table<T>`, and `slice<T>`. The left value must be compatible with `T` (or `K`
   for a map), otherwise `E105`. `within` lowers to `set:Contains`,
   `map:ContainsKey`, `table:Find(value) != -1`, and a linear equality scan for
-  `slice<T>`. Under automatic ownership, temporary managed left values are
+  `slice<T>`. Under AOM, temporary managed left values are
   released immediately after the check. Any other right-operand type is rejected
   with `E105`.
 
@@ -597,7 +612,7 @@ return if (ready) "ok" else "fail";
   (E107 otherwise); `void` branches are rejected (E105).
 - The statement form `if (cond) { ... }` is unchanged; a bare if expression is not a
   statement — use it in an initializer, assignment, argument, or `return`.
-- In automatic ownership mode the produced value is owned: branch values from local
+- In AOM mode the produced value is owned: branch values from local
   variables are retained, temporaries are adopted, and the caller releases the result.
 
 ### Switch
@@ -631,7 +646,7 @@ var label: string = switch (x) {
 - `else` must appear once, last, and is required unless the switch is exhaustive:
   all enum cases covered, or both `true` and `false` for a bool (E214 otherwise).
 - Expression arms must have compatible types (E107) and cannot be void (E105); the
-  result participates in automatic ownership like an if expression.
+  result participates in AOM like an if expression.
 - String discriminants compare bytewise; int/bool/enum compare by value.
 
 ### Deferred execution (`defer`)
@@ -665,7 +680,7 @@ fn main() {
   no-op cleanup entries.
 - A WASM trap stops execution immediately; deferred blocks do not run during a trap.
   Defers are local to the executing task and introduce no synchronization.
-- In automatic ownership mode, local releases are emitted after the deferred blocks,
+- In AOM mode, local releases are emitted after the deferred blocks,
   so managed variables used by a defer remain alive until it finishes.
 
 ## Functions
@@ -766,13 +781,13 @@ fn main() {
 - Growing initializes new slots as zero values (`0`, `0.0`, `false`, enum ordinal
   `0`), empty strings, and fresh empty maps/sets; record fields receive the same
   defaults, including fresh empty map/set fields. Shrinking preserves the prefix.
-  In automatic ownership mode, shrinking releases removed managed elements.
+  In AOM mode, shrinking releases removed managed elements.
 - `values:Remove(index)` removes one element, shifts the following elements left
   without reallocating, decrements the length, and bumps the slice generation.
-  Negative/out-of-range indices trap; under automatic ownership the removed
+  Negative/out-of-range indices trap; under AOM the removed
   record/scalar fields are released.
 - `values:Copy()` returns an independent table containing a shallow element copy.
-  Under automatic ownership, managed fields/elements are retained for the copy.
+  Under AOM, managed fields/elements are retained for the copy.
 - `values:Find(value)` performs a linear search using the language equality rules
   and returns the first zero-based index, or `-1` when absent. For record tables
   equality is field-wise, matching record `==`.
@@ -824,8 +839,8 @@ const present: bool = seen:Contains("player");
 - `table:Resize` creates fresh empty maps/sets for new map/set elements and for
   map/set fields of record-table elements. Record literals must provide their
   fields explicitly (using `map:new()`/`set:new()` when needed).
-- Under automatic ownership, containers retain managed keys/values and release
-  their storage and entries when the last reference is released. Manual ownership
+- Under AOM, containers retain managed keys/values and release
+  their storage and entries when the last reference is released. MOM
   leaves allocation lifetime to the caller/instance, as with tables and records.
 
 Iteration over the returned tables uses `for-in`:
@@ -851,7 +866,7 @@ assigning to it is `E218` and shadowing it is `E220`. Both bounds are evaluated
 once before the loop, and the loop lowers directly to a structured Wasm loop
 with no heap allocation. Inclusive ranges stop safely at `2147483647` without
 incrementing past `int` range. `break`, `continue`, named labels, `defer`, and
-automatic ownership cleanup work as in other loops.
+AOM cleanup work as in other loops.
 
 ## Options and results
 
@@ -891,7 +906,7 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   `(getUser(id)?).balance` and `(values?):Get(0)`; the old unparenthesized
   `getUser(id)?.balance` and `values?:Get(0)` spellings are syntax errors
   (`E020`). An early exit through `?` runs active `defer` blocks from the
-  innermost scope outward and releases managed locals under automatic ownership,
+  innermost scope outward and releases managed locals under AOM,
   just like an explicit `return`. A `result<void, E>` expression used as
   `expr?;` is considered inspected and satisfies the mandatory-result rule
   (`E225`).
@@ -910,7 +925,7 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   (including `break #label` and `continue #label`); a branch that can fall
   through is rejected with `E105`. The fallback body may use `??`, `return`,
   `break`, `continue`, and `defer`. Leaving through `orelse` runs active
-  `defer` blocks and automatic-ownership cleanup just like the corresponding
+  `defer` blocks and AOM cleanup just like the corresponding
   direct control-flow statement.
 - A fallback consisting of a single `return expr` participates in named-function
   inlining when the containing function otherwise meets the inliner criteria.
@@ -949,17 +964,17 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   consume this flat form directly. A `const` option local initialized from a
   chain is kept in tag/payload locals even for managed payload types. Only a
   chain result that escapes
-  materializes one final option record. Under automatic ownership, managed
+  materializes one final option record. Under AOM, managed
   extracted values are retained and temporary parent options are released.
 - Option/result values are always non-null; there is no way to write a language
-  `null` literal. Under automatic ownership, their managed payloads are retained
+  `null` literal. Under AOM, their managed payloads are retained
   and released with the value.
 - As a scalar-replacement optimization, a `const` option/result local with an
   `int`, `bool`, `float`, enum, user-enum, or integer/float unit payload,
   initialized directly with a constructor and read only through its tag/payload
   methods, keeps the tag and payload in Wasm locals. No
   temporary tagged record is allocated; values that escape or use other
-  operations keep the normal representation. In manual and automatic ownership
+  operations keep the normal representation. In MOM and AOM
   mode, the same lowering also scalarizes a supported result-returning package
   call whose body is a simple `return if ... err(...) else ok(...)` expression,
   so hot calls such as `collections:popInt`/`peekInt` avoid allocating a
@@ -972,7 +987,7 @@ if (bad:IsErr()) { console:print(bad:UnwrapErr()); }
   `none`/`err` paths can skip the left wrapper before the fallback, and
   known-success `?` expressions do not require an early-exit frame. `err`
   payloads in a discarded `orelse` left operand are still evaluated and released
-  under automatic ownership. Fallback types and the required control transfer
+  under AOM. Fallback types and the required control transfer
   of `orelse` are still checked; applying `??` to a `result` is rejected with
   `E225`.
 - Zero-field records and custom errors are represented without a heap
@@ -1057,8 +1072,8 @@ if (outcome:IsErr()) {
 - Error declarations can be imported from `.ys` modules and `.ysp` packages with
   `from alias import *;` or `from alias import InsufficientBalance;`.
 - Lowering uses the same flat record-shaped payload as records, with no runtime
-  type metadata, exceptions, or extra wrapper instructions. Under automatic
-  ownership, managed fields such as `string` are retained and released with the
+  type metadata, exceptions, or extra wrapper instructions. Under AOM,
+  managed fields such as `string` are retained and released with the
   containing error/result value.
 
 ## Enums
@@ -1117,7 +1132,7 @@ fn main() {
   copy in both ownership modes. It can be bound to a `const`
   local (`const p: Particle = table:GetView(i)`) or used through a field path
   (`table:GetView(i).pos.x = value`). Field access through the view mutates the
-  table element. In manual ownership the program is responsible for avoiding
+  table element. In MOM the program is responsible for avoiding
   stale views and other lifetime mistakes. Do not keep a view across `Resize`/`Append` or after the table
   is released; the compiler rejects using a view after `Append` or `Resize` on
   its source table with `E224`. Ordinary record assignment/copying still
@@ -1140,7 +1155,7 @@ fn main() {
 - `==`/`!=` compare records field-wise (nested records recursively; string/table fields
   by reference). Null compares do not exist. Other operators are not supported on records.
 - Records are non-null references created by record literals; every field must be
-  initialized. In automatic ownership mode records are managed: copies retain managed
+  initialized. In AOM mode records are managed: copies retain managed
   fields, releases walk them.
 - ECS-style data-oriented code falls out naturally: entities as `table<int>`, components
   as parallel `table<Component>`, systems as functions iterating indices (see the
@@ -1237,7 +1252,7 @@ console:print($"{1 + 2} {true} {1.5}");  // 3 true 1.5
   `\uHHHH`); raw line breaks are rejected in literal parts. Holes may contain nested
   interpolated strings.
 - `$""` is the empty string; interpolation allocates a new string like `+`
-  and participates in automatic ownership when enabled.
+  and participates in AOM when enabled.
 
 ## Packages and imports
 
@@ -1343,7 +1358,7 @@ transforms `map` and `filter`. A bare lambda value is rejected with `E105`.
 - `map(table<T>, \x: T => expression)` returns a new `table<R>` with the mapped
   values. The table is traversed and appended without a closure/function object.
   `R` may be a record; the result then uses the flat record-table layout and
-  copies each result record into the new table. Under automatic ownership,
+  copies each result record into the new table. Under AOM,
   managed fields are retained or copied with the usual record rules.
 - `filter(table<T>, \x: T => bool)` returns a new `table<T>` containing matching
   elements. Managed elements are retained in the result; record elements are
@@ -1439,9 +1454,9 @@ Access checks the slice bounds and compares the source generation; a reallocatio
 (growth) changes the generation and invalidates old slices, and any table length
 change also bumps the generation, so stale
 access traps instead of reading freed memory. Element writes
-that do not reallocate are visible through the slice. Under automatic ownership
+that do not reallocate are visible through the slice. Under AOM
 the slice retains its source table and releases it when the slice is released;
-in manual mode the source lifetime remains the programmer's responsibility.
+in MOM mode the source lifetime remains the programmer's responsibility.
 
 `values[start..=end]` is the inclusive variant: its effective length is
 `end - start + 1`. The implementation computes `end + 1` with an overflow trap,
@@ -1458,7 +1473,7 @@ As with `option`/`result`, a non-escaping local `const` slice initialized direct
 from `table[start..end]` or `table[start..=end]` and used only through
 `Get`/`GetView`/`Set`/`Length` is
 scalarized into Wasm locals: no descriptor object or managed allocation is
-created. The source table is still retained/released under automatic ownership.
+created. The source table is still retained/released under AOM.
 Slice-typed function parameters whose uses are limited to the same methods read
 their descriptor fields once into locals at function entry; the descriptor itself
 remains in the ABI for callers.
@@ -1469,8 +1484,8 @@ all other slices.
 
 `slice:Get(i)` copies an element value (records use the existing record-copy rules);
 `slice:GetView(i)` returns a borrowed record view; `slice:Set(i, value)` stores any
-compatible element. Record elements are copied field-by-field; under automatic
-ownership new managed fields are retained/copied and replaced managed fields are
+  compatible element. Record elements are copied field-by-field; under AOM
+  new managed fields are retained/copied and replaced managed fields are
 released. Managed scalar elements such as `string` are retained/copied and their
 previous values released. `slice.Length` is the fixed slice length.
 
@@ -1697,8 +1712,8 @@ The compiler resolves the contract, inlines the selected advice bodies at the
 join point, and emits ordinary Wasm statements. There is no runtime aspect
 registry, proxy, dynamic contract lookup, or virtual dispatch. An unused aspect
 is rejected by `E230` instead of remaining dead code; a compile-time false `!?`
-binding emits no code. Automatic
-ownership scopes are preserved around advice blocks, and the existing table,
+  binding emits no code. AOM ownership scopes are preserved around advice
+  blocks, and the existing table,
 slice, and AOM lifetime rules are not changed. For a managed around result,
 `proceed()` keeps a separate retained reference while the advice body uses its
 own value, so storing or dropping that value cannot invalidate the returned
@@ -1732,7 +1747,7 @@ Additional DAOP safety checks:
   must not contain direct allocation-producing constructs (`+` string
   concatenation, interpolation, table/record literals, `table:Append`,
   `table:Resize`, slice/filter transforms) or call user-defined helpers that
-  transitively allocate. Automatic ownership mode allows them.
+  transitively allocate. AOM mode allows them.
 
 Additional static safety checks outside DAOP:
 
@@ -1742,7 +1757,7 @@ Additional static safety checks outside DAOP:
   payload first.
 * `E118`: a `for` counter must be `int`, never `float`.
 * `E028`: cyclic unit declarations and cyclic managed record/variant references
-  under automatic ownership are rejected.
+  under AOM are rejected.
 * `E020`: legacy `expr?.field` and `expr?:Method()` spellings are syntax errors;
   use `.?`/`:?`, or parenthesize as `(expr?).field` / `(expr?):Method()`.
 * `E225`: a `result<T, E>` cannot be discarded as an expression statement or
@@ -1753,7 +1768,7 @@ Additional static safety checks outside DAOP:
   `if (b != 0)` check (non-zero constants are accepted); `table:GetUnchecked` /
   `SetUnchecked` require a dominating `0 <= index < table.Length` proof.
 * `E228`: an `else` arm on an exhaustive `enum`/`bool` switch is unreachable.
-* `E229`: in manual ownership mode, loops reject direct string allocation and
+* `E229`: in MOM mode, loops reject direct string allocation and
   table `Append`/`Resize`, including calls to user-defined helpers that
   transitively perform them.
 * `E251`: ignoring the result of known pure builtins (`sqrt`, `byteLength`,
@@ -1802,7 +1817,7 @@ function body, and code generation does not start while any diagnostic is presen
 | Code | Meaning |
 | --- | --- |
 | `E020` | Source syntax error |
-| `E028` | Cyclic unit declaration or cyclic managed reference under automatic ownership |
+| `E028` | Cyclic unit declaration or cyclic managed reference under AOM |
 | `E100` | Unknown variable or function |
 | `E101` | Unknown package alias or package source not supplied |
 | `E102` | Unknown or invalid type |
@@ -1875,8 +1890,8 @@ Not implemented in the language or current built-in packages:
   (randomness seeds a PRNG from host entropy; `math:fixedRandomInt` is the
   deterministic variant);
 - WASI, direct pointer operations, threads, async functions;
-- garbage collection (automatic mode uses deterministic reference counting;
-  manual mode leaves allocations to the host/instance lifetime);
+- garbage collection (AOM mode uses deterministic reference counting;
+  MOM mode leaves allocations to the host/instance lifetime);
 - JSON deletion/pretty-printing.
 
 Limitations of the newer abstractions:
