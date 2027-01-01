@@ -1358,6 +1358,12 @@
         "print",
         "é😀"
       ]
+    ],
+    "testing": [
+      [
+        "print",
+        "testing-ok"
+      ]
     ]
   }
 }

@@ -1,0 +1,131 @@
+package testing;
+version "0.1.0";
+
+using package system;
+from system import console;
+
+// Equality helpers. Float equality follows IEEE-754: NaN is not equal to itself.
+
+fn equalInt(left: int, right: int): bool {
+    return left == right;
+}
+
+fn notEqualInt(left: int, right: int): bool {
+    return left != right;
+}
+
+fn equalUint(left: uint, right: uint): bool {
+    return left == right;
+}
+
+fn notEqualUint(left: uint, right: uint): bool {
+    return left != right;
+}
+
+fn equalFloat(left: float, right: float): bool {
+    return left == right;
+}
+
+fn notEqualFloat(left: float, right: float): bool {
+    return left != right;
+}
+
+fn equalBool(left: bool, right: bool): bool {
+    return left == right;
+}
+
+fn notEqualBool(left: bool, right: bool): bool {
+    return left != right;
+}
+
+fn equalString(left: string, right: string): bool {
+    return left == right;
+}
+
+fn notEqualString(left: string, right: string): bool {
+    return left != right;
+}
+
+// Explicit failure: report the message and trap. There is no exception unwinding.
+
+fn fail(message: string): void {
+    console:error(message);
+    const missing: option<int> = none();
+    missing:Unwrap();
+}
+
+fn assert(condition: bool, message: string): void {
+    if (!condition) {
+        fail(message);
+    }
+}
+
+fn assertTrue(condition: bool, message: string): void {
+    assert(condition, message);
+}
+
+fn assertFalse(condition: bool, message: string): void {
+    if (condition) {
+        fail(message);
+    }
+}
+
+fn assertEqualInt(actual: int, expected: int, message: string): void {
+    if (!equalInt(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertNotEqualInt(actual: int, expected: int, message: string): void {
+    if (equalInt(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertEqualUint(actual: uint, expected: uint, message: string): void {
+    if (!equalUint(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertNotEqualUint(actual: uint, expected: uint, message: string): void {
+    if (equalUint(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertEqualFloat(actual: float, expected: float, message: string): void {
+    if (!equalFloat(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertNotEqualFloat(actual: float, expected: float, message: string): void {
+    if (equalFloat(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertEqualBool(actual: bool, expected: bool, message: string): void {
+    if (!equalBool(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertNotEqualBool(actual: bool, expected: bool, message: string): void {
+    if (equalBool(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertEqualString(actual: string, expected: string, message: string): void {
+    if (!equalString(actual, expected)) {
+        fail(message);
+    }
+}
+
+fn assertNotEqualString(actual: string, expected: string, message: string): void {
+    if (equalString(actual, expected)) {
+        fail(message);
+    }
+}

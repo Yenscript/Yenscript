@@ -512,6 +512,7 @@ module WasmPackages =
           "collections"
           "operating_system"
           "config"
+          "testing"
           "aom"
           "aom-auto" ]
 

@@ -1,6 +1,6 @@
 # Built-in packages
 
-Yenscript ships eight built-in packages, embedded in the compiler and available
+Yenscript ships nine built-in packages, embedded in the compiler and available
 without `.ysp` files:
 
 | Package | Contents |
@@ -11,6 +11,7 @@ without `.ysp` files:
 | `encoding` | hex, base64, UTF-8 conversion and byte buffers |
 | `text` | high-level byte/UTF-8 string operations |
 | `collections` | stacks for int/float/string and an int queue |
+| `testing` | assertions, typed equality helpers, and explicit failure; no test runner |
 | `config` | `.env`, INI, TOML, and YAML configuration values over filesystem helpers |
 | `operating_system` | host-backed args/env/cwd/filesystem/date-time/sleep/exit; import it `as os` |
 
@@ -33,6 +34,7 @@ using package json;
 using package encoding;
 using package text;
 using package collections;
+using package testing;
 using package operating_system as os;
 
 from system import *;
@@ -41,6 +43,7 @@ from json import *;
 from encoding import *;
 from text import *;
 from collections import *;
+from testing import *;
 from os import *;
 ```
 
@@ -768,6 +771,39 @@ common element types, deques are specialized for int/float/string, and the prior
 queue is int-valued/int-priority. Priority ties have no stable ordering guarantee.
 `map`/`set` are built-in language types rather than members of this package; see
 [Language](language.md#maps-and-sets).
+
+## `testing`
+
+`testing` is an embedded assertion library. It does not provide a test runner,
+test discovery, fixtures, reporting, or a separate process; assertion failures
+report their message to stderr through `console:error` and then trap.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `equalInt`, `notEqualInt` | `(int, int): bool` | Compare two signed integers |
+| `equalUint`, `notEqualUint` | `(uint, uint): bool` | Compare two unsigned integers |
+| `equalFloat`, `notEqualFloat` | `(float, float): bool` | IEEE-754 comparison; NaN is not equal to itself |
+| `equalBool`, `notEqualBool` | `(bool, bool): bool` | Compare two booleans |
+| `equalString`, `notEqualString` | `(string, string): bool` | Compare two strings bytewise |
+| `assert` | `(bool, string): void` | Fail and trap when the condition is false |
+| `assertTrue` | `(bool, string): void` | Alias-style assertion for a true condition |
+| `assertFalse` | `(bool, string): void` | Fail and trap when the condition is true |
+| `assertEqualInt`, `assertNotEqualInt` | `(int, int, string): void` | Integer equality assertions |
+| `assertEqualUint`, `assertNotEqualUint` | `(uint, uint, string): void` | Unsigned equality assertions |
+| `assertEqualFloat`, `assertNotEqualFloat` | `(float, float, string): void` | Float equality assertions using IEEE-754 equality |
+| `assertEqualBool`, `assertNotEqualBool` | `(bool, bool, string): void` | Boolean equality assertions |
+| `assertEqualString`, `assertNotEqualString` | `(string, string, string): void` | String equality assertions |
+| `fail` | `(string): void` | Print the message and trap explicitly |
+
+Assertion and failure functions take a message as their last argument. Their
+message is written to stderr before the deterministic trap; a passing assertion
+does not write output. `fail("")` is allowed when no message is needed. The
+equality helpers are ordinary boolean expressions, so they can also be combined
+with `if`/`&&`/`||` without trapping. They cover the primitive scalar types;
+use the language `==`/`!=` operators directly for records, enums, variants, and
+other types that support equality. Because failures are WASM traps, a test
+process cannot continue after the first failed assertion and deferred blocks do
+not run during failure.
 
 ## `config`
 

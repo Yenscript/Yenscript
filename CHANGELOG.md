@@ -85,6 +85,14 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- One embedded `testing` package with typed equality/inequality helpers
+  (`equalInt`/`notEqualInt`, `equalUint`/`notEqualUint`, `equalFloat`/
+  `notEqualFloat`, `equalBool`/`notEqualBool`, `equalString`/`notEqualString`),
+  boolean and equality assertions that report their message to stderr before
+  trapping (`assert`, `assertTrue`, `assertFalse`, typed `assertEqual*`/
+  `assertNotEqual*`), and explicit `fail(message)`. It deliberately contains no
+  test runner, discovery, fixtures, or reporting; pure equality helpers remain
+  available without importing `console`.
 - Expression-level source spans and debugger variable metadata. Source markers now
   carry start and end positions, metadata mappings include `endLine`/`endColumn`,
   and metadata version 2 adds additive `functions`, `variables`, and `expressions`

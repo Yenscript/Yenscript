@@ -1,0 +1,9 @@
+using package testing;
+using package system;
+from testing import *;
+from system import *;
+
+fn main() {
+    assertEqualInt(2, 3, "two must equal three");
+    console:print("unreachable");
+}

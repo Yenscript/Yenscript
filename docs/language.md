@@ -74,7 +74,7 @@ exhaustiveness checks.
 Yenscript is a statically typed language that compiles to core WebAssembly through WAT
 and WABT. This document describes the source language. See also:
 
-- [Built-in packages](builtin-packages.md) for `system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, `operating_system`, and `table<T>`;
+- [Built-in packages](builtin-packages.md) for `system`, `math`, `json`, `encoding`, `text`, `collections`, `testing`, `config`, `operating_system`, and `table<T>`;
 - [Packages](packages.md) for `.ysp` manifests, package resolution, and package code;
 - [Embedding](embedding.md) for the WebAssembly ABI, metadata, and hosts.
 
@@ -1267,7 +1267,7 @@ from host import *;
   (`math:sqrt(9.0)`). After `from math import *;`, all declarations are available.
   Unqualified names that resolve in more than one imported package are ambiguous
   (`E103`).
-- The built-in packages are `system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, and `operating_system` (usually aliased as `os`). They are embedded in the
+- The built-in packages are `system`, `math`, `json`, `encoding`, `text`, `collections`, `testing`, `config`, and `operating_system` (usually aliased as `os`). They are embedded in the
   compiler and require no files (see [Built-in packages](builtin-packages.md) and
   [Packages](packages.md)).
 - Built-in package API names are case-insensitive: `convert:IntToString`,

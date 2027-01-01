@@ -1,0 +1,31 @@
+using package testing;
+using package system;
+from testing import *;
+from system import *;
+
+fn main() {
+    assert(equalInt(2 + 2, 4), "assert");
+    assertTrue(equalInt(4, 4), "equalInt");
+    assertTrue(notEqualInt(4, 5), "notEqualInt");
+    assertTrue(equalUint(uint(7), uint(7)), "equalUint");
+    assertTrue(notEqualUint(uint(7), uint(8)), "notEqualUint");
+    assertTrue(equalFloat(1.5, 1.5), "equalFloat");
+    assertTrue(notEqualFloat(1.5, 2.5), "notEqualFloat");
+    assertTrue(equalBool(true, true), "equalBool");
+    assertTrue(notEqualBool(true, false), "notEqualBool");
+    assertTrue(equalString("a" + "b", "ab"), "equalString");
+    assertTrue(notEqualString("a", "b"), "notEqualString");
+
+    assertFalse(equalInt(4, 5), "assertFalse");
+    assertEqualInt(4, 4, "assertEqualInt");
+    assertNotEqualInt(4, 5, "assertNotEqualInt");
+    assertEqualUint(uint(7), uint(7), "assertEqualUint");
+    assertNotEqualUint(uint(7), uint(8), "assertNotEqualUint");
+    assertEqualFloat(1.5, 1.5, "assertEqualFloat");
+    assertNotEqualFloat(1.5, 2.5, "assertNotEqualFloat");
+    assertEqualBool(true, true, "assertEqualBool");
+    assertNotEqualBool(true, false, "assertNotEqualBool");
+    assertEqualString("a" + "b", "ab", "assertEqualString");
+    assertNotEqualString("a", "b", "assertNotEqualString");
+    console:print("testing-ok");
+}

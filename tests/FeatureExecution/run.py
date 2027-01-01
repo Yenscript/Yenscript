@@ -194,6 +194,7 @@ CASES = [
         ],
         True,
     ),
+    ("testing_fail.ys", [], False),
 ]
 
 

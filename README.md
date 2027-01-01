@@ -109,8 +109,8 @@ utilities are used only by repository tests and CI. See `scripts/install-wabt.py
 
 ## Packages
 
-`system`, `math`, `json`, `encoding`, `text`, `collections`, `config`, and `operating_system` are embedded packages. For example, `console` is an
-object in `system`, while `math`, `json`, `encoding`, `text`, `collections`, `config`, and `operating_system` are separate packages
+`system`, `math`, `json`, `encoding`, `text`, `collections`, `testing`, `config`, and `operating_system` are embedded packages. For example, `console` is an
+object in `system`, while `math`, `json`, `encoding`, `text`, `collections`, `testing`, `config`, and `operating_system` are separate packages
 (`using package math; from math import *;` and
 `using package json; from json import *;`). Other `.ysp` files are loaded by the CLI
 or embedding application:

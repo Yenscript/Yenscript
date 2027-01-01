@@ -128,6 +128,15 @@ module WasmPackageTests =
         Assert.True(package.Functions |> List.exists (fun f -> f.Import = "os_args_count"))
 
     [<Fact>]
+    let ``testing is an embedded assertion package without a runner`` () =
+        let package = WasmPackages.loadBuiltin "testing" |> TestHelpers.unwrap
+        Assert.Equal("testing", package.Name)
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "equalInt"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "assertEqualString"))
+        Assert.True(package.UserFunctions |> List.exists (fun f -> f.Name = "fail"))
+        Assert.Empty(package.Functions)
+
+    [<Fact>]
     let ``package records are exported and callable`` () =
         let package =
             "package shapes; version \"1.0.0\"; record Point { x: int; y: int; } fn sum(p: Point): int { return p.x + p.y; }"
@@ -162,6 +171,7 @@ module WasmPackageTests =
     [<InlineData("encoding")>]
     [<InlineData("text")>]
     [<InlineData("collections")>]
+    [<InlineData("testing")>]
     [<InlineData("operating_system")>]
     let ``built-in packages cannot be replaced`` reference =
         match WasmCompiler.compileWithPackages (Map.ofList [ reference, host ]) "fn main() {}" with
@@ -263,6 +273,21 @@ fn main() {}
         Assert.Contains("call $f", wat)
         Assert.Contains("call $builtin_byte_at", wat)
         Assert.Contains("call $builtin_from_bytes", wat)
+
+    [<Fact>]
+    let ``testing package compiles assertions and explicit failure`` () =
+        let source =
+            "using package testing; from testing import *; using package system; from system import *; fn main() { assertEqualInt(2 + 2, 4, \"int\"); assertNotEqualString(\"a\", \"b\", \"string\"); console:print(convert:boolToString(equalUint(uint(1), uint(1)))); }"
+
+        let wat = WasmCompiler.compile source |> TestHelpers.unwrap
+        Assert.Contains("call $f", wat)
+
+        let failing =
+            "using package testing; from testing import *; fn main() { fail(\"boom\"); }"
+
+        let failingWat = WasmCompiler.compile failing |> TestHelpers.unwrap
+        Assert.Contains("\\63\\6f\\6e\\73\\6f\\6c\\65\\5f\\65\\72\\72\\6f\\72", failingWat)
+        Assert.Contains("unreachable", failingWat)
 
     [<Fact>]
     let ``host argument types are validated`` () =
