@@ -1,5 +1,6 @@
 namespace Yenscript.Core.Tests
 
+open System.Threading
 open Xunit
 open Yenscript.Core
 
@@ -98,3 +99,94 @@ module LimitTests =
         match compile "fn main() {}" with
         | Ok _ -> ()
         | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``host source budget is enforced and can be raised`` () =
+        let source = "fn main() {}" + String.replicate 64 " "
+
+        let small =
+            { CompileBudgets.Default with
+                MaxSourceBytes = 16 }
+
+        let large =
+            { CompileBudgets.Default with
+                MaxSourceBytes = 4096 }
+
+        match WasmCompiler.compileWithBudgets small source with
+        | Error [ diagnostic ] ->
+            Assert.Equal("E206", diagnostic.Code)
+            Assert.Contains("limit of 16", diagnostic.Message)
+        | Error diagnostics -> failwithf "Expected one diagnostic, got %A" diagnostics
+        | Ok _ -> failwith "Expected the source budget to reject the input"
+
+        match WasmCompiler.compileWithBudgets large source with
+        | Ok _ -> ()
+        | Error diagnostics -> failwithf "%A" diagnostics
+
+    [<Fact>]
+    let ``host package budget is enforced`` () =
+        let package = "package p; version \"1.0.0\"; fn value(): int { return 1; }"
+
+        let source =
+            "using package p; from p import value; fn main() { const x: int = value(); }"
+
+        let budgets =
+            { CompileBudgets.Default with
+                MaxPackageBytes = 16 }
+
+        match
+            WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug
+                budgets
+                (Map.ofList [ "p", package ])
+                Map.empty
+                Map.empty
+                source
+                ignore
+        with
+        | Error [ diagnostic ] ->
+            Assert.Equal("E206", diagnostic.Code)
+            Assert.Contains("limit of 16", diagnostic.Message)
+        | Error diagnostics -> failwithf "Expected one diagnostic, got %A" diagnostics
+        | Ok _ -> failwith "Expected the package budget to reject the input"
+
+    [<Fact>]
+    let ``host generic-specialization budget is enforced`` () =
+        let source =
+            "fn identity<T>(value: T): T { return value; } fn main() { const a: int = identity::<int>(1); const b: string = identity::<string>(\"x\"); }"
+
+        let budgets =
+            { CompileBudgets.Default with
+                MaxGenericSpecializations = 1 }
+
+        match WasmCompiler.compileWithBudgets budgets source with
+        | Error [ diagnostic ] ->
+            Assert.Equal("E206", diagnostic.Code)
+            Assert.Contains("limit of 1", diagnostic.Message)
+        | Error diagnostics -> failwithf "Expected one diagnostic, got %A" diagnostics
+        | Ok _ -> failwith "Expected the generic budget to reject the input"
+
+    [<Fact>]
+    let ``pre-cancelled host token aborts the frontend`` () =
+        use cancellation = new CancellationTokenSource()
+        cancellation.Cancel()
+        let budgets = CompileBudgets.Default.WithCancellation(cancellation.Token)
+
+        Assert.Throws<System.OperationCanceledException>(fun () ->
+            WasmCompiler.compileWithBudgets budgets "fn main() {}" |> ignore)
+
+    [<Fact>]
+    let ``cancellation during a reported stage aborts lowering`` () =
+        use cancellation = new CancellationTokenSource()
+        let budgets = CompileBudgets.Default.WithCancellation(cancellation.Token)
+
+        Assert.Throws<System.OperationCanceledException>(fun () ->
+            WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug
+                budgets
+                Map.empty
+                Map.empty
+                Map.empty
+                "fn main() {}"
+                (fun stage ->
+                    if stage = "lower" then
+                        cancellation.Cancel())
+            |> ignore)

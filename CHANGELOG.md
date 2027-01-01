@@ -85,6 +85,20 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Expression-level source spans and debugger variable metadata. Source markers now
+  carry start and end positions, metadata mappings include `endLine`/`endColumn`,
+  and metadata version 2 adds additive `functions`, `variables`, and `expressions`
+  records with binary function indices, Wasm local indices, resolved types, and
+  resolved source files. Compile-time folded constants use `localIndex = -1`, and
+  debug records are pruned with unreachable functions.
+- Host-configurable frontend budgets and cancellation through `CompileBudgets`
+  (source bytes, package/module bytes, generic specializations, and a cancellation
+  token). The CLI exposes the three limits on `build` and `check`; budget failures
+  report `E206` and a cancelled compilation reports `E205 Compilation cancelled`.
+  The pure frontend throws `OperationCanceledException` when a token is cancelled.
+- Deterministic malformed-binary tests for the metadata reader: 5,000 byte-mutation
+  and 1,000 random-noise WASM inputs must either succeed or return `IOException`,
+  never leak another exception type.
 - Module-local mutable state: a top-level `.ys` declaration
   `state name: Type = constant;` supports `int`, `uint`, `bool`, and `float`,
   requires a compile-time constant initializer, is private to its module, and

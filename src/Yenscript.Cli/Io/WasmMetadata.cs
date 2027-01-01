@@ -1,24 +1,30 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Yenscript.Core;
 
 namespace Yenscript.Cli.Io;
 
 /// Reads the assembled binary; metadata offsets are never guessed from WAT lines.
 public static class WasmMetadata
 {
-    public sealed record Mapping(int FunctionIndex, int Offset, int FunctionOffset, int Line, int Column, string? File = null);
+    public sealed record Mapping(int FunctionIndex, int Offset, int FunctionOffset, int Line, int Column, int EndLine, int EndColumn, string? File = null);
     public sealed record Export(string Name, int FunctionIndex);
-    public sealed record Document(int Version, string Source, string SourceSha256, string WasmSha256, string OffsetConvention, List<Mapping> Mappings, List<Export> Exports);
+    public sealed record DebugFunction(int FunctionIndex, string Name, string File, int Line, int Column, int EndLine, int EndColumn);
+    public sealed record DebugVariable(int FunctionIndex, string Name, string Kind, int LocalIndex, string Type, string File, int Line, int Column, int EndLine, int EndColumn);
+    public sealed record DebugExpression(int FunctionIndex, string Kind, string File, int Line, int Column, int EndLine, int EndColumn);
+    public sealed record Document(int Version, string Source, string SourceSha256, string WasmSha256, string OffsetConvention, List<Mapping> Mappings, List<Export> Exports, List<DebugFunction> Functions, List<DebugVariable> Variables, List<DebugExpression> Expressions);
+    private sealed record WatMarker(bool IsFile, string Value, int Line = 0, int Column = 0, int EndLine = 0, int EndColumn = 0);
 
     /// Exports owned by the generated ABI; source `export fn` names cannot use them.
     private static readonly HashSet<string> GeneratedExportNames = ["_start", "alloc", "free"];
 
     public static string Create(
         byte[] binary, string wat, string source, string sourceText,
-        IReadOnlyDictionary<string, string>? moduleIdentities = null)
+        IReadOnlyDictionary<string, string>? moduleIdentities = null,
+        WasmDebugInfo? debugInfo = null)
     {
-        try { return CreateChecked(binary, wat, source, sourceText, moduleIdentities); }
+        try { return CreateChecked(binary, wat, source, sourceText, moduleIdentities, debugInfo); }
         catch (Exception error) when (error is IndexOutOfRangeException or OverflowException or ArgumentOutOfRangeException)
         {
             throw new IOException("Malformed WebAssembly while reading instruction metadata", error);
@@ -27,29 +33,44 @@ public static class WasmMetadata
 
     private static string CreateChecked(
         byte[] binary, string wat, string source, string sourceText,
-        IReadOnlyDictionary<string, string>? moduleIdentities)
+        IReadOnlyDictionary<string, string>? moduleIdentities, WasmDebugInfo? debugInfo)
     {
         if (binary.Length < 8 || !binary.AsSpan(0, 8).SequenceEqual(new byte[] { 0, 97, 115, 109, 1, 0, 0, 0 }))
             throw new IOException("Assembler output is not a core WebAssembly v1 module");
-        var markers = new List<(bool IsFile, string Value)>();
+        var markers = new List<WatMarker>();
         foreach (Match match in Regex.Matches(wat, @";; (ysfile|ys):([^\r\n]+)"))
         {
             var value = match.Groups[2].Value;
             if (match.Groups[1].Value == "ysfile")
             {
-                markers.Add((true, value));
+                markers.Add(new(true, value));
             }
             else
             {
                 var parts = value.Split(':');
-                if (parts.Length != 2 || !int.TryParse(parts[0], out var line) || !int.TryParse(parts[1], out var column))
+                if (parts.Length is not (2 or 4)
+                    || !int.TryParse(parts[0], out var line)
+                    || !int.TryParse(parts[1], out var column))
                     throw new IOException("Invalid source marker in WAT");
-                markers.Add((false, line + ":" + column));
+                if (parts.Length == 2)
+                    markers.Add(new(false, value, line, column, line, column));
+                else if (int.TryParse(parts[2], out var endLine) && int.TryParse(parts[3], out var endColumn))
+                    markers.Add(new(false, value, line, column, endLine, endColumn));
+                else
+                    throw new IOException("Invalid source marker in WAT");
             }
         }
 
         var mainFile = Path.GetFullPath(source);
         var mainDirectory = Path.GetDirectoryName(mainFile)!;
+        string ResolveFile(string reference) =>
+            reference == "\u0000main"
+                ? mainFile
+                : moduleIdentities != null && moduleIdentities.TryGetValue(reference, out var identity)
+                    ? Path.GetFullPath(identity)
+                    : Path.IsPathRooted(reference)
+                        ? Path.GetFullPath(reference)
+                        : Path.GetFullPath(Path.Combine(mainDirectory, reference));
         var mappings = new List<Mapping>();
         var exports = new List<Export>();
         var cursor = 8;
@@ -130,7 +151,7 @@ public static class WasmMetadata
                     if (bodyEnd > end) throw new IOException("Truncated function body");
                     var locals = Uleb();
                     for (var i = 0; i < locals; i++) { Uleb(); cursor++; }
-                    (int Line, int Column)? active = null;
+                    (int Line, int Column, int EndLine, int EndColumn)? active = null;
                     var activeFile = mainFile;
                     while (cursor < bodyEnd)
                     {
@@ -144,22 +165,15 @@ public static class WasmMetadata
                             if (marker.IsFile)
                             {
                                 var reference = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(marker.Value));
-                                activeFile = reference == "\u0000main"
-                                    ? mainFile
-                                    : moduleIdentities != null && moduleIdentities.TryGetValue(reference, out var identity)
-                                        ? Path.GetFullPath(identity)
-                                        : Path.IsPathRooted(reference)
-                                            ? Path.GetFullPath(reference)
-                                            : Path.GetFullPath(Path.Combine(mainDirectory, reference));
+                                activeFile = ResolveFile(reference);
                             }
                             else
                             {
-                                var parts = marker.Value.Split(':');
-                                active = (int.Parse(parts[0]), int.Parse(parts[1]));
+                                active = (marker.Line, marker.Column, marker.EndLine, marker.EndColumn);
                             }
                         }
                         if (active is { } position)
-                            mappings.Add(new(f + importedFunctions, offset, offset - bodyStart, position.Line, position.Column, activeFile));
+                            mappings.Add(new(f + importedFunctions, offset, offset - bodyStart, position.Line, position.Column, position.EndLine, position.EndColumn, activeFile));
                         switch (opcode)
                         {
                             case 0x02: case 0x03: case 0x04: SkipLeb(); break;
@@ -212,10 +226,38 @@ public static class WasmMetadata
             cursor = end;
         }
         if (markerIndex != markers.Count) throw new IOException("WASM source markers do not match WAT");
+        var debugFunctions = new List<DebugFunction>();
+        var debugVariables = new List<DebugVariable>();
+        var debugExpressions = new List<DebugExpression>();
+        if (debugInfo is not null)
+        {
+            foreach (var functionInfo in debugInfo.Functions)
+            {
+                var file = ResolveFile(functionInfo.DebugSpan.FileReference);
+                var span = functionInfo.DebugSpan;
+                debugFunctions.Add(new(functionInfo.DebugFunctionIndex, functionInfo.DebugName, file,
+                    span.StartLine, span.StartColumn, span.EndLine, span.EndColumn));
+                foreach (var variable in functionInfo.DebugVariables)
+                {
+                    var variableSpan = variable.DebugSpan;
+                    debugVariables.Add(new(variable.DebugFunctionIndex, variable.DebugName, variable.DebugKind,
+                        variable.DebugLocalIndex, variable.DebugType, ResolveFile(variableSpan.FileReference),
+                        variableSpan.StartLine, variableSpan.StartColumn, variableSpan.EndLine, variableSpan.EndColumn));
+                }
+                foreach (var expression in functionInfo.DebugExpressions)
+                {
+                    var expressionSpan = expression.DebugSpan;
+                    debugExpressions.Add(new(expression.DebugFunctionIndex, expression.DebugKind,
+                        ResolveFile(expressionSpan.FileReference), expressionSpan.StartLine, expressionSpan.StartColumn,
+                        expressionSpan.EndLine, expressionSpan.EndColumn));
+                }
+            }
+        }
         var document = new Document(2, mainFile,
             Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sourceText))).ToLowerInvariant(),
             Convert.ToHexString(SHA256.HashData(binary)).ToLowerInvariant(),
-            "absolute-byte-offset-and-function-body-relative-offset", mappings, exports);
+            "absolute-byte-offset-and-function-body-relative-offset", mappings, exports,
+            debugFunctions, debugVariables, debugExpressions);
         return JsonSerializer.Serialize(document, MetadataJsonContext.Default.Document);
     }
 }

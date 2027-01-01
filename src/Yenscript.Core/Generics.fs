@@ -124,10 +124,14 @@ module Generics =
     /// Specializes every generic function and record reachable from the source
     /// declarations. Declarations that are never instantiated are discarded.
     let private monomorphizeCore
+        (budgets: CompileBudgets)
         (packages: Map<string, WasmPackage>)
         (mainSyntax: CompilationUnit)
         : Result<Map<string, WasmPackage> * CompilationUnit, Diagnostic list> =
         let mainKey = "@main"
+
+        let checkCancellation () =
+            budgets.CancellationToken.ThrowIfCancellationRequested()
 
         let fail code message position =
             raise (GenericError [ error code message position ])
@@ -295,6 +299,7 @@ module Generics =
                     enqueue reference
 
             while pending.Count > 0 do
+                checkCancellation ()
                 let aliases, imports = buildContext (syntaxFor (pending.Dequeue()))
 
                 for KeyValue(reference, _) in imports do
@@ -313,6 +318,8 @@ module Generics =
             |> List.filter (fun (reference, _) -> activeReferences.Contains reference)
 
         for reference, package in activePackages do
+            checkCancellation ()
+
             match package.Module with
             | Some moduleInfo ->
                 let aliases, imports = buildContext moduleInfo.Syntax
@@ -399,9 +406,11 @@ module Generics =
         let functionSpecs = Dictionary<string, string>(StringComparer.Ordinal)
         let mutable nextSpecialization = 1
         let mutable specializationCount = 0
-        let maxSpecializations = 512
+        let maxSpecializations = max 0 budgets.MaxGenericSpecializations
 
         let addGenerated owner declaration =
+            checkCancellation ()
+
             let list =
                 match generated.TryGetValue owner with
                 | true, list -> list
@@ -1090,6 +1099,7 @@ module Generics =
             | _ -> []
 
         let rewriteSyntax key (syntax: CompilationUnit) =
+            checkCancellation ()
             let unit = unitOf key
 
             let members =
@@ -1227,11 +1237,12 @@ module Generics =
         Ok(rewrittenPackages, rewrittenMain)
 
     let monomorphize
+        (budgets: CompileBudgets)
         (packages: Map<string, WasmPackage>)
         (mainSyntax: CompilationUnit)
         : Result<Map<string, WasmPackage> * CompilationUnit, Diagnostic list> =
         try
-            monomorphizeCore packages mainSyntax
+            monomorphizeCore budgets packages mainSyntax
         with
         | GenericError diagnostics -> Error diagnostics
         | NoGenericDeclarations packages -> Ok(packages, mainSyntax)

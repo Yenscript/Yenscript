@@ -17,8 +17,8 @@ module WasmCompilerTests =
 
     let private normalizedWat (wat: string) =
         wat.Replace("\r\n", "\n")
-        |> fun text -> Regex.Replace(text, @"(?m)^[ \t]*nop ;; ys:\d+:\d+[ \t]*\n?", "")
-        |> fun text -> Regex.Replace(text, @";; ys:\d+:\d+", "")
+        |> fun text -> Regex.Replace(text, @"(?m)^[ \t]*nop ;; ys:\d+:\d+(?::\d+:\d+)?[ \t]*\n?", "")
+        |> fun text -> Regex.Replace(text, @";; ys:\d+:\d+(?::\d+:\d+)?", "")
 
     [<Theory>]
     [<InlineData("export fn add(left: int, right: int): int { return left + right; } fn main() {}")>]

@@ -1822,7 +1822,7 @@ function body, and code generation does not start while any diagnostic is presen
 | `E202` | More than one `main` function |
 | `E203` | `main` has parameters or a non-void result |
 | `E204` | Unsupported operator or statement in the current backend |
-| `E205` | CLI assembler/filesystem/metadata error |
+| `E205` | CLI assembler/filesystem/metadata error, or compilation cancelled |
 | `E206` | Source, package, or nesting resource limit exceeded |
 | `E207` | Reserved or invalid export name |
 | `E208` | `break` or `continue` outside a loop |
@@ -1842,11 +1842,13 @@ function body, and code generation does not start while any diagnostic is presen
 | `E224` | A `GetView` reference is used after `Append`/`Resize` on its table |
 | `E225` | An unused `result<T, E>` value is discarded, or `??` is applied to a `result<T, E>` |
 
-Source positions are one-based. Metadata maps runtime instructions to statement starts,
-not individual expressions; native/runtime helper traps may have no direct mapping, in
-which case use the closest mapped caller frame. Errors inside package functions name the
-package and its line/column in the message; the diagnostic position is reported at
-`1:1` of the main source.
+Source positions are one-based. Instruction metadata maps runtime instructions to
+statement spans rather than individual expressions; expression-level spans and local
+variable/parameter/constant records are available in the additive debug metadata.
+Native/runtime helper traps may have no direct mapping, in which case use the closest
+mapped caller frame. Errors inside package functions name the package and its
+line/column in the message; the diagnostic position is reported at `1:1` of the main
+source.
 
 ## Limits and unsupported features
 
@@ -1854,8 +1856,10 @@ Nesting is limited to 256 levels in the parser; recursive lowering has a lower
 guard of 32 because its frames are larger. Deeply nested parentheses, blocks, call
 arguments, table literals, and `table<...>` types produce `E020`; an expression tree
 that is deep without syntactically nested delimiters (for example a chain of
-hundreds of `+` operators) produces `E206`. A source file may not exceed 4 MiB, and
-host-supplied package text may not exceed 16 MiB in total (`E206`).
+hundreds of `+` operators) produces `E206`. Default frontend budgets allow a 4 MiB
+source file, 16 MiB of host-supplied package text in total, and 512 generated generic
+specializations (`E206`). Hosts can configure these limits through `CompileBudgets`;
+the CLI exposes them as build/check flags.
 
 Not implemented in the language or current built-in packages:
 

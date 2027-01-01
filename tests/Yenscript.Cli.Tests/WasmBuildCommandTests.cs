@@ -311,4 +311,73 @@ public sealed class WasmBuildCommandTests
         Assert.NotEmpty(gutterLines);
         Assert.Single(gutterLines.Select(line => line.IndexOf('|')).Distinct());
     }
+
+    [Fact]
+    public async Task BuildEmitsExpressionAndVariableDebugMetadata()
+    {
+        using var dir = new TestDirectory();
+        var source = dir.Write("main.ys",
+            "fn add(a: int, b: int): int { return a + b; } fn main() { var value: int = add(2, 3); value = value + 1; }");
+        var output = Path.Combine(dir.Root, "main.wasm");
+        var errors = new StringWriter();
+
+        Assert.Equal(0, await WasmBuildCommand.RunAsync(source, output, null, errors, CancellationToken.None));
+        Assert.Empty(errors.ToString());
+
+        using var metadata = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(output, ".meta.json")));
+        var root = metadata.RootElement;
+        Assert.True(root.GetProperty("functions").GetArrayLength() > 0);
+
+        var variable = root.GetProperty("variables").EnumerateArray()
+            .First(entry => entry.GetProperty("name").GetString() == "value");
+        Assert.Equal("variable", variable.GetProperty("kind").GetString());
+        Assert.True(variable.GetProperty("localIndex").GetInt32() >= 0);
+        Assert.Equal("int", variable.GetProperty("type").GetString());
+        Assert.True(variable.GetProperty("endColumn").GetInt32() >= variable.GetProperty("column").GetInt32());
+
+        var expression = root.GetProperty("expressions").EnumerateArray()
+            .First(entry => entry.GetProperty("kind").GetString() == "binary");
+        Assert.True(expression.GetProperty("endColumn").GetInt32() > expression.GetProperty("column").GetInt32());
+
+        var mapping = root.GetProperty("mappings")[0];
+        Assert.True(mapping.TryGetProperty("endLine", out _));
+        Assert.True(mapping.TryGetProperty("endColumn", out _));
+
+        var mappingIndices = root.GetProperty("mappings").EnumerateArray()
+            .Select(entry => entry.GetProperty("functionIndex").GetInt32()).ToHashSet();
+        Assert.All(root.GetProperty("functions").EnumerateArray(),
+            entry => Assert.Contains(entry.GetProperty("functionIndex").GetInt32(), mappingIndices));
+        Assert.All(root.GetProperty("variables").EnumerateArray(),
+            entry => Assert.Contains(entry.GetProperty("functionIndex").GetInt32(), mappingIndices));
+        Assert.All(root.GetProperty("expressions").EnumerateArray(),
+            entry => Assert.Contains(entry.GetProperty("functionIndex").GetInt32(), mappingIndices));
+    }
+
+    [Fact]
+    public void MetadataReadsMarkerEndPositions()
+    {
+        byte[] binary = [0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 5, 1, 3, 0, 1, 11];
+        using var metadata = JsonDocument.Parse(
+            WasmMetadata.Create(binary, "nop ;; ys:4:7:5:9", "main.ys", "fn main() {}"));
+        var mapping = metadata.RootElement.GetProperty("mappings")[0];
+        Assert.Equal(4, mapping.GetProperty("line").GetInt32());
+        Assert.Equal(7, mapping.GetProperty("column").GetInt32());
+        Assert.Equal(5, mapping.GetProperty("endLine").GetInt32());
+        Assert.Equal(9, mapping.GetProperty("endColumn").GetInt32());
+    }
+
+    [Fact]
+    public async Task BuildReportsCancellation()
+    {
+        using var dir = new TestDirectory();
+        var source = dir.Write("main.ys", "fn main() {}");
+        var output = Path.Combine(dir.Root, "main.wasm");
+        var errors = new StringWriter();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.Equal(1, await WasmBuildCommand.RunAsync(source, output, null, errors, cancellation.Token));
+        Assert.Contains("Compilation cancelled", errors.ToString());
+        Assert.False(File.Exists(output));
+    }
 }

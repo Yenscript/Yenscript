@@ -196,7 +196,7 @@ module WasmIrTests =
         )
 
         for p in markers do
-            Assert.True(p.Line > 0 && p.Column > 0)
+            Assert.True(p.Start.Line > 0 && p.Start.Column > 0)
 
         for fn in ir.Functions do
             checkFunction ir fn
@@ -253,7 +253,8 @@ module WasmIrTests =
               Globals = []
               MemoryPages = 1
               AutomaticOwnership = false
-              Warnings = [] }
+              Warnings = []
+              Debug = DebugInfo.empty }
 
     [<Theory>]
     [<InlineData("add", "i32.add", "f32.add")>]
@@ -384,7 +385,8 @@ module WasmIrTests =
                   Globals = []
                   MemoryPages = 1
                   AutomaticOwnership = false
-                  Warnings = [] }
+                  Warnings = []
+                  Debug = DebugInfo.empty }
 
         Assert.Contains("(func $host0 (param f32) (result f32))", wat)
         Assert.Contains("(func $h0 (param f32) (result f32)", wat)

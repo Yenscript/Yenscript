@@ -33,7 +33,9 @@ public static class WasmBuildCommand
         string source,
         TextWriter stderr,
         TextWriter? progress = null,
-        bool showCascades = true)
+        bool showCascades = true,
+        CancellationToken cancellationToken = default,
+        CompileBudgets? budgets = null)
     {
         var stages = new StageProgress(progress, 6);
         try
@@ -46,9 +48,10 @@ public static class WasmBuildCommand
             var sources = Io.WasmPackageLoader.LoadWithModules(source, text);
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
+            var limits = (budgets ?? CompileBudgets.Default).WithCancellation(cancellationToken);
             var compiled =
-                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarnings(
-                    sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug(
+                    limits, sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (!compiled.IsError)
             {
                 foreach (var diagnostic in compiled.ResultValue.Item2)
@@ -61,6 +64,10 @@ public static class WasmBuildCommand
         {
             RenderDiagnostics(stderr, error.PackagePath, error.PackageText, error.Diagnostics, showCascades);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stderr.WriteLine("error[E205]: Compilation cancelled");
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             stderr.WriteLine("error[E205]: " + error.Message);
@@ -70,7 +77,7 @@ public static class WasmBuildCommand
 
     public static async Task<int> RunAsync(string source, string output, string? assembler,
         TextWriter stderr, CancellationToken cancellationToken, TextWriter? progress = null,
-        bool showCascades = true)
+        bool showCascades = true, CompileBudgets? budgets = null)
     {
         var stages = new StageProgress(progress, 8);
         string? temporary = null;
@@ -87,9 +94,10 @@ public static class WasmBuildCommand
             var sources = Io.WasmPackageLoader.LoadWithModules(source, text);
             var report = Microsoft.FSharp.Core.FuncConvert.ToFSharpFunc<string>(
                 stage => ReportCoreStage(stages, stage));
+            var limits = (budgets ?? CompileBudgets.Default).WithCancellation(cancellationToken);
             var compiled =
-                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarnings(
-                    sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
+                Core.WasmCompiler.compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug(
+                    limits, sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (compiled.IsError)
             {
                 RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades);
@@ -135,7 +143,8 @@ public static class WasmBuildCommand
             var bytes = await File.ReadAllBytesAsync(temporary + ".wasm", cancellationToken);
             stages.Start("write artifacts");
             var moduleIdentities = sources.ModuleIdentities.ToDictionary(pair => pair.Key, pair => pair.Value);
-            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue.Item1, source, text, moduleIdentities);
+            var metadata = Io.WasmMetadata.Create(bytes, compiled.ResultValue.Item1, source, text, moduleIdentities,
+                compiled.ResultValue.Item3);
             await File.WriteAllTextAsync(temporary + ".meta.json", metadata, cancellationToken);
             // Assemble and validate metadata before touching any previous output.
             File.Move(temporary + ".wasm", destination, overwrite: true);

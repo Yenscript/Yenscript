@@ -72,7 +72,7 @@ type WasmGlobal =
       Initial: WasmConstant }
 
 type WasmInstruction =
-    | SourcePoint of Position
+    | SourcePoint of SourceSpan
     /// Marks the source file for subsequent `SourcePoint` instructions in a function.
     | SourceFile of string
     | Constant of WasmConstant
@@ -181,4 +181,5 @@ type WasmModule =
       Globals: WasmGlobal list
       MemoryPages: int
       AutomaticOwnership: bool
-      Warnings: Diagnostic list }
+      Warnings: Diagnostic list
+      Debug: WasmDebugInfo }

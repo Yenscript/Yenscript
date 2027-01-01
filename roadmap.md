@@ -155,10 +155,10 @@ managed record/variant types at compile time with `E028`.
 - [x] Linear-time statement lowering and a large-function regression test.
 - [x] Resolved source-type union (`Ty`) with pinned diagnostic formatting.
 - [x] Staged lowering and multi-diagnostic reporting across functions, signatures, hosts, and package manifests.
-- [ ] Expression-level source spans and debugger-oriented variable metadata.
+- [x] Expression-level source spans and debugger-oriented variable metadata.
 - [x] Stronger bounds for deeply nested syntax, source size, and very large dependency graphs.
-- [ ] Host-configurable compilation budgets and cancellation in the pure frontend.
-- [ ] Exhaustive malformed-binary fuzzing for metadata reader.
+- [x] Host-configurable compilation budgets and cancellation in the pure frontend.
+- [x] Exhaustive malformed-binary fuzzing for metadata reader.
 - [ ] Coalescing/splitting allocator blocks.
 - [ ] Consider GC only with an explicit ownership and host interoperability design.
 - [ ] More precise expected-type propagation for mixed nested empty table literals.

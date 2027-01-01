@@ -246,10 +246,23 @@ checked UTF-8 ranges, no WASI filesystem/network grants, and source-map reportin
   "offsetConvention": "absolute-byte-offset-and-function-body-relative-offset",
   "mappings": [
     { "functionIndex": 7, "offset": 400, "functionOffset": 8, "line": 2, "column": 5,
-      "file": "/absolute/path/main.ys" }
+      "endLine": 2, "endColumn": 24, "file": "/absolute/path/main.ys" }
   ],
   "exports": [
     { "name": "add", "functionIndex": 30 }
+  ],
+  "functions": [
+    { "functionIndex": 7, "name": "main", "file": "/absolute/path/main.ys",
+      "line": 1, "column": 1, "endLine": 5, "endColumn": 2 }
+  ],
+  "variables": [
+    { "functionIndex": 7, "name": "value", "kind": "variable", "localIndex": 0,
+      "type": "int", "file": "/absolute/path/main.ys", "line": 2, "column": 5,
+      "endLine": 2, "endColumn": 20 }
+  ],
+  "expressions": [
+    { "functionIndex": 7, "kind": "binary", "file": "/absolute/path/main.ys",
+      "line": 2, "column": 15, "endLine": 2, "endColumn": 22 }
   ]
 }
 ```
@@ -263,8 +276,23 @@ additive within metadata version 2, so readers that ignore it remain compatible.
 
 Offsets are read from the **actual assembled code section**. The compiler emits
 non-optimizing nop markers for statement starts; WABT's ordinary assembly preserves
-them. Metadata generation checks marker counts and decodes instruction boundaries.
-Do not strip/optimize/rewrite the binary without regenerating maps.
+them. Each marker carries both ends of the statement span
+(`nop ;; ys:startLine:startColumn:endLine:endColumn`), so mappings now include
+`endLine` and `endColumn` alongside `line` and `column`. Metadata generation checks
+marker counts and decodes instruction boundaries. Do not
+strip/optimize/rewrite the binary without regenerating maps.
+
+`functions`, `variables`, and `expressions` are additive debug records within
+metadata version 2. `functions` includes each lowered, reachable function's name
+and body span. `variables` lists parameters, local variables, constants, and loop
+variables with their Wasm `localIndex`, resolved source type, and declaration span;
+`kind` is one of `parameter`, `variable`, `constant`, or `loop`. Constants folded at
+compile time have no runtime local and use `localIndex = -1`. `expressions` records
+expression-level spans and kinds (such as `call`, `binary`, or `name`) for nested
+expressions, with each entry referring to its containing debug function. All four
+collections share the binary `functionIndex` space described above. `file` is
+resolved to the main source path or an imported module path; debug entries are
+filtered together with unreachable functions.
 
 Mappings from imported `.ys` module bodies carry their own absolute `file` path;
 main-file mappings also include `file`. Module statements are mapped even though
@@ -280,10 +308,11 @@ built-in packages.
 `offset` is absolute from the start of the `.wasm` file; `functionOffset` is relative
 to the beginning of the function body, including local declarations. Function index
 includes imported functions. Match the conventions of your runtime's stack frames.
-Use the binary SHA256 to reject stale metadata. The map is statement-level, not
-expression-level. Internal helper frames have no source location: walk caller frames
-until a mapped instruction is found. Source paths are local paths; do not publish
-metadata containing private paths without considering disclosure.
+Use the binary SHA256 to reject stale metadata. `mappings` remains statement-level;
+use `expressions` when an expression-level range is needed. Internal helper frames
+have no source location: walk caller frames until a mapped instruction is found.
+Source paths are local paths; do not publish metadata containing private paths
+without considering disclosure.
 
 ## Typed compiler IR
 
@@ -377,6 +406,33 @@ packages automatically and rejects host-supplied sources using the same referenc
 with `E212`. A Native AOT publication carries the resources inside the compiler
 executable.
 No new runtime NuGet dependency is forced on embedding applications.
+
+Frontend limits and cancellation are host-configurable through `CompileBudgets`.
+The default budgets are 4 MiB of main source, 16 MiB across packages/modules, and
+512 generated generic specializations. Override them by record update and attach a
+cancellation token:
+
+```fsharp
+let budgets =
+    { CompileBudgets.Default with
+        MaxSourceBytes = 128 * 1024
+        MaxGenericSpecializations = 64 }
+        .WithCancellation(cancellationToken)
+
+match WasmCompiler.compileWithBudgets budgets source with
+| Ok wat -> // assemble and run
+| Error diagnostics -> // E206 for an exceeded budget
+```
+
+`compileWithBudgets` is the convenience entry point; the
+`compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug` API also returns
+the `WasmDebugInfo` used to build metadata. Cancellation is checked at stage
+boundaries, while rewriting generics, and while lowering functions; a cancelled
+operation throws `OperationCanceledException` rather than returning diagnostics.
+The CLI exposes `--max-source-bytes`, `--max-package-bytes`, and
+`--max-generic-specializations` on `build` and `check`; budget failures render as
+`E206`, and cancellation renders as `E205 Compilation cancelled` with a failure exit
+code.
 
 ## Rust / Wasmtime example
 

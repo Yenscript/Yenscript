@@ -99,6 +99,9 @@ Outputs: `hello.wasm`, `hello.wat`, and `hello.meta.json`.
 `check` writes no files and does not invoke `wat2wasm`. Diagnostics include a code and source position.
 Exit codes: 0 for success, 1 for failure. Previous outputs are not replaced until assembly
 and metadata generation succeed. The three output files are not a single atomic transaction.
+`build` and `check` also accept `--max-source-bytes`, `--max-package-bytes`, and
+`--max-generic-specializations`; exceeding a budget reports `E206`, and a cancelled
+host compilation reports `E205 Compilation cancelled`.
 The embedded binary is extracted to a unique temporary directory for the build and removed
 afterwards. `yenscriptc` invokes no other external tools; `wasm-tools` and additional WABT
 utilities are used only by repository tests and CI. See `scripts/install-wabt.py` and the

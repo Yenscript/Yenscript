@@ -20,9 +20,11 @@
     <EmbeddedResource Include="Wasm/aom.ysp" LogicalName="Yenscript.Core.Wasm.aom.ysp" />
     <EmbeddedResource Include="Wasm/aom-auto.ysp" LogicalName="Yenscript.Core.Wasm.aom-auto.ysp" />
     <Compile Include="Diagnostic.fs" />
+    <Compile Include="CompileOptions.fs" />
     <Compile Include="DiagnosticTree.fs" />
     <Compile Include="Lexer.fs" />
     <Compile Include="Ast.fs" />
+    <Compile Include="DebugInfo.fs" />
     <Compile Include="DaoWeaver.fs" />
     <Compile Include="StrictAnalysis.fs" />
     <Compile Include="ScalarReplacement.fs" />

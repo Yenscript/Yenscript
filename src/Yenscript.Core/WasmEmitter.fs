@@ -279,7 +279,15 @@ module WasmEmitter =
         let rec render instructions =
             instructions
             |> List.map (function
-                | SourcePoint p -> "    nop ;; ys:" + string p.Line + ":" + string p.Column
+                | SourcePoint span ->
+                    "    nop ;; ys:"
+                    + string span.Start.Line
+                    + ":"
+                    + string span.Start.Column
+                    + ":"
+                    + string span.End.Line
+                    + ":"
+                    + string span.End.Column
                 | SourceFile reference ->
                     let encoded =
                         System.Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(reference))
@@ -998,3 +1006,36 @@ module WasmEmitter =
         + ")\n"
         + String.concat "\n" segments
         + "\n)\n"
+
+    /// Maps IR-local function indices to binary function indices. The binary
+    /// index space starts with imported functions, followed by every defined
+    /// function in emission order; only user functions carry `$f<index>` labels.
+    let functionIndexRemap (wat: string) : Map<int, int> =
+        let mutable imported = 0
+        let mutable defined = 0
+        let result = System.Collections.Generic.Dictionary<int, int>()
+        let prefix = "  (func $f"
+
+        for line in wat.Split('\n') do
+            if line.StartsWith("  (import ", System.StringComparison.Ordinal) then
+                imported <- imported + 1
+            elif line.StartsWith("  (func ", System.StringComparison.Ordinal) then
+                if line.StartsWith(prefix, System.StringComparison.Ordinal) then
+                    let start = prefix.Length
+                    let mutable finish = start
+
+                    while finish < line.Length && System.Char.IsDigit line.[finish] do
+                        finish <- finish + 1
+
+                    if
+                        finish > start
+                        && (finish = line.Length
+                            || line.[finish] = '_'
+                            || line.[finish] = ' '
+                            || line.[finish] = '(')
+                    then
+                        result.[int (line.Substring(start, finish - start))] <- imported + defined
+
+                defined <- defined + 1
+
+        result |> Seq.map (fun pair -> pair.Key, pair.Value) |> Map.ofSeq

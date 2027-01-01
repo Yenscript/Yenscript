@@ -1800,6 +1800,7 @@ module WasmCompiler =
         emitSourcePoints
         functionIndex
         startOffset
+        (budgets: CompileBudgets)
         (syntax: CompilationUnit)
         (main: FunctionDeclaration)
         =
@@ -1945,6 +1946,18 @@ module WasmCompiler =
             let globalConstNames: Set<string> = globalConsts |> Map.keys |> Set.ofSeq
 
             let allocatedLocals = ResizeArray<WasmLocal>()
+            let debugFile = owner |> Option.defaultValue DebugInfo.mainFileReference
+            let debugVariables = ResizeArray<DebugVariableInfo>()
+
+            let addDebugVariable (name: string) (kind: string) (localIndex: int) (ty: Ty) (span: SourceSpan) =
+                debugVariables.Add(
+                    { DebugFunctionIndex = functionIndex
+                      DebugName = name
+                      DebugKind = kind
+                      DebugLocalIndex = localIndex
+                      DebugType = format ty
+                      DebugSpan = DebugInfo.spanOf debugFile span }
+                )
 
             // Bounds the recursive lowering stages. The parser already rejects
             // over-deep syntax; this also covers ASTs that are deep without
@@ -1952,6 +1965,7 @@ module WasmCompiler =
             let nestDepth = ref 0
 
             let enter position =
+                budgets.CancellationToken.ThrowIfCancellationRequested()
                 nestDepth.Value <- nestDepth.Value + 1
 
                 // Lowering frames are larger than parser frames; the effective
@@ -11745,7 +11759,7 @@ module WasmCompiler =
 
                     let marker =
                         if emitSourcePoints then
-                            [ SourcePoint statement.Span.Start ]
+                            [ SourcePoint statement.Span ]
                         else
                             []
 
@@ -12194,7 +12208,7 @@ module WasmCompiler =
                         | Some index ->
                             bodyOffset,
                             (if emitSourcePoints then
-                                 [ SourcePoint increment.Span.Start ]
+                                 [ SourcePoint increment.Span ]
                              else
                                  [])
                             @ [ LocalGet index; i32 1; Numeric(ValType.I32, NumericOp.Add); LocalSet index ],
@@ -12263,6 +12277,8 @@ module WasmCompiler =
 
                     let counterLocal = allocateLocal ValType.I32
                     let endLocal = allocateLocal ValType.I32
+
+                    addDebugVariable name "loop" counterLocal.Index startType statement.Span
 
                     let conditionCode =
                         [ LocalGet counterLocal
@@ -12619,6 +12635,9 @@ module WasmCompiler =
 
                     let index = allocateLocal (storageType t)
 
+                    if not (n.StartsWith("__ys_", System.StringComparison.Ordinal)) then
+                        addDebugVariable n "variable" index.Index t statement.Span
+
                     if automatic && isManaged t then
                         addManagedLocal index t
 
@@ -12788,6 +12807,10 @@ module WasmCompiler =
 
                     match scalarized with
                     | Some(nextLocals, valueCode) ->
+                        if not (n.StartsWith("__ys_", System.StringComparison.Ordinal)) then
+                            let local, _ = Map.find n nextLocals
+                            addDebugVariable n "constant" local.Index t statement.Span
+
                         constNames.Add n
                         knownConsts.Value <- Map.remove n knownConsts.Value
                         nextLocals, offset, code @ valueCode, data
@@ -12802,6 +12825,10 @@ module WasmCompiler =
 
                             constNames.Add n
                             knownConsts.Value <- Map.add n cv knownConsts.Value
+
+                            if not (n.StartsWith("__ys_", System.StringComparison.Ordinal)) then
+                                addDebugVariable n "constant" -1 t statement.Span
+
                             locals, offset, code, data
                         | None ->
                             let viewValue =
@@ -12909,6 +12936,10 @@ module WasmCompiler =
 
                             constNames.Add n
                             knownConsts.Value <- Map.remove n knownConsts.Value
+
+                            if not (n.StartsWith("__ys_", System.StringComparison.Ordinal)) then
+                                addDebugVariable n "constant" index.Index t statement.Span
+
                             Map.add n (index, t) locals, offset, code @ value @ [ LocalSet index ], data
                 | CompoundAssignment({ Kind = Name n }, "+", rhs) when
                     (match Map.tryFind n locals with
@@ -13946,6 +13977,10 @@ module WasmCompiler =
                          typ))
                     |> Map.ofList
 
+                for parameter in main.Parameters do
+                    let local, typ = parameters.[parameter.Name]
+                    addDebugVariable parameter.Name "parameter" local.Index typ parameter.Span
+
                 for s in main.Body do
                     match s.Kind with
                     | Variable(n, _, _) when Map.containsKey n parameters ->
@@ -14195,6 +14230,13 @@ module WasmCompiler =
                     else
                         code @ [ Unreachable ]
 
+                let debugFunction =
+                    { DebugFunctionIndex = functionIndex
+                      DebugName = main.Name
+                      DebugSpan = DebugInfo.spanOf debugFile main.Span
+                      DebugVariables = debugVariables.ToArray()
+                      DebugExpressions = DebugInfo.collectExpressions debugFile functionIndex main.Body }
+
                 Ok(
                     { Index = functionIndex
                       Name = main.Name
@@ -14205,7 +14247,8 @@ module WasmCompiler =
                       Body = body
                       Locals = List.ofSeq allocatedLocals },
                     max offset stringOffset.Value,
-                    data @ List.ofSeq stringData
+                    data @ List.ofSeq stringData,
+                    debugFunction
                 )
             with CompilationErrors diagnostics ->
                 let diagnostics =
@@ -14717,16 +14760,26 @@ module WasmCompiler =
         { moduleFile with
             Hosts = hosts
             Functions = functions
-            Data = data }
+            Data = data
+            Debug =
+                { Functions =
+                    moduleFile.Debug.Functions
+                    |> Array.filter (fun functionInfo -> Set.contains functionInfo.DebugFunctionIndex liveFunctions) } }
 
     /// Stage 4: lower every function body. Functions are lowered independently,
     /// so a type error in one body does not hide errors in the others.
     let private lowerPackages
+        (budgets: CompileBudgets)
         (packages: Map<string, WasmPackage>)
         source
         (report: string -> unit)
         (optimization: YenForge.ForgeOptions)
         : Result<WasmModule, Diagnostic list> =
+        let checkCancellation () =
+            budgets.CancellationToken.ThrowIfCancellationRequested()
+
+        checkCancellation ()
+
         let validateSyntaxNesting (syntax: CompilationUnit) =
             let syntaxes =
                 syntax
@@ -14744,11 +14797,13 @@ module WasmCompiler =
 
         Parser.parse source
         |> Result.bind (fun syntax ->
+            checkCancellation ()
             validateSyntaxNesting syntax
 
-            match Generics.monomorphize packages syntax with
+            match Generics.monomorphize budgets packages syntax with
             | Error diagnostics -> Error diagnostics
             | Ok(packages, syntax) ->
+                checkCancellation ()
                 let mode = ownershipMode syntax
 
                 let moduleSyntaxes =
@@ -14920,6 +14975,7 @@ module WasmCompiler =
                                             report "lower"
                                             let entry, _, _ = signatureMap.["main"]
                                             let loweredFunctions = ResizeArray<WasmFunction>()
+                                            let loweredDebug = ResizeArray<DebugFunctionInfo>()
                                             let loweredData = ResizeArray<WasmData>()
                                             let diagnostics = ResizeArray<Diagnostic>()
                                             stateDiagnostics |> Seq.iter diagnostics.Add
@@ -14927,6 +14983,8 @@ module WasmCompiler =
 
                                             functions
                                             |> List.iteri (fun index f ->
+                                                checkCancellation ()
+
                                                 try
                                                     match
                                                         lowerFunction
@@ -14944,11 +15002,13 @@ module WasmCompiler =
                                                             true
                                                             index
                                                             offset
+                                                            budgets
                                                             effectiveSyntax
                                                             f
                                                     with
-                                                    | Ok(fn, nextOffset, nextData) ->
+                                                    | Ok(fn, nextOffset, nextData, debugFunction) ->
                                                         loweredFunctions.Add fn
+                                                        loweredDebug.Add debugFunction
                                                         loweredData.AddRange nextData
                                                         offset <- nextOffset
                                                     | Error errors -> diagnostics.AddRange errors
@@ -14960,6 +15020,7 @@ module WasmCompiler =
                                             |> List.collect (fun (reference, package) ->
                                                 package.UserFunctions |> List.map (fun f -> reference, f))
                                             |> List.iter (fun (reference, f) ->
+                                                checkCancellation ()
                                                 let call, _, _ = packageSignatures.[(reference, f.Name)]
                                                 let package = packages.[reference]
 
@@ -15015,11 +15076,13 @@ module WasmCompiler =
                                                             package.Module.IsSome
                                                             call.Index
                                                             offset
+                                                            budgets
                                                             packageSyntax
                                                             f
                                                     with
-                                                    | Ok(fn, nextOffset, nextData) ->
+                                                    | Ok(fn, nextOffset, nextData, debugFunction) ->
                                                         loweredFunctions.Add fn
+                                                        loweredDebug.Add debugFunction
                                                         loweredData.AddRange nextData
                                                         offset <- nextOffset
                                                     | Error errors -> diagnostics.AddRange errors
@@ -15062,7 +15125,8 @@ module WasmCompiler =
                                                         allModes
                                                         |> List.exists (fun unitMode ->
                                                             unitMode = AutomaticOwnership)
-                                                      Warnings = [] }
+                                                      Warnings = []
+                                                      Debug = { Functions = loweredDebug.ToArray() } }
 
                                                 let pruned = pruneUnreachable moduleFile
 
@@ -15088,6 +15152,7 @@ module WasmCompiler =
     /// Package sources are keyed by the exact source import reference.
     /// The host resolves paths and dependencies; the compiler validates their manifests.
     let private lowerUnchecked
+        (budgets: CompileBudgets)
         (sources: Map<string, string>)
         (modules: Map<string, string>)
         (identities: Map<string, string>)
@@ -15296,18 +15361,12 @@ module WasmCompiler =
                     Error diagnostics
                 else
                     try
-                        lowerPackages packages source report optimization
+                        lowerPackages budgets packages source report optimization
                     with CompilationErrors diagnostics ->
                         Error diagnostics)
 
-    /// Resource limits for untrusted input. They are checked before parsing so
-    /// that oversized sources cannot force unbounded work. The values are
-    /// generous for handwritten programs; generated code should be split into
-    /// several functions instead of growing one function indefinitely.
-    let private MaxSourceBytes = 4 * 1024 * 1024
-    let private MaxPackageBytes = 16 * 1024 * 1024
-
     let private lowerWithPackagesCore
+        (budgets: CompileBudgets)
         (sources: Map<string, string>)
         (modules: Map<string, string>)
         (identities: Map<string, string>)
@@ -15315,6 +15374,7 @@ module WasmCompiler =
         (report: string -> unit)
         (optimization: YenForge.ForgeOptions)
         =
+        budgets.CancellationToken.ThrowIfCancellationRequested()
         let sourceBytes = Encoding.UTF8.GetByteCount(source: string)
 
         let packageBytes =
@@ -15323,30 +15383,32 @@ module WasmCompiler =
             + (modules
                |> Map.fold (fun total _ (text: string) -> total + Encoding.UTF8.GetByteCount text) 0)
 
-        if sourceBytes > MaxSourceBytes then
+        if sourceBytes > budgets.MaxSourceBytes then
             failure
                 "E206"
-                ("Source file exceeds the limit of " + string MaxSourceBytes + " UTF-8 bytes")
+                ("Source file exceeds the limit of "
+                 + string budgets.MaxSourceBytes
+                 + " UTF-8 bytes")
                 { Line = 1; Column = 1 }
-        elif packageBytes > MaxPackageBytes then
+        elif packageBytes > budgets.MaxPackageBytes then
             failure
                 "E206"
                 ("Package and module sources exceed the limit of "
-                 + string MaxPackageBytes
+                 + string budgets.MaxPackageBytes
                  + " UTF-8 bytes in total")
                 { Line = 1; Column = 1 }
         else
-            lowerUnchecked sources modules identities source report optimization
+            lowerUnchecked budgets sources modules identities source report optimization
 
     let lowerWithPackages (sources: Map<string, string>) source =
-        lowerWithPackagesCore sources Map.empty Map.empty source ignore YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources Map.empty Map.empty source ignore YenForge.defaultOptions
 
     /// Same as lowerWithPackages, reporting the frontend stage names as they start.
     let lowerWithPackagesProgress (sources: Map<string, string>) source report =
-        lowerWithPackagesCore sources Map.empty Map.empty source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources Map.empty Map.empty source report YenForge.defaultOptions
 
     let lowerWithPackagesAndModules (sources: Map<string, string>) (modules: Map<string, string>) source =
-        lowerWithPackagesCore sources modules Map.empty source ignore YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules Map.empty source ignore YenForge.defaultOptions
 
     let lowerWithPackagesAndModulesProgress
         (sources: Map<string, string>)
@@ -15354,10 +15416,10 @@ module WasmCompiler =
         source
         report
         =
-        lowerWithPackagesCore sources modules Map.empty source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules Map.empty source report YenForge.defaultOptions
 
     let lowerWithPackageIdentities (sources: Map<string, string>) (identities: Map<string, string>) source =
-        lowerWithPackagesCore sources Map.empty identities source ignore YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources Map.empty identities source ignore YenForge.defaultOptions
 
     let lowerWithPackageIdentitiesAndModules
         (sources: Map<string, string>)
@@ -15365,14 +15427,14 @@ module WasmCompiler =
         (identities: Map<string, string>)
         source
         =
-        lowerWithPackagesCore sources modules identities source ignore YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules identities source ignore YenForge.defaultOptions
 
     /// Exposes typed IR for tests and embedders without invoking tools or performing I/O.
     let lower source = lowerWithPackages Map.empty source
 
     /// Lowers typed IR with an explicit YenForge optimization level.
     let lowerWithOptions (options: YenForge.ForgeOptions) source =
-        lowerWithPackagesCore Map.empty Map.empty Map.empty source ignore options
+        lowerWithPackagesCore CompileBudgets.Default Map.empty Map.empty Map.empty source ignore options
 
     let compileWithPackages sources source =
         lowerWithPackages sources source |> Result.map WasmEmitter.emit
@@ -15392,7 +15454,7 @@ module WasmCompiler =
 
     /// Compiles and reports frontend stages: parse, resolve, lower, emit.
     let compileWithPackagesProgress (sources: Map<string, string>) source (report: string -> unit) =
-        lowerWithPackagesCore sources Map.empty Map.empty source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources Map.empty Map.empty source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -15403,7 +15465,7 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules Map.empty source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules Map.empty source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -15415,7 +15477,7 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules identities source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules identities source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir)
@@ -15428,9 +15490,30 @@ module WasmCompiler =
         source
         (report: string -> unit)
         =
-        lowerWithPackagesCore sources modules identities source report YenForge.defaultOptions
+        lowerWithPackagesCore CompileBudgets.Default sources modules identities source report YenForge.defaultOptions
         |> Result.map (fun ir ->
             report "emit"
             WasmEmitter.emit ir, ir.Warnings)
+
+    /// Compiles with host-supplied budgets/cancellation and returns debug metadata.
+    let compileWithPackageIdentitiesAndModulesProgressWithWarningsAndDebug
+        (budgets: CompileBudgets)
+        (sources: Map<string, string>)
+        (modules: Map<string, string>)
+        (identities: Map<string, string>)
+        source
+        (report: string -> unit)
+        =
+        lowerWithPackagesCore budgets sources modules identities source report YenForge.defaultOptions
+        |> Result.map (fun ir ->
+            report "emit"
+            let wat = WasmEmitter.emit ir
+            let remap = WasmEmitter.functionIndexRemap wat
+            wat, ir.Warnings, DebugInfo.remapFunctionIndices remap ir.Debug)
+
+    /// Convenience entry point for embedders testing budgets and cancellation.
+    let compileWithBudgets (budgets: CompileBudgets) source =
+        lowerWithPackagesCore budgets Map.empty Map.empty Map.empty source ignore YenForge.defaultOptions
+        |> Result.map WasmEmitter.emit
 
     let compile source = compileWithPackages Map.empty source
