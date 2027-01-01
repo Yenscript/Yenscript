@@ -1,0 +1,29 @@
+using package config;
+from config import *;
+using package system;
+from system import *;
+using package operating_system as os;
+from os import args, readText;
+
+fn main() {
+    const arguments: table<string> = args();
+    if (arguments.Length < 1) {
+        console:error("usage: config-runner <file> [toml|yaml]");
+        return;
+    }
+    const path: string = arguments:Get(0);
+    const text: string = readText(path);
+    var format: ConfigFormat = detectFormat(path);
+    if (arguments.Length >= 2) {
+        const requested: string = arguments:Get(1);
+        if (requested == "toml") { format = ConfigFormat.Toml; }
+        else if (requested == "yaml") { format = ConfigFormat.Yaml; }
+    }
+    const parsed: result<ConfigDocument, ConfigError> = parseDocument(text, format);
+    if (parsed:IsErr()) {
+        const failure: ConfigError = parsed:UnwrapErr();
+        console:print("ERR " + failure.message);
+    } else {
+        console:print("OK");
+    }
+}

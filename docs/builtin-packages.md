@@ -948,6 +948,22 @@ Formats and dialect limits:
   example TOML `Null`, INI arrays, env nested values, or TOML/INI/ENV multi-document
   streams) instead of guessing.
 
+### Conformance
+
+`scripts/config-conformance.py` runs selected cases from the pinned official
+`toml-test` TOML 1.0.0 list and `yaml-test-suite` through the embedded parser.
+The selected matrix in
+[`tests/Conformance/config-conformance-selected.txt`](../tests/Conformance/config-conformance-selected.txt)
+currently contains 493 TOML cases (all 208 official TOML 1.0 valid cases plus
+285 invalid cases already rejected correctly) and 178 YAML cases. Passing that
+matrix is a regression guard for the documented dialect, not a claim of complete
+TOML 1.0 or YAML 1.2 support. `--all` reports the remaining official-suite
+failures (stricter invalid-input rejection and unsupported YAML constructs such
+as complex keys/indent indicators); those limitations are listed above and in
+[the conformance README](../tests/Conformance/README.md). The policy is explicit:
+no "full YAML/TOML support" claim is made until the complete selected
+specification suites pass.
+
 ## `operating_system`
 
 The host package's full package name is `operating_system`; use `os` as a package

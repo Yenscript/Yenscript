@@ -109,6 +109,11 @@ jobs:
           --self-contained true -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o "${{ github.workspace }}/artifacts/yenrun-publish"
+      - name: Install PyYAML for config conformance
+        run: python -I -m pip install pyyaml
+      - name: Run selected config conformance cases
+        shell: bash
+        run: python -I scripts/config-conformance.py --yenrun artifacts/yenrun-publish/yenrun
       - name: Execute console fixtures with Yenrun
         shell: bash
         run: |

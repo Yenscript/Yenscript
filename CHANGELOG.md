@@ -85,6 +85,13 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Added
 
+- Added a reproducible config conformance harness
+  (`scripts/config-conformance.py`) pinned to official `toml-test` and
+  `yaml-test-suite` revisions, with a checked-in selected case matrix and a
+  runner that exercises the embedded `config` package. The selected matrix
+  covers all 208 official TOML 1.0 valid cases, 285 invalid TOML cases, and 178
+  YAML suite cases; full-suite reporting and documented dialect limits remain
+  explicit, with no claim of complete YAML 1.2 or TOML 1.0 support.
 - Added the embedded `csv` package: strict RFC 4180-style parsing with quoted
   fields, doubled-quote escapes, embedded CR/LF, configurable one-byte delimiters,
   optional headers, rectangular-row validation, UTF-8 BOM handling, row/cell/header
