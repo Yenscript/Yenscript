@@ -146,9 +146,9 @@ def render_markdown(report: dict, environment: dict) -> str:
     lines = [
         "# Yenscript benchmarks",
         "",
-        "Wall-clock end-to-end runtime, median of {0} runs after one warm-up. "
+        "Wall-clock end-to-end runtime, median of {0} runs after {1} warm-up run(s). "
         "Each run includes process start and Wasm module load/instantiation.".format(
-            report["repeats"]
+            report["repeats"], report["warmups"]
         ),
         "",
         "| Benchmark | Checksum | Yenscript | C# | C# / Yenscript |",

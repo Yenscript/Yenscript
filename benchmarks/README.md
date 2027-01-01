@@ -77,19 +77,19 @@ the development environment.
 The pre-optimization and post-optimization measurements are kept in
 `results/baseline.*` and `results/latest.*`.
 
-Three-run medians on the development machine (same C# binaries, same
-workloads; C#/Yenscript below 1 means C# was faster):
+Five-run medians after two warm-ups on the development machine (same C#
+binaries, same workloads; C#/Yenscript below 1 means C# was faster):
 
 | Benchmark | Yenscript | C# | C# / Yenscript |
 | --- | ---: | ---: | ---: |
-| `arith` | 0.2037s | 0.0776s | 0.38x |
-| `fib` | 0.5074s | 0.2944s | 0.58x |
-| `sort` | 0.1411s | 0.0391s | 0.28x |
-| `map_int` | 0.1630s | 0.0404s | 0.25x |
-| `map_string` | 0.1659s | 0.0920s | 0.55x |
-| `set_int` | 0.2078s | 0.0540s | 0.26x |
-| `string_builder` | 0.1855s | 0.0755s | 0.41x |
-| `allocations` | 0.1769s | 0.0515s | 0.29x |
+| `arith` | 0.1596s | 0.0748s | 0.47x |
+| `fib` | 0.3643s | 0.2975s | 0.82x |
+| `sort` | 0.0975s | 0.0404s | 0.41x |
+| `map_int` | 0.1305s | 0.0424s | 0.33x |
+| `map_string` | 0.1401s | 0.0989s | 0.71x |
+| `set_int` | 0.1857s | 0.0539s | 0.29x |
+| `string_builder` | 0.1189s | 0.0726s | 0.61x |
+| `allocations` | 0.1346s | 0.0513s | 0.38x |
 
 Run the suite locally for your machine and compiler build; raw individual
 timings, checksums, compiler hashes, and environment details are in the JSON

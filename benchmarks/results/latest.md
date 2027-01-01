@@ -1,17 +1,17 @@
 # Yenscript benchmarks
 
-Wall-clock end-to-end runtime, median of 3 runs after one warm-up. Each run includes process start and Wasm module load/instantiation.
+Wall-clock end-to-end runtime, median of 5 runs after 2 warm-up run(s). Each run includes process start and Wasm module load/instantiation.
 
 | Benchmark | Checksum | Yenscript | C# | C# / Yenscript |
 | --- | ---: | ---: | ---: | ---: |
-| arith | 745000007 | 0.2037s | 0.0776s | 0.38x |
-| fib | 63245986 | 0.5074s | 0.2944s | 0.58x |
-| sort | 498314096 | 0.1411s | 0.0391s | 0.28x |
-| map_int | 999046507 | 0.1630s | 0.0404s | 0.25x |
-| map_string | 999899867 | 0.1659s | 0.0920s | 0.55x |
-| set_int | 142858 | 0.2078s | 0.0540s | 0.26x |
-| string_builder | 126097000 | 0.1855s | 0.0755s | 0.41x |
-| allocations | 9780000 | 0.1769s | 0.0515s | 0.29x |
+| arith | 745000007 | 0.1596s | 0.0748s | 0.47x |
+| fib | 63245986 | 0.3643s | 0.2975s | 0.82x |
+| sort | 498314096 | 0.0975s | 0.0404s | 0.41x |
+| map_int | 999046507 | 0.1305s | 0.0424s | 0.33x |
+| map_string | 999899867 | 0.1401s | 0.0989s | 0.71x |
+| set_int | 142858 | 0.1857s | 0.0539s | 0.29x |
+| string_builder | 126097000 | 0.1189s | 0.0726s | 0.61x |
+| allocations | 9780000 | 0.1346s | 0.0513s | 0.38x |
 
 Lower is better. C#/Yenscript below 1 means C# was faster on this run.
 
@@ -19,5 +19,5 @@ Environment:
 
 - Platform: `Windows-10-10.0.19045-SP0`
 - Processor: `Intel64 Family 6 Model 154 Stepping 3, GenuineIntel`
-- Yenscript compiler SHA-256: `b9a1edefc9fc38d2f1bc6453bac83de40231f0f8d93e5cfa6707e26cf388b042`
+- Yenscript compiler SHA-256: `af39a832ff067f8ee778de8c7e3ef7758b15310f12bfdb3db22d733ad5c8d5f0`
 - .NET: `10.0.402`
