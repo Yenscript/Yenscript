@@ -20,7 +20,7 @@
     <EmbeddedResource Include="Wasm/testing.ysp" LogicalName="Yenscript.Core.Wasm.testing.ysp" />
     <EmbeddedResource Include="Wasm/csv.ysp" LogicalName="Yenscript.Core.Wasm.csv.ysp" />
     <EmbeddedResource Include="Wasm/aom.ysp" LogicalName="Yenscript.Core.Wasm.aom.ysp" />
-    <EmbeddedResource Include="Wasm/aom-auto.ysp" LogicalName="Yenscript.Core.Wasm.aom-auto.ysp" />
+    <EmbeddedResource Include="Wasm/mom.ysp" LogicalName="Yenscript.Core.Wasm.mom.ysp" />
     <Compile Include="Diagnostic.fs" />
     <Compile Include="CompileOptions.fs" />
     <Compile Include="DiagnosticTree.fs" />

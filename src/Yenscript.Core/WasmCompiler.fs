@@ -352,11 +352,16 @@ module WasmCompiler =
         | Some moduleInfo -> moduleInfo.DefaultAlias
         | None -> package.Name
 
-    let private defaultAomReference packages (syntax: CompilationUnit) =
-        if ownershipMode syntax = AutomaticOwnership && Map.containsKey "aom-auto" packages then
-            Some "aom-auto"
-        elif Map.containsKey "aom" packages then
-            Some "aom"
+    let private defaultOwnershipAlias (syntax: CompilationUnit) =
+        match ownershipMode syntax with
+        | AutomaticOwnership -> "aom"
+        | ManualOwnership -> "mom"
+
+    let private defaultOwnershipReference packages (syntax: CompilationUnit) =
+        let preferred = defaultOwnershipAlias syntax
+
+        if Map.containsKey preferred packages then
+            Some preferred
         else
             None
 
@@ -391,11 +396,13 @@ module WasmCompiler =
                     | _ -> imports)
                 Map.empty
 
-        if Map.containsKey "aom" aliases then
+        let alias = defaultOwnershipAlias syntax
+
+        if Map.containsKey alias aliases then
             aliases, imports
         else
-            match defaultAomReference packages syntax with
-            | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imports
+            match defaultOwnershipReference packages syntax with
+            | Some reference -> Map.add alias reference aliases, Map.add reference AllNames imports
             | None -> aliases, imports
 
     let rec private resolveType
@@ -763,11 +770,13 @@ module WasmCompiler =
                     state)
             (Ok(Map.empty, (Map.empty: ImportScope)))
         |> Result.map (fun (aliases, imported) ->
-            if Map.containsKey "aom" aliases then
+            let alias = defaultOwnershipAlias syntax
+
+            if Map.containsKey alias aliases then
                 aliases, imported
             else
-                match defaultAomReference packages syntax with
-                | Some reference -> Map.add "aom" reference aliases, Map.add reference AllNames imported
+                match defaultOwnershipReference packages syntax with
+                | Some reference -> Map.add alias reference aliases, Map.add reference AllNames imported
                 | None -> aliases, imported)
 
     let private globalConstType cv =
@@ -14502,9 +14511,13 @@ module WasmCompiler =
     let rec private syntaxUsesAom (syntax: CompilationUnit) =
         let rec typeRef name =
             match name with
-            | NamedType path -> List.contains "aom" path || List.contains "AomHandle" path
+            | NamedType path ->
+                List.contains "aom" path
+                || List.contains "mom" path
+                || List.contains "AomHandle" path
             | AppliedType(path, arguments) ->
                 List.contains "aom" path
+                || List.contains "mom" path
                 || List.contains "AomHandle" path
                 || List.exists typeRef arguments
             | TableType inner -> typeRef inner
@@ -14522,7 +14535,7 @@ module WasmCompiler =
                 let checkStmt = checkStatement (depth + 1)
 
                 match expr.Kind with
-                | Name name -> name = "aom" || name = "AomHandle"
+                | Name name -> name = "aom" || name = "mom" || name = "AomHandle"
                 | Integer _
                 | UnsignedInteger _
                 | Float _
@@ -14624,9 +14637,9 @@ module WasmCompiler =
                 |> List.exists (fun advice -> List.exists (checkStatement 0) advice.Body)
             | Statement s -> checkStatement 0 s
             | UsingPackage(reference, _, _)
-            | UsingModule(reference, _, _) -> reference = "aom" || reference = "aom-auto"
-            | ImportAll(name, _) -> name = "aom" || name = "aom-auto"
-            | ImportNames(name, _, _) -> name = "aom" || name = "aom-auto"
+            | UsingModule(reference, _, _) -> reference = "aom" || reference = "mom"
+            | ImportAll(name, _) -> name = "aom" || name = "mom"
+            | ImportNames(name, _, _) -> name = "aom" || name = "mom"
             | UncheckedArithmeticDirective _ -> false
             | UncheckedTablesDirective _ -> false
             | OwnershipDirective _ -> false)
@@ -14846,30 +14859,12 @@ module WasmCompiler =
 
                 let allModes = mode :: (moduleModes |> List.map snd)
 
-                let explicitAomAlias =
-                    allSyntaxes
-                    |> List.exists (fun unitSyntax ->
-                        unitSyntax.Members
-                        |> List.exists (function
-                            | UsingPackage(_, Some alias, _) -> alias = "aom"
-                            | _ -> false))
-
                 let packages =
-                    if not (List.exists syntaxUsesAom allSyntaxes) || explicitAomAlias then
+                    if List.exists syntaxUsesAom allSyntaxes then
                         packages
-                        |> Map.filter (fun reference _ -> reference <> "aom" && reference <> "aom-auto")
                     else
-                        let automatic =
-                            allModes |> List.exists (fun unitMode -> unitMode = AutomaticOwnership)
-
-                        let manual = allModes |> List.exists (fun unitMode -> unitMode = ManualOwnership)
-
                         packages
-                        |> Map.filter (fun reference _ ->
-                            match reference with
-                            | "aom" -> manual
-                            | "aom-auto" -> automatic
-                            | _ -> true)
+                        |> Map.filter (fun reference _ -> reference <> "aom" && reference <> "mom")
 
                 let effectiveSyntax = effectiveSyntaxWithModuleConstants packages syntax
                 report "resolve"
@@ -15242,7 +15237,7 @@ module WasmCompiler =
                     |> Map.filter (fun reference package ->
                         match reference with
                         | "aom" -> not (Set.contains package.Name userPackageNames)
-                        | "aom-auto" -> not (Set.contains package.Name userPackageNames)
+                        | "mom" -> not (Set.contains package.Name userPackageNames)
                         | _ -> true)
 
                 let packageDiagnostic code message (file: string option) position endPosition =

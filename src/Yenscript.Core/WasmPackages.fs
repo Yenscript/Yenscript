@@ -515,7 +515,7 @@ module WasmPackages =
           "testing"
           "csv"
           "aom"
-          "aom-auto" ]
+          "mom" ]
 
     let isBuiltin reference =
         List.contains reference builtinReferences
@@ -592,17 +592,12 @@ module WasmPackages =
         for text in texts do
             if text.Contains("AomHandle", System.StringComparison.Ordinal) then
                 enqueue "aom"
-                enqueue "aom-auto"
 
         let errors = ResizeArray<Diagnostic>()
         let packages = ResizeArray<string * WasmPackage>()
 
         while pending.Count > 0 do
             let name = pending.Dequeue()
-
-            if name = "aom" || name = "aom-auto" then
-                enqueue "aom"
-                enqueue "aom-auto"
 
             match loadBuiltin name with
             | Result.Error diagnostics -> errors.AddRange diagnostics

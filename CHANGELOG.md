@@ -447,10 +447,11 @@ compiler; see [roadmap.md](roadmap.md).
 - Diagnostics truncate source lines longer than 120 columns around the diagnostic
   column with ellipses, preserving caret positions; the full line is no longer
   printed.
-- Built-in `aom` namespace for the Yenrun host ABI: no `aom.ysp`/`aom-auto.ysp`
-  package or `using` declaration is needed. Manual mode calls use integer
-  handles; automatic mode exposes `AomHandle` and compiler-managed ownership.
-  `aom.*` imports remain lazy and are emitted only when the namespace is used.
+- Built-in `aom` (AOM) and `mom` (MOM) handle namespaces for the Yenrun host
+  ABI: no `aom.ysp`/`mom.ysp` package or `using` declaration is needed. MOM
+  calls use integer handles; AOM exposes `AomHandle` and compiler-managed
+  ownership. Host `aom.*` imports remain lazy and are emitted only when a
+  handle namespace is used.
 - Expanded `system.console` for terminal/TUI work: newline-free and raw output,
   flush, clear/region/scroll/alternate-screen operations, cursor control,
   256-color and RGB attributes, terminal size/TTY detection, non-blocking key
@@ -838,11 +839,15 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Changed
 
+- Split the built-in host-handle packages into `aom.ysp` for AOM (`AomHandle`)
+  and `mom.ysp` for MOM (integer handles); the former `aom-auto` package is
+  removed. The built-in namespaces are `aom` in AOM mode and `mom` in MOM mode,
+  and both emit host imports in module `aom`.
 - Documentation now defines exactly two deterministic memory-management modes:
   AOM (`AutomaticOwnershipManagement`) and MOM (`ManualOwnershipManagement`).
   Historical labels such as Legacy/MAOM/AAOM are documented as aliases for those
-  same two modes, and the built-in `aom` namespace is described as a host ABI
-  rather than a third ownership mode.
+  same two modes, and the built-in `aom`/`mom` handle namespaces are described
+  as a host ABI rather than a third ownership mode.
 - String concatenation is now the `+` operator for `string` operands (`+=` also works
   for variables). Mixed `string + int/bool/float` is a compile error; use `convert`.
   Interpolation continues to use the internal builtin and the new operator participates

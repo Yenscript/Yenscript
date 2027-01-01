@@ -192,9 +192,10 @@ Yenscript has exactly two deterministic memory-management modes:
 No other ownership modes exist. The former `Managment` spellings are accepted
 only as compatibility aliases for these same two modes. Historical labels such
 as "Legacy", "MAOM", and "AAOM" do not add modes: Legacy is implicit MOM, MAOM
-is explicit MOM, and AAOM is AOM. The built-in `aom` namespace (and Yenrun's
-host-side AOM object manager) is a separate host ABI for `@managed` native
-handles and host objects, not a third Yenscript ownership mode. DAOP is an
+is explicit MOM, and AAOM is AOM. The built-in `aom`/`mom` handle namespaces
+(and Yenrun's host-side `aom` object manager) are a separate host ABI for
+`@managed` native handles and host objects, not a third Yenscript ownership
+mode. DAOP is an
 orthogonal compile-time aspect mechanism, also not a memory-management mode.
 
 An optional directive at the very beginning of a source file selects the ownership
@@ -236,14 +237,14 @@ native function adopt(value: Handle): Handle @host "aom" "adopt";
 native function publish(value: Handle): Handle @host "aom" "publish";
 ```
 
-The Yenrun AOM host ABI is available as a built-in `aom` namespace in the
-compiler; no `aom.ysp` package or `using` declaration is needed. In MOM mode
-`aom:newObject()` and the other AOM calls use integer handles. In AOM mode the
-same namespace exposes `AomHandle` and the compiler inserts the
-`retain`/`release`/`adopt`/`publish` operations for those handles. The compiler
-emits `aom.*` host imports only when a compilation unit or module uses this
-namespace. A host other than Yenrun must still provide the AOM imports if a
-module uses them.
+The host object-manager ABI is available through built-in namespaces without a
+package or `using` declaration: MOM uses `mom` (for example `mom:newObject()`
+returns an integer handle), while AOM uses `aom` (returns `AomHandle` and the
+compiler inserts `retain`/`release`/`adopt`/`publish`). The corresponding built-in
+packages are `mom.ysp` and `aom.ysp`. Both compile to host imports in module
+`aom`; the compiler emits them only when a compilation unit or module uses a
+handle namespace. A host other than Yenrun must still provide those host imports
+if a module uses them.
 
 The compiler-generated behavior is:
 

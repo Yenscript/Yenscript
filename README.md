@@ -172,8 +172,9 @@ Yenscript has exactly two deterministic memory-management modes:
 The old `Managment` spellings are accepted only as compatibility aliases for
 these same two modes. Historical labels such as "Legacy", "MAOM", and "AAOM" do
 not add modes: Legacy is implicit MOM, MAOM is explicit MOM, and AAOM is AOM.
-The built-in `aom` namespace and Yenrun's host-side AOM object manager are a
-separate host ABI for `@managed` objects, not a third ownership mode.
+The built-in handle namespaces (`aom` in AOM mode and `mom` in MOM mode) and
+Yenrun's host-side `aom` object manager are a separate host ABI for `@managed`
+objects, not a third ownership mode.
 
 An optional directive at the very beginning of a file selects the mode:
 
@@ -186,10 +187,11 @@ uses the manual allocator/lifetime model. In AOM (`@AutomaticOwnershipManagement
 the compiler manages ordinary strings and tables with deterministic reference
 counting and inserts the same ownership operations for native package types
 marked `@managed`. It does not use GC, and ordinary code does not import AOM.
-The Yenrun AOM ABI is a built-in `aom` namespace: no `aom.ysp` package import is
-needed, MOM mode uses integer handles, and AOM mode uses `AomHandle`
-with compiler-managed ownership. `aom.*` host imports are emitted only when the
-namespace is used.
+The host object-manager ABI needs no package import: in MOM the built-in
+namespace is `mom` (integer handles), and in AOM it is `aom` (`AomHandle` with
+compiler-managed ownership; built-in packages `mom.ysp` and `aom.ysp`
+respectively). Both call host imports in module `aom`; the compiler emits those
+imports only when a handle namespace is used.
 Imported modules without their own ownership directive inherit the program's
 mode; MOM does not automatically reclaim record allocations.
 See [Language reference](docs/language.md) and [Packages](docs/packages.md).

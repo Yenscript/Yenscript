@@ -172,8 +172,9 @@ Yenscript has exactly two deterministic memory-management modes: **AOM**
 (`AutomaticOwnershipManagement`) and **MOM** (`ManualOwnershipManagement`).
 There is **no tracing garbage collector**: MOM dynamic strings/tables remain live
 until freed by their owner or the instance is discarded. AOM adds deterministic
-reference counting for acyclic values, described below. The `aom` namespace is a
-host ABI for `@managed` handles, not a third ownership mode.
+reference counting for acyclic values, described below. The `aom` and `mom`
+namespaces are the host ABI for `@managed` handles (module `aom`), not a third
+ownership mode.
 Embeddings should still limit memory, fuel, and instance lifetime. No allocator
 can make arbitrary host writes safe: a host can corrupt module memory.
 

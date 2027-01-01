@@ -4,25 +4,6 @@ open Xunit
 open Yenscript.Core
 
 module AutomaticOwnershipTests =
-    let private managedPackage =
-        """
-package aomauto;
-version "1.0.0";
-
-native type AomHandle @managed { }
-
-native function newObject(): AomHandle @host "aom" "new_object";
-native function setField(object: AomHandle, index: int, value: AomHandle): void @host "aom" "set_field";
-native function retain(value: AomHandle): AomHandle @host "aom" "retain";
-native function release(value: AomHandle): void @host "aom" "release";
-native function adopt(value: AomHandle): AomHandle @host "aom" "adopt";
-native function publish(value: AomHandle): AomHandle @host "aom" "publish";
-"""
-
-    let private lowerWithManagedPackage source =
-        WasmCompiler.lowerWithPackages (Map.ofList [ "aomauto.ysp", managedPackage ]) source
-        |> TestHelpers.unwrap
-
     let private hostCallCounts (moduleFile: WasmModule) =
         let rec flatten instructions =
             instructions
@@ -93,7 +74,7 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
     [<Fact>]
     let ``ownership directive after imports is rejected`` () =
         let result =
-            Parser.parse "using package \"aomauto.ysp\" as aom; @AutomaticOwnershipManagement; fn main() {}"
+            Parser.parse "using package \"aom.ysp\" as aom; @AutomaticOwnershipManagement; fn main() {}"
 
         match result with
         | Error diagnostics -> Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "E020")
@@ -110,8 +91,6 @@ native function publish(value: AomHandle): AomHandle @host "aom" "publish";
         let source =
             """
 @AutomaticOwnershipManagement;
-using package "aomauto.ysp" as aom;
-from aom import *;
 
 export fn makePair(): AomHandle {
     const root: AomHandle = aom:newObject();
@@ -123,7 +102,7 @@ export fn makePair(): AomHandle {
 fn main() {}
 """
 
-        let moduleFile = lowerWithManagedPackage source
+        let moduleFile = WasmCompiler.lower source |> TestHelpers.unwrap
         let counts = hostCallCounts moduleFile
 
         Assert.True(Map.tryFind "adopt" counts |> Option.defaultValue 0 >= 2)
@@ -135,20 +114,17 @@ fn main() {}
     let ``manual mode does not insert ownership calls`` () =
         let source =
             """
-using package "aomauto.ysp" as aom;
-from aom import *;
-
-export fn makePair(): AomHandle {
-    const root: AomHandle = aom:newObject();
-    const child: AomHandle = aom:newObject();
-    aom:setField(root, 0, child);
+export fn makePair(): int {
+    const root: int = mom:newObject();
+    const child: int = mom:newObject();
+    mom:setField(root, 0, child);
     return root;
 }
 
 fn main() {}
 """
 
-        let moduleFile = lowerWithManagedPackage source
+        let moduleFile = WasmCompiler.lower source |> TestHelpers.unwrap
         let counts = hostCallCounts moduleFile
 
         Assert.Equal(0, counts |> Map.tryFind "adopt" |> Option.defaultValue 0)
@@ -161,15 +137,13 @@ fn main() {}
         let source =
             """
 @AutomaticOwnershipManagement;
-using package "aomauto.ysp" as aom;
-from aom import *;
 
 fn main() {
     const values: table<AomHandle> = {aom:newObject(), aom:newObject()};
 }
 """
 
-        let moduleFile = lowerWithManagedPackage source
+        let moduleFile = WasmCompiler.lower source |> TestHelpers.unwrap
         let counts = hostCallCounts moduleFile
         Assert.True(Map.tryFind "adopt" counts |> Option.defaultValue 0 >= 2)
         Assert.True(Map.tryFind "release" counts |> Option.defaultValue 0 >= 1)
@@ -348,9 +322,9 @@ fn main() {
         Assert.Contains("call $table_free_payload", wat)
 
     [<Fact>]
-    let ``built-in AOM namespace requires no package import`` () =
+    let ``built-in AOM and MOM namespaces require no package import`` () =
         let manual =
-            WasmCompiler.lower "fn main() { const value: int = aom:newObject(); }"
+            WasmCompiler.lower "fn main() { const value: int = mom:newObject(); }"
             |> TestHelpers.unwrap
 
         Assert.Contains(manual.Hosts, fun host -> host.Module = "aom" && host.Name = "new_object")
