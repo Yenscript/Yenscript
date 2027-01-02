@@ -14,6 +14,15 @@ compiler; see [roadmap.md](roadmap.md).
 
 ### Fixed
 
+- Missing-delimiter diagnostics now point to the end of the previous token, so
+  a missing `;` is reported on the line that needs it even when a comment or
+  blank line follows.
+- Package and module parser/lowering diagnostics now keep their original
+  position and source file. The CLI resolves module/package references to
+  resolved paths and renders each file against its own source instead of
+  pointing module errors at the main file.
+- Comments containing division operators remain ignored; a regression test
+  covers both line and block comments.
 - Pinned `FSharp.Core` explicitly for the F# projects so locked package restore
   no longer depends on which compatible .NET SDK is selected. SDK-bundled
   package sources are disabled so the locked content hash is the same on every

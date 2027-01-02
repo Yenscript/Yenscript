@@ -25,3 +25,14 @@ indent per tree level. `--hide-cascades` (also available on `check`) shows only
 root and independent diagnostics. Existing `Diagnostic` fields, codes,
 messages, positions and the single-diagnostic `DiagnosticRenderer.Render` API
 are unchanged.
+
+Missing delimiter diagnostics (`;`, `)`, `]`, `}`, `:`, `,` and `=`) point to
+the end of the previous consumed token rather than the start of the next
+statement. This keeps a missing semicolon on the line where it is missing even
+when a comment or whitespace follows.
+
+Diagnostics produced while parsing or lowering package/module code retain their
+original line and column and carry the package reference in `Diagnostic.File`.
+The CLI maps known package/module references to their resolved paths, groups
+diagnostics by source file, and renders each group against that file's text.
+Module-owned diagnostics are labelled `Module ...` instead of `Package ...`.

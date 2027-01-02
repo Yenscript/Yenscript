@@ -59,6 +59,24 @@ module ParserTests =
             Assert.True(d.Position.Line > 0)
         | _ -> failwith "Expected syntax error"
 
+    [<Fact>]
+    let ``missing semicolon points to the end of the previous token`` () =
+        let source =
+            "fn main() {\n    const x: int = 1 // comment\n    const y: int = 2;\n}"
+
+        match Parser.parse source with
+        | Error [ diagnostic ] ->
+            Assert.Equal("E020", diagnostic.Code)
+            Assert.Equal(2, diagnostic.Position.Line)
+            Assert.Equal(21, diagnostic.Position.Column)
+        | _ -> failwith "Expected a syntax error"
+
+    [<Fact>]
+    let ``operators inside comments are ignored`` () =
+        let source = "fn main() {\n    // 1 / 0\n    /* 1 / 0 */\n}"
+
+        Assert.True(Parser.parse source |> Result.isOk)
+
     [<Property(MaxTest = 100)>]
     let ``integer literals retain exact values`` (n: int) =
         match Parser.parse (sprintf "var x: int = %d;" n) with

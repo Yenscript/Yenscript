@@ -23,10 +23,51 @@ public static class WasmBuildCommand
         string path,
         string source,
         IEnumerable<Diagnostic> diagnostics,
-        bool showCascades)
+        bool showCascades,
+        Io.WasmSourceSet? sources = null)
     {
-        var tree = DiagnosticTree.buildFromSeq(source, diagnostics);
-        DiagnosticRenderer.RenderTree(stderr, path, source, tree, showCascades);
+        var resolved = diagnostics.Select(diagnostic => ResolveFile(diagnostic, sources)).ToList();
+        var firstGroup = true;
+
+        foreach (var group in resolved.GroupBy(diagnostic => diagnostic.File?.Value ?? path))
+        {
+            var groupPath = group.Key;
+            var groupSource = source;
+
+            if (!string.Equals(groupPath, path, StringComparison.OrdinalIgnoreCase) && File.Exists(groupPath))
+                groupSource = File.ReadAllText(groupPath);
+
+            if (!firstGroup)
+                stderr.WriteLine();
+
+            firstGroup = false;
+            var tree = DiagnosticTree.buildFromSeq(groupSource, group);
+            DiagnosticRenderer.RenderTree(stderr, groupPath, groupSource, tree, showCascades);
+        }
+    }
+
+    private static Diagnostic ResolveFile(Diagnostic diagnostic, Io.WasmSourceSet? sources)
+    {
+        var file = diagnostic.File?.Value;
+        if (file is null || sources is null)
+            return diagnostic;
+
+        string? mapped = null;
+        if (sources.ModuleIdentities.TryGetValue(file, out var modulePath))
+            mapped = modulePath;
+        else if (sources.PackageIdentities.TryGetValue(file, out var packagePath))
+            mapped = packagePath;
+
+        if (mapped is null || string.Equals(mapped, file, StringComparison.Ordinal))
+            return diagnostic;
+
+        return new Diagnostic(
+            diagnostic.Severity,
+            diagnostic.Code,
+            diagnostic.Message,
+            diagnostic.Position,
+            diagnostic.EndPosition,
+            mapped);
     }
 
     public static int Check(
@@ -55,10 +96,10 @@ public static class WasmBuildCommand
             if (!compiled.IsError)
             {
                 foreach (var diagnostic in compiled.ResultValue.Item2)
-                    DiagnosticRenderer.Render(stderr, source, text, diagnostic);
+                    DiagnosticRenderer.Render(stderr, source, text, ResolveFile(diagnostic, sources));
                 return ExitCodes.Success;
             }
-            RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades);
+            RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades, sources);
         }
         catch (Io.PackageLoadException error)
         {
@@ -100,11 +141,11 @@ public static class WasmBuildCommand
                     limits, sources.Packages, sources.Modules, sources.PackageIdentities, text, report);
             if (compiled.IsError)
             {
-                RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades);
+                RenderDiagnostics(stderr, source, text, compiled.ErrorValue, showCascades, sources);
                 return ExitCodes.Failure;
             }
             foreach (var diagnostic in compiled.ResultValue.Item2)
-                DiagnosticRenderer.Render(stderr, source, text, diagnostic);
+                DiagnosticRenderer.Render(stderr, source, text, ResolveFile(diagnostic, sources));
             stages.Start("assemble WebAssembly");
             var destination = Path.GetFullPath(output);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);

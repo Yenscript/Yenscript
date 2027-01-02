@@ -205,8 +205,24 @@ public sealed class WasmBuildCommandTests
         Assert.Equal(1, WasmBuildCommand.Check(source, errors));
         var text = errors.ToString();
         Assert.Contains("E210", text);
-        Assert.Contains("broken.ysp:4:1", text);
+        Assert.Contains("broken.ysp:3:45", text);
         Assert.Contains("Expected ';'", text);
+    }
+
+    [Fact]
+    public void ModuleFunctionErrorsUseTheModuleFileAndLine()
+    {
+        using var dir = new TestDirectory();
+        dir.Write("broken.ys",
+            "fn helper(): int {\n    const a: int = 1;\n    const b: int = 2;\n    return true;\n}");
+        var source = dir.Write("main.ys",
+            "using module \"broken.ys\" as m; from m import helper; fn main() { const x: int = helper(); }");
+        var errors = new StringWriter();
+        Assert.Equal(1, WasmBuildCommand.Check(source, errors));
+        var text = errors.ToString();
+        Assert.Contains("E105", text);
+        Assert.Contains("broken.ys:4:12", text);
+        Assert.Contains("Module broken.ys (4:12)", text);
     }
 
     [Fact]

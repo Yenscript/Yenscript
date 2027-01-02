@@ -13,9 +13,13 @@ module Lexer =
     /// Per-parse user state; a fresh CharStream is created for every call, so
     /// the mutable counter is never shared between concurrent compilations.
     type ParserState =
-        { mutable Depth: int
-          mutable DepthExceeded: bool
-          mutable RangeEndPending: bool }
+        {
+            mutable Depth: int
+            mutable DepthExceeded: bool
+            mutable RangeEndPending: bool
+            /// End of the last successfully consumed token, before trailing trivia.
+            mutable LastTokenEnd: Yenscript.Core.Position
+        }
 
     let private nestingMessage =
         "Nesting depth exceeds the supported limit of " + string MaxNestingDepth
@@ -49,7 +53,8 @@ module Lexer =
         stream.UserState <-
             { Depth = 0
               DepthExceeded = false
-              RangeEndPending = false }
+              RangeEndPending = false
+              LastTokenEnd = { Line = 1; Column = 1 } }
 
         let reply = parser stream
 
@@ -87,13 +92,31 @@ module Lexer =
                 else
                     String.concat "; " messages
 
+            let currentPosition: Yenscript.Core.Position =
+                { Line = int stream.Position.Line
+                  Column = int stream.Position.Column }
+
+            let position: Yenscript.Core.Position =
+                let expectedSeparator =
+                    [ "Expected ';'"
+                      "Expected ')'"
+                      "Expected ']'"
+                      "Expected '}'"
+                      "Expected ':'"
+                      "Expected ','"
+                      "Expected '='" ]
+                    |> List.exists (fun expected -> List.contains expected messages)
+
+                if expectedSeparator then
+                    stream.UserState.LastTokenEnd
+                else
+                    currentPosition
+
             Result.Error
                 [ { Severity = Severity.Error
                     Code = code
                     Message = message
-                    Position =
-                      { Line = int stream.Position.Line
-                        Column = int stream.Position.Column }
+                    Position = position
                     EndPosition = None
                     File = None } ]
 
@@ -122,7 +145,18 @@ module Lexer =
             <|> (pstring "/*" >>. skipCharsTillString "*/" true System.Int32.MaxValue)
         )
 
-    let lexeme p = p .>> whitespace
+    let private recordTokenEnd: Parser<unit, ParserState> =
+        getPosition
+        >>= fun finish ->
+            getUserState
+            >>= fun state ->
+                state.LastTokenEnd <-
+                    { Line = int finish.Line
+                      Column = int finish.Column }
+
+                preturn ()
+
+    let lexeme p = p .>> recordTokenEnd .>> whitespace
     let symbol s = lexeme (pstring s)
 
     let identifier: Parser<string, ParserState> =

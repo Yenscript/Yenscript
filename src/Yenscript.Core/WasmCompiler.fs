@@ -1768,9 +1768,14 @@ module WasmCompiler =
                     let diagnostics =
                         diagnostics
                         |> List.map (fun diagnostic ->
+                            let ownerLabel =
+                                match Map.tryFind reference packages with
+                                | Some package when package.Module.IsSome -> "Module "
+                                | _ -> "Package "
+
                             { diagnostic with
                                 Message =
-                                    "Package "
+                                    ownerLabel
                                     + reference
                                     + " ("
                                     + string diagnostic.Position.Line
@@ -1778,9 +1783,9 @@ module WasmCompiler =
                                     + string diagnostic.Position.Column
                                     + "): "
                                     + diagnostic.Message
-                                Position = { Line = 1; Column = 1 }
+                                Position = diagnostic.Position
                                 EndPosition = diagnostic.EndPosition
-                                File = diagnostic.File })
+                                File = diagnostic.File |> Option.orElse (Some reference) })
 
                     Error diagnostics)
 
@@ -14450,11 +14455,16 @@ module WasmCompiler =
                 let diagnostics =
                     match owner with
                     | Some reference ->
+                        let ownerLabel =
+                            match Map.tryFind reference packages with
+                            | Some package when package.Module.IsSome -> "Module "
+                            | _ -> "Package "
+
                         diagnostics
                         |> List.map (fun diagnostic ->
                             { diagnostic with
                                 Message =
-                                    "Package "
+                                    ownerLabel
                                     + reference
                                     + " ("
                                     + string diagnostic.Position.Line
@@ -14462,9 +14472,9 @@ module WasmCompiler =
                                     + string diagnostic.Position.Column
                                     + "): "
                                     + diagnostic.Message
-                                Position = { Line = 1; Column = 1 }
+                                Position = diagnostic.Position
                                 EndPosition = diagnostic.EndPosition
-                                File = diagnostic.File })
+                                File = diagnostic.File |> Option.orElse (Some reference) })
                     | None -> diagnostics
 
                 Error diagnostics)
@@ -15349,7 +15359,12 @@ module WasmCompiler =
                 WasmPackages.parse text
                 |> Result.map (fun package ->
                     let identity = Map.tryFind reference identities |> Option.defaultValue reference
-                    reference, { package with Identity = identity }))
+                    reference, { package with Identity = identity })
+                |> Result.mapError (
+                    List.map (fun (diagnostic: Diagnostic) ->
+                        { diagnostic with
+                            File = diagnostic.File |> Option.orElse (Some reference) })
+                ))
 
         let parsedModules =
             modules
@@ -15357,7 +15372,12 @@ module WasmCompiler =
             |> List.map (fun (reference, text) ->
                 Parser.parse text
                 |> Result.bind (fun syntax -> WasmPackages.fromModule reference syntax)
-                |> Result.map (fun package -> reference, { package with Identity = reference }))
+                |> Result.map (fun package -> reference, { package with Identity = reference })
+                |> Result.mapError (
+                    List.map (fun (diagnostic: Diagnostic) ->
+                        { diagnostic with
+                            File = diagnostic.File |> Option.orElse (Some reference) })
+                ))
 
         let errors =
             (parsed @ parsedModules)
