@@ -114,6 +114,8 @@ compiler; see [roadmap.md](roadmap.md).
 - Optimized hot map/set/string runtime helpers: chunked string hashing and
   comparison, specialized string-key map paths without value-retain branches,
   and a one-check byte access path.
+- Inlined the managed header/range/unique checks in the `concat_append` reuse
+  fast path and removed the redundant header check after fresh allocation.
 - Extended the `string + convert:intToString(expr)` fusion from simple names and
   integer literals to arbitrary integer expressions, avoiding the intermediate
   temporary string allocation.

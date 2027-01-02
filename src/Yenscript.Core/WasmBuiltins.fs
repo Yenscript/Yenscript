@@ -762,13 +762,18 @@ module WasmBuiltins =
     (local.set $n (i32.add (local.get $al) (local.get $bl)))
     (if (i32.lt_u (local.get $n) (local.get $al)) (then unreachable))
     (if (i32.gt_u (local.get $n) (i32.const 2147483500)) (then unreachable))
-    ;; Reuse a unique managed string when it has spare payload capacity.
-    (if (call $managed_header_ok (local.get $a))
+    ;; Reuse a unique managed string when it has spare payload capacity. The
+    ;; header/range check is inlined here because append is a hot path.
+    (if (i32.and
+          (i32.ge_u (local.get $a) (i32.const 16))
+          (i32.le_u (local.get $a) (global.get $heap)))
       (then
         (local.set $base (i32.sub (local.get $a) (i32.const 16)))
         (if (i32.and
-              (i32.eq (i32.load offset=4 (local.get $base)) (i32.const 1))
-              (i32.ge_u (i32.load offset=12 (local.get $base)) (local.get $n)))
+              (i32.eq (i32.load (local.get $base)) (i32.const 0x594D4147))
+              (i32.and
+                (i32.eq (i32.load offset=4 (local.get $base)) (i32.const 1))
+                (i32.ge_u (i32.load offset=12 (local.get $base)) (local.get $n))))
           (then
             (memory.copy
               (i32.add (i32.load (local.get $a)) (local.get $al))
@@ -791,10 +796,8 @@ module WasmBuiltins =
     (local.set $s (call $alloc (i32.add (local.get $capacity) (i32.const 8))))
     (i32.store (local.get $s) (i32.add (local.get $s) (i32.const 8)))
     (i32.store offset=4 (local.get $s) (local.get $n))
-    ;; The managed header's reserved word stores string capacity in bytes.
-    (if (call $managed_header_ok (local.get $s))
-      (then
-        (i32.store offset=12 (i32.sub (local.get $s) (i32.const 16)) (local.get $capacity))))
+    ;; `$s` was just allocated by managed_alloc, so its header is valid.
+    (i32.store offset=12 (i32.sub (local.get $s) (i32.const 16)) (local.get $capacity))
     (memory.copy (i32.load (local.get $s)) (i32.load (local.get $a)) (local.get $al))
     (memory.copy (i32.add (i32.load (local.get $s)) (local.get $al)) (i32.load (local.get $b)) (local.get $bl))
     (local.get $s))
