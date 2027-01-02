@@ -142,6 +142,9 @@ module WasmCompiler =
           ElementType: Ty
           CheckGeneration: bool }
 
+    /// Primitive fields of a local record whose allocation was removed.
+    type private ScalarizedRecord = { Fields: Map<string, WasmLocal * Ty> }
+
     /// A scalarized optional-chain result: tag and payload live in Wasm locals
     /// until a consumer transfers them into its own result or materializes the
     /// final option value.
@@ -1823,9 +1826,14 @@ module WasmCompiler =
             let tableChecksDisabled = hasUncheckedTablesDirective syntax
             let scalarCandidateNames = ScalarReplacement.candidateNames main
             let sliceCandidateNames = ScalarReplacement.sliceCandidateNames main
+            let recordCandidateNames = ScalarReplacement.recordCandidateNames main
             let stableTableNames = ScalarReplacement.stableTableNames main
             let scalarizedValues = System.Collections.Generic.Dictionary<int, ScalarizedValue>()
             let scalarizedSlices = System.Collections.Generic.Dictionary<int, ScalarizedSlice>()
+
+            let scalarizedRecords =
+                System.Collections.Generic.Dictionary<int, ScalarizedRecord>()
+
             let inlineReturnTargets = ref (List.empty<InlineReturnTarget>)
             let inlineReturnTypes = ref (List.empty<Ty>)
             let expressionBlockDepth = ref 0
@@ -5689,6 +5697,22 @@ module WasmCompiler =
                         match findSignature hostSignatures reference (typ + ".static." + name) with
                         | Some(index, _, ret) -> ret, [ HostFunctionCall index ]
                         | _ -> abort "E106" ("Unknown static member: " + name) expr.Span.Start
+                | Member({ Kind = Name n }, fieldName) when
+                    (match Map.tryFind n locals with
+                     | Some((local: WasmLocal), Ty.Record _) -> scalarizedRecords.ContainsKey local.Index
+                     | _ -> false)
+                    ->
+                    let (placeholderLocal: WasmLocal), recordType = Map.find n locals
+
+                    match recordType with
+                    | Ty.Record recordName ->
+                        let field = recordField recordName fieldName expr.Span.Start
+                        let info = scalarizedRecords.[placeholderLocal.Index]
+
+                        match Map.tryFind field.Name info.Fields with
+                        | Some(fieldLocal, fieldType) -> fieldType, [ LocalGet fieldLocal ]
+                        | None -> abort "E106" ("Unknown scalarized record field: " + fieldName) expr.Span.Start
+                    | _ -> abort "E106" ("Unknown scalarized record field: " + fieldName) expr.Span.Start
                 | Member({ Kind = Name n }, name) when
                     ignoreCaseEquals name "Length"
                     && (match Map.tryFind n locals with
@@ -11031,6 +11055,73 @@ module WasmCompiler =
 
                 discType, discTemp, discOwnedCode, matches, exhaustive, variantTagLocal
 
+            and tryScalarizeRecordConstant (locals: Map<string, WasmLocal * Ty>) (n: string) (t: Ty) (initial: Expr) =
+                let scalarFieldType (ty: Ty) =
+                    match ty with
+                    | Ty.Int
+                    | Ty.UInt
+                    | Ty.Bool
+                    | Ty.Float
+                    | Ty.Enum _
+                    | Ty.UserEnum _ -> true
+                    | _ -> false
+
+                match t, initial.Kind with
+                | Ty.Record recordName, RecordLiteral(literalName, fields) when
+                    ignoreCaseEquals literalName recordName && (tryVariantCase literalName).IsNone
+                    ->
+                    let definition = recordFields recordName initial.Span.Start
+                    let given = fields |> List.map fst
+
+                    if List.distinct given |> List.length <> given.Length then
+                        abort "E219" ("Duplicate field in record literal: " + literalName) initial.Span.Start
+
+                    let missing =
+                        definition |> List.filter (fun field -> not (List.contains field.Name given))
+
+                    let extra =
+                        given
+                        |> List.filter (fun fieldName ->
+                            not (definition |> List.exists (fun field -> field.Name = fieldName)))
+
+                    if not missing.IsEmpty || not extra.IsEmpty then
+                        abort
+                            "E219"
+                            ("Record " + literalName + " requires every field exactly once")
+                            initial.Span.Start
+
+                    if definition |> List.forall (fun field -> scalarFieldType field.Ty) then
+                        let localsByField =
+                            definition
+                            |> List.map (fun field ->
+                                let local = allocateLocal field.Storage
+                                field.Name, (local, field.Ty))
+                            |> Map.ofList
+
+                        let fieldCode =
+                            definition
+                            |> List.collect (fun field ->
+                                let valueExpr =
+                                    fields |> List.find (fun (fieldName, _) -> fieldName = field.Name) |> snd
+
+                                let actual, code = expression locals valueExpr
+
+                                if not (compatible field.Ty actual) then
+                                    abort
+                                        "E105"
+                                        ("Expected " + format field.Ty + ", got " + format actual)
+                                        valueExpr.Span.Start
+
+                                let local, _ = localsByField.[field.Name]
+                                code @ [ LocalSet local ])
+
+                        let placeholder = allocateLocal ValType.I32
+                        scalarizedRecords.[placeholder.Index] <- { Fields = localsByField }
+                        Some(Map.add n (placeholder, t) locals, fieldCode)
+                    else
+                        None
+                | _ -> None
+
             and tryScalarizeResultConstant locals n t initial =
                 let scalarPayloadType (ty: Ty) =
                     match ty with
@@ -12735,7 +12826,7 @@ module WasmCompiler =
                     if Map.containsKey n locals then
                         abort "E220" ("Variable '" + n + "' shadows an outer declaration") statement.Span.Start
 
-                    let scalarized =
+                    let scalarizedCandidate =
                         if scalarCandidateNames.Contains n then
                             tryScalarizeResultConstant locals n t initial
                         elif sliceCandidateNames.Contains n then
@@ -12881,6 +12972,12 @@ module WasmCompiler =
                             | _ -> None
                         else
                             None
+
+                    let scalarized =
+                        match scalarizedCandidate with
+                        | Some _ -> scalarizedCandidate
+                        | None when recordCandidateNames.Contains n -> tryScalarizeRecordConstant locals n t initial
+                        | None -> None
 
                     match scalarized with
                     | Some(nextLocals, valueCode) ->

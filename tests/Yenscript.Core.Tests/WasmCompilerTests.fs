@@ -1109,6 +1109,32 @@ fn main() {
         | Error errors -> failwithf "%A" errors
 
     [<Fact>]
+    let ``non-escaping primitive record literals are scalarized`` () =
+        let source =
+            """
+record Point { x: int; y: int; }
+export fn sum(): int {
+    const p: Point = Point { x: 1, y: 2 };
+    return p.x + p.y;
+}
+export fn make(): Point {
+    const p: Point = Point { x: 1, y: 2 };
+    return p;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+
+        let functionWat name =
+            let matched = Regex.Match(wat, @"(?s)\(func \$f\d+_" + name + @"\b.*?\n  \)")
+            Assert.True(matched.Success)
+            matched.Value
+
+        Assert.DoesNotContain("call $alloc", functionWat "sum")
+        Assert.Contains("call $alloc", functionWat "make")
+
+    [<Fact>]
     let ``defer runs in LIFO order and matches manual cleanup WAT`` () =
         let deferred =
             """

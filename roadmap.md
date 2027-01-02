@@ -107,8 +107,10 @@ infrastructure.
       loops without loop control, calls or allocations.
 - [ ] General strength reduction, loop idiom recognition and tail-call
       elimination.
-- [ ] Escape analysis beyond the current option/result/slice/stable-table
-      scalarization patterns.
+- [x] Scalarization of local `const` records whose primitive fields have only
+      read uses.
+- [ ] General escape analysis for mutable, managed or escaping records,
+      temporary string buffers, and cross-block alias analysis.
 - [ ] Whole-function alias-aware GVN across calls and arbitrary effects.
 
 ## M1 - ordered milestones
