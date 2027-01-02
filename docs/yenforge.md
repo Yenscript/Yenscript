@@ -197,9 +197,9 @@ per-function report.
   unrolls small loops whose condition is pure and whose body contains no loop
   control, calls or allocations. General strength reduction, loop idiom
   recognition and tail-call elimination remain open.
-- Local `const` records with primitive fields and read-only field uses are
-  scalarized into Wasm locals. General escape analysis for mutable, managed or
-  escaping records remains open.
+- Local `const` records with primitive fields and simple field reads/writes are
+  scalarized into Wasm locals. General escape analysis for managed or escaping
+  records remains open.
 - Inlining is context-aware: local and imported module functions (including
   loop/early-return bodies and recursion-aware SCC skipping) and package
   functions with primitive, context-independent bodies are eligible. Ownership

@@ -1121,6 +1121,11 @@ export fn make(): Point {
     const p: Point = Point { x: 1, y: 2 };
     return p;
 }
+export fn mutate(): int {
+    const p: Point = Point { x: 1, y: 2 };
+    p.x = 5;
+    return p.x + p.y;
+}
 fn main() {}
 """
 
@@ -1132,6 +1137,7 @@ fn main() {}
             matched.Value
 
         Assert.DoesNotContain("call $alloc", functionWat "sum")
+        Assert.DoesNotContain("call $alloc", functionWat "mutate")
         Assert.Contains("call $alloc", functionWat "make")
 
     [<Fact>]

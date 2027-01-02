@@ -210,9 +210,10 @@ module ScalarReplacement =
     /// Names whose only uses are option/result tag and payload methods.
     let candidateNames (functionDecl: FunctionDeclaration) = candidateNamesFor false functionDecl
 
-    /// Names whose only uses are field reads of a local record literal. The
-    /// compiler still checks that the declaration is a primitive record and
-    /// that the initializer is a matching record literal before scalarizing.
+    /// Names whose only uses are field reads or simple field writes of a local
+    /// record literal. The compiler still checks that the declaration is a
+    /// primitive record and that the initializer is a matching record literal
+    /// before scalarizing.
     let recordCandidateNames (functionDecl: FunctionDeclaration) =
         let declared = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         let totalRefs = Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -231,10 +232,10 @@ module ScalarReplacement =
                 increment declared name
                 walkExpr initial
             | Assignment(target, value) ->
-                walkTarget target
+                walkTarget true target
                 walkExpr value
             | CompoundAssignment(target, _, value) ->
-                walkTarget target
+                walkTarget false target
                 walkExpr value
             | ExpressionStatement expr -> walkExpr expr
             | Defer body -> walkBlock body
@@ -275,12 +276,13 @@ module ScalarReplacement =
             | ContinueLabel _ -> ()
             | Labeled(_, inner) -> walkStatement inner
 
-        and walkTarget (expr: Expr) =
+        and walkTarget (allowFieldWrite: bool) (expr: Expr) =
             match expr.Kind with
             | Name name -> increment totalRefs name
-            | TypeApplication(target, _) -> walkTarget target
+            | Member({ Kind = Name name }, _) when allowFieldWrite -> increment allowedRefs name
+            | TypeApplication(target, _) -> walkTarget false target
             | Member(receiver, _)
-            | OptionalMember(receiver, _) -> walkTarget receiver
+            | OptionalMember(receiver, _) -> walkTarget false receiver
             | _ -> walkExpr expr
 
         and walkExpr (expr: Expr) =

@@ -105,8 +105,9 @@ compiler; see [roadmap.md](roadmap.md).
   such as `i >= 0 && i < part.Length`, not only for `for` loops. The generation
   check remains when the slice source can be resized.
 - Local `const` record values with primitive fields are scalarized into Wasm
-  locals when their only uses are field reads. Escaping or mutable record
-  values keep their normal allocation.
+  locals when their uses are field reads and simple field writes. Escaping
+  records, compound field writes and records with managed fields keep their
+  normal allocation.
 - Added a post-GVN peephole cleanup and copy-elimination patterns for
   `LocalTee`/`Drop` and redundant local copies.
 - Optimized hot map/set/string runtime helpers: chunked string hashing and

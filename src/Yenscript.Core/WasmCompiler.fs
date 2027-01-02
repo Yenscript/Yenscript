@@ -13482,6 +13482,28 @@ module WasmCompiler =
                         @ [ Store(finalField.Storage, finalField.Offset) ]
 
                     locals, offset, code @ setup @ store, data
+                | Assignment({ Kind = Member({ Kind = Name n }, fieldName) }, rhs) when
+                    (match Map.tryFind n locals with
+                     | Some((local: WasmLocal), Ty.Record _) -> scalarizedRecords.ContainsKey local.Index
+                     | _ -> false)
+                    ->
+                    let (placeholderLocal: WasmLocal), recordType = Map.find n locals
+
+                    match recordType with
+                    | Ty.Record recordName ->
+                        let field = recordField recordName fieldName rhs.Span.Start
+                        let info = scalarizedRecords.[placeholderLocal.Index]
+
+                        match Map.tryFind field.Name info.Fields with
+                        | Some(fieldLocal, fieldType) ->
+                            let actual, valueCode = expression locals rhs
+
+                            if not (compatible fieldType actual) then
+                                abort "E105" ("Expected " + format fieldType + ", got " + format actual) rhs.Span.Start
+
+                            locals, offset, code @ valueCode @ [ LocalSet fieldLocal ], data
+                        | None -> abort "E106" ("Unknown scalarized record field: " + fieldName) rhs.Span.Start
+                    | _ -> abort "E106" ("Unknown scalarized record field: " + fieldName) rhs.Span.Start
                 | Assignment({ Kind = Member(receiver, name) }, rhs) ->
                     let typ, target =
                         if automatic then
