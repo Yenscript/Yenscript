@@ -76,6 +76,15 @@ module ForgeMemory =
             addedLocals.Add local
             local
 
+        let typeSize typ =
+            match typ with
+            | ValType.I32
+            | ValType.F32 -> 4
+
+        let rangesOverlap firstOffset firstType secondOffset secondType =
+            firstOffset < secondOffset + typeSize secondType
+            && secondOffset < firstOffset + typeSize firstType
+
         let expandInstruction instruction =
             match instruction with
             | TableGetInlineUnchecked(tableLocal, indexLocal, elementType) when changes < maxChanges ->
@@ -116,14 +125,33 @@ module ForgeMemory =
             let live = System.Collections.Generic.HashSet<struct (int * int * ValType)>()
             let duplicates = System.Collections.Generic.HashSet<struct (int * int * ValType)>()
 
+            let invalidateStore
+                (keys: System.Collections.Generic.HashSet<struct (int * int * ValType)>)
+                address
+                typ
+                offset
+                =
+                let removed =
+                    keys
+                    |> Seq.filter (fun (struct (addressLocal, loadOffset, loadType)) ->
+                        addressLocal <> address || rangesOverlap loadOffset loadType offset typ)
+                    |> Seq.toList
+
+                for key in removed do
+                    keys.Remove key |> ignore
+
             let rec scan items =
                 match items with
-                | LocalGet local :: LoadNonNull(typ, offset) :: rest ->
+                | LocalGet local :: (Load(typ, offset) | LoadNonNull(typ, offset)) :: rest ->
                     let key = struct (local.Index, offset, typ)
 
                     if not (live.Add key) then
                         duplicates.Add key |> ignore
 
+                    scan rest
+                | LocalGet address :: LocalGet _ :: Store(typ, offset) :: rest
+                | LocalGet address :: Constant _ :: Store(typ, offset) :: rest ->
+                    invalidateStore live address.Index typ offset
                     scan rest
                 | LocalGet _ :: rest -> scan rest
                 | (LocalSet local | LocalTee local) :: rest ->
@@ -164,9 +192,19 @@ module ForgeMemory =
                     for key in keys do
                         liveScratch.Remove key |> ignore
 
+                let invalidateScratchStore address typ offset =
+                    let keys =
+                        liveScratch.Keys
+                        |> Seq.filter (fun (struct (addressLocal, loadOffset, loadType)) ->
+                            addressLocal <> address || rangesOverlap loadOffset loadType offset typ)
+                        |> Seq.toList
+
+                    for key in keys do
+                        liveScratch.Remove key |> ignore
+
                 let rec rewrite items =
                     match items with
-                    | LocalGet local :: LoadNonNull(typ, offset) :: rest ->
+                    | LocalGet local :: ((Load(typ, offset) | LoadNonNull(typ, offset)) as load) :: rest ->
                         let key = struct (local.Index, offset, typ)
 
                         match scratchByKey.TryGetValue key with
@@ -176,8 +214,14 @@ module ForgeMemory =
                                 LocalGet scratch :: rewrite rest
                             else
                                 liveScratch.[key] <- scratch
-                                LocalGet local :: LoadNonNull(typ, offset) :: LocalTee scratch :: rewrite rest
-                        | _ -> LocalGet local :: LoadNonNull(typ, offset) :: rewrite rest
+                                LocalGet local :: load :: LocalTee scratch :: rewrite rest
+                        | _ -> LocalGet local :: load :: rewrite rest
+                    | LocalGet address :: LocalGet value :: Store(typ, offset) :: rest ->
+                        invalidateScratchStore address.Index typ offset
+                        LocalGet address :: LocalGet value :: Store(typ, offset) :: rewrite rest
+                    | LocalGet address :: Constant constant :: Store(typ, offset) :: rest ->
+                        invalidateScratchStore address.Index typ offset
+                        LocalGet address :: Constant constant :: Store(typ, offset) :: rewrite rest
                     | (LocalSet local | LocalTee local) as instruction :: rest ->
                         invalidateScratch local.Index
                         instruction :: rewrite rest
@@ -215,17 +259,32 @@ module ForgeMemory =
                 for key in keys do
                     forwarded.Remove key |> ignore
 
+            let invalidateStore address typ offset =
+                let keys =
+                    forwarded
+                    |> Seq.choose (fun pair ->
+                        let struct (addressLocal, loadOffset, loadType) = pair.Key
+
+                        if addressLocal <> address || rangesOverlap loadOffset loadType offset typ then
+                            Some pair.Key
+                        else
+                            None)
+                    |> Seq.toList
+
+                for key in keys do
+                    forwarded.Remove key |> ignore
+
             let rec rewrite items =
                 match items with
                 | LocalGet address :: LocalGet value :: Store(typ, offset) :: rest ->
-                    forwarded.Clear()
+                    invalidateStore address.Index typ offset
 
                     if value.Type = typ then
                         forwarded.[struct (address.Index, offset, typ)] <- StoredLocal value
 
                     LocalGet address :: LocalGet value :: Store(typ, offset) :: rewrite rest
                 | LocalGet address :: Constant constant :: Store(typ, offset) :: rest when constant.Type = typ ->
-                    forwarded.Clear()
+                    invalidateStore address.Index typ offset
                     forwarded.[struct (address.Index, offset, typ)] <- StoredConstant constant
                     LocalGet address :: Constant constant :: Store(typ, offset) :: rewrite rest
                 | LocalGet address :: load :: rest when isLoad load ->

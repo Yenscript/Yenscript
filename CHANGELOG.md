@@ -94,10 +94,11 @@ compiler; see [roadmap.md](roadmap.md).
   `O3` now uses a 16384-instruction / 128-change GVN budget (`O2`: 4096 / 32),
   and `O1` also runs the range pass.
 - Added `ForgeMemory`: unchecked table accesses are expanded to explicit
-  descriptor and payload operations, repeated non-null loads from the same
-  base/offset are deduplicated with scratch locals, and matching loads are
-  forwarded from preceding stores. Stores, calls and unknown effects clear the
-  local cache conservatively.
+  descriptor and payload operations, repeated loads from the same base/offset
+  are deduplicated with scratch locals, and matching loads are
+  forwarded from preceding stores. Stores to a known base invalidate only
+  overlapping offset ranges, so independent fields keep their cached loads and
+  forwarded values; calls and unknown effects still clear the local cache.
 - Added `ForgeLoops`: loop-invariant pure expressions are hoisted out of
   loops into scratch locals, and small loops with a pure condition and no loop
   control, calls or allocations are unrolled by a factor of two.

@@ -191,8 +191,10 @@ per-function report.
   and conservative `O2` (4096 instructions / 32 changes).
 - `ForgeMemory` expands unchecked table accesses to explicit descriptor loads and
   payload accesses, then performs local load CSE and store-to-load forwarding.
-  It clears its cache on every store, call and unknown effect; it is not a
-  whole-function pointer/alias analysis.
+  Stores to the same known base invalidate only overlapping offset ranges; a
+  store through another address, calls and unknown effects clear the cache. It
+  is still a local base/offset analysis rather than a whole-function alias
+  analysis.
 - `ForgeLoops` hoists loop-invariant pure expressions into scratch locals and
   unrolls small loops whose condition is pure and whose body contains no loop
   control, calls or allocations. General strength reduction, loop idiom

@@ -930,6 +930,69 @@ module WasmIrTests =
         )
 
     [<Fact>]
+    let ``ForgeMemory keeps load CSE across non-overlapping stores to the same base`` () =
+        let baseLocal = { Index = 0; Type = ValType.I32 }
+
+        let function' =
+            { Index = 0
+              Name = "memory"
+              Signature =
+                { Parameters = [ ValType.I32; ValType.I32 ]
+                  Results = [] }
+              Body =
+                [ LocalGet baseLocal
+                  WasmInstruction.Constant(WasmConstant.I32 1)
+                  Store(ValType.I32, 8)
+                  LocalGet baseLocal
+                  LoadNonNull(ValType.I32, 4)
+                  LocalGet baseLocal
+                  LoadNonNull(ValType.I32, 4) ]
+              Locals = [] }
+
+        let optimized, changes = ForgeMemory.optimize function'
+
+        let loads =
+            flatten optimized.Body
+            |> List.filter (function
+                | LoadNonNull _ -> true
+                | _ -> false)
+
+        Assert.True(changes > 0)
+        Assert.Equal(1, loads.Length)
+        Assert.Equal(1, optimized.Locals.Length)
+
+    [<Fact>]
+    let ``ForgeMemory invalidates overlapping loads and forwards the later store`` () =
+        let baseLocal = { Index = 0; Type = ValType.I32 }
+        let valueLocal = { Index = 1; Type = ValType.I32 }
+
+        let function' =
+            { Index = 0
+              Name = "memory"
+              Signature =
+                { Parameters = [ ValType.I32; ValType.I32 ]
+                  Results = [] }
+              Body =
+                [ LocalGet baseLocal
+                  LocalGet valueLocal
+                  Store(ValType.I32, 4)
+                  LocalGet baseLocal
+                  LoadNonNull(ValType.I32, 4) ]
+              Locals = [] }
+
+        let optimized, changes = ForgeMemory.optimize function'
+
+        Assert.True(changes > 0)
+        Assert.Empty(optimized.Locals)
+
+        Assert.DoesNotContain(
+            flatten optimized.Body,
+            function
+            | LoadNonNull _ -> true
+            | _ -> false
+        )
+
+    [<Fact>]
     let ``ForgeLoops unrolls a small loop without loop control`` () =
         let ir =
             WasmCompiler.lowerWithOptions
