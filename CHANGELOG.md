@@ -101,6 +101,9 @@ compiler; see [roadmap.md](roadmap.md).
 - Added `ForgeLoops`: loop-invariant pure expressions are hoisted out of
   loops into scratch locals, and small loops with a pure condition and no loop
   control, calls or allocations are unrolled by a factor of two.
+- Scalarized slice bound checks are now eliminated for affine branch guards
+  such as `i >= 0 && i < part.Length`, not only for `for` loops. The generation
+  check remains when the slice source can be resized.
 - Added a post-GVN peephole cleanup and copy-elimination patterns for
   `LocalTee`/`Drop` and redundant local copies.
 - Optimized hot map/set/string runtime helpers: chunked string hashing and

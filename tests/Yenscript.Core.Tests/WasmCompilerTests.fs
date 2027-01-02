@@ -2117,6 +2117,45 @@ fn main() {
         Assert.DoesNotContain("i32.ge_u", functionWat (compileWat ("@UncheckedTables;\n" + source)))
 
     [<Fact>]
+    let ``branch guards prove scalarized slice bounds`` () =
+        let source =
+            """
+export fn check(i: int): int {
+    const values: table<int> = {1, 2, 3};
+    const part: slice<int> = values[0..3];
+    if (i >= 0 && i < part.Length) {
+        return part:Get(i);
+    }
+    return 0;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+        let matched = Regex.Match(wat, @"(?s)\(func \$f\d+_check\b.*?\n  \)")
+        Assert.True(matched.Success)
+        Assert.DoesNotContain("i32.ge_u", matched.Value)
+
+    [<Fact>]
+    let ``branch guards keep generation checks for unstable slice sources`` () =
+        let source =
+            """
+export fn read(t: table<int>, s: slice<int>, i: int): int {
+    if (i >= 0 && i < s.Length) {
+        return s:Get(i);
+    }
+    return 0;
+}
+fn main() {}
+"""
+
+        let wat = compileWat source
+        let matched = Regex.Match(wat, @"(?s)\(func \$f\d+_read\b.*?\n  \)")
+        Assert.True(matched.Success)
+        Assert.DoesNotContain("i32.ge_u", matched.Value)
+        Assert.Contains("i32.ne", matched.Value)
+
+    [<Fact>]
     let ``string literal plus intToString uses fused runtime helper`` () =
         let wat =
             compileWat

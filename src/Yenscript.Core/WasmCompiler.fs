@@ -3227,6 +3227,16 @@ module WasmCompiler =
                     | Some(_, Ty.Int), Some(tableLocal, Ty.Table _) -> Some(tableLocal.Index, indexName)
                     | _ -> None)
 
+            let provenSliceBounds (locals: Map<string, WasmLocal * Ty>) (condition: Expr) =
+                ForgeRanges.tableBounds condition
+                |> List.choose (fun (indexName, sliceName) ->
+                    match Map.tryFind indexName locals, Map.tryFind sliceName locals with
+                    | Some(_, Ty.Int), Some((sliceLocal: WasmLocal), Ty.Slice _) when
+                        scalarizedSlices.ContainsKey sliceLocal.Index
+                        ->
+                        Some(sliceLocal.Index, indexName)
+                    | _ -> None)
+
             let mutable inlineDepth = 0
 
             let daoAspectList =
@@ -7051,22 +7061,35 @@ module WasmCompiler =
                             | Name indexName -> safeSliceBounds.Contains((placeholderLocal.Index, indexName))
                             | _ -> false
 
-                        let validation =
+                        let boundsCheck =
                             if boundsProven then
                                 []
                             else
                                 [ LocalGet indexLocal
                                   LocalGet info.LengthLocal
                                   Numeric(ValType.I32, NumericOp.UnsignedGreaterOrEqual) ]
-                                @ (if info.CheckGeneration then
-                                       [ LocalGet info.SourceLocal
-                                         LoadNonNull(ValType.I32, 12)
-                                         LocalGet info.GenerationLocal
-                                         Numeric(ValType.I32, NumericOp.NotEqual)
-                                         Numeric(ValType.I32, NumericOp.BitwiseOr) ]
-                                   else
-                                       [])
-                                @ [ IfBlock([ Unreachable ], []) ]
+
+                        let generationCheck =
+                            if info.CheckGeneration then
+                                [ LocalGet info.SourceLocal
+                                  LoadNonNull(ValType.I32, 12)
+                                  LocalGet info.GenerationLocal
+                                  Numeric(ValType.I32, NumericOp.NotEqual) ]
+                            else
+                                []
+
+                        let checks =
+                            match boundsCheck, generationCheck with
+                            | [], []
+                            | [], _ -> generationCheck
+                            | _, [] -> boundsCheck
+                            | _ -> boundsCheck @ generationCheck @ [ Numeric(ValType.I32, NumericOp.BitwiseOr) ]
+
+                        let validation =
+                            if checks.IsEmpty then
+                                []
+                            else
+                                checks @ [ IfBlock([ Unreachable ], []) ]
 
                         indexCode
                         @ [ LocalSet indexLocal ]
@@ -11981,6 +12004,7 @@ module WasmCompiler =
                     let savedOptionNames = optionSafeNames |> Seq.toArray
                     let savedDivisorNames = divisorSafeNames |> Seq.toArray
                     let savedTableBounds = safeTableBounds |> Seq.toArray
+                    let savedSliceBounds = safeSliceBounds |> Seq.toArray
 
                     let writesTableIndex indexName =
                         yes |> List.exists (statementWritesName indexName)
@@ -11994,9 +12018,16 @@ module WasmCompiler =
                         divisorSafeNames.Clear()
                         divisorSafeNames.UnionWith(savedDivisorNames)
                         safeTableBounds.Clear()
+                        safeSliceBounds.Clear()
 
                         safeTableBounds.UnionWith(
                             savedTableBounds
+                            |> Array.filter (fun (_, indexName) ->
+                                not (writesTableIndex indexName || noWritesTableIndex indexName))
+                        )
+
+                        safeSliceBounds.UnionWith(
+                            savedSliceBounds
                             |> Array.filter (fun (_, indexName) ->
                                 not (writesTableIndex indexName || noWritesTableIndex indexName))
                         )
@@ -12019,6 +12050,10 @@ module WasmCompiler =
                     provenTableBounds locals condition
                     |> List.iter (fun (tableIndex, indexName) ->
                         safeTableBounds.Add((tableIndex, indexName)) |> ignore)
+
+                    provenSliceBounds locals condition
+                    |> List.iter (fun (sliceIndex, indexName) ->
+                        safeSliceBounds.Add((sliceIndex, indexName)) |> ignore)
 
                     let yesResult =
                         try

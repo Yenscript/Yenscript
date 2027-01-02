@@ -207,10 +207,12 @@ per-function report.
   whole-program LTO or dead-code pass beyond reachability pruning.
 - `ForgeRanges` remains a linear source-level analysis; `ForgeCheckedArithmetic`
   adds a conservative IR interval analysis. It keeps interval bounds on table
-  lengths produced by constructors and `Resize`, but it does not model slice
-  bounds, generations, effectful memory contents or arbitrary calls, so those
-  checks remain unless a separate proof (for example `@UncheckedTables;`) is
-  supplied.
+  lengths produced by constructors and `Resize`. Source-level affine guards
+  prove scalarized slice and table bounds in branch arms and `for` loops; slice
+  generation checks stay in place for sources that can be resized. The IR pass
+  still does not model arbitrary slice descriptors, generations, effectful
+  memory contents or unknown calls, so those checks remain unless a separate
+  proof (for example `@UncheckedTables;`) is supplied.
 
 DAOP contracts and owned values are optimization barriers/effects: inlining,
 release elimination and allocation checks must preserve them.
@@ -221,5 +223,6 @@ Remaining directions are package-scoped LTO for functions with package-specific
 types, escape analysis beyond the current scalarization/stable-table patterns,
 more aggressive effect-aware GVN across calls, and replacing more of the
 structured CSE with the SSA value graph. Local memory CSE/forwarding and the
-first loop transformations are implemented; slices, generations and dynamic
-table lengths bounded only through unknown calls still need their own proofs.
+first loop transformations are implemented; arbitrary slices, generations and
+dynamic table lengths bounded only through unknown calls still need their own
+proofs.
