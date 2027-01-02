@@ -114,10 +114,12 @@ module WasmBuiltins =
     (i32.load offset=4 (call $nonnull (local.get $s))))
   (func $builtin_byte_at (param $s i32) (param $index i32) (result i32)
     (local $length i32)
-    (local.set $length (call $builtin_byte_length (local.get $s)))
+    (local $p i32)
+    (local.set $p (call $nonnull (local.get $s)))
+    (local.set $length (i32.load offset=4 (local.get $p)))
     (if (i32.lt_s (local.get $index) (i32.const 0)) (then unreachable))
     (if (i32.ge_u (local.get $index) (local.get $length)) (then unreachable))
-    (i32.load8_u (i32.add (i32.load (call $nonnull (local.get $s))) (local.get $index))))
+    (i32.load8_u (i32.add (i32.load (local.get $p)) (local.get $index))))
   (func $builtin_slice_bytes (param $s i32) (param $start i32) (param $length i32) (result i32)
     (local $total i32) (local $result i32) (local $payload i32)
     (local.set $total (call $builtin_byte_length (local.get $s)))
@@ -159,13 +161,26 @@ module WasmBuiltins =
     (local.set $aPtr (i32.load (local.get $a)))
     (local.set $bPtr (i32.load (local.get $b)))
     (block $done (loop $next
-      (br_if $done (i32.ge_u (local.get $index) (local.get $length)))
+      (br_if $done
+        (i32.gt_u
+          (i32.add (local.get $index) (i32.const 4))
+          (local.get $length)))
+      (if (i32.ne
+            (i32.load
+              (i32.add (local.get $aPtr) (local.get $index)))
+            (i32.load
+              (i32.add (local.get $bPtr) (local.get $index))))
+        (then (return (i32.const 0))))
+      (local.set $index (i32.add (local.get $index) (i32.const 4)))
+      (br $next)))
+    (block $doneTail (loop $tail
+      (br_if $doneTail (i32.ge_u (local.get $index) (local.get $length)))
       (if (i32.ne
             (i32.load8_u (i32.add (local.get $aPtr) (local.get $index)))
             (i32.load8_u (i32.add (local.get $bPtr) (local.get $index))))
         (then (return (i32.const 0))))
       (local.set $index (i32.add (local.get $index) (i32.const 1)))
-      (br $next)))
+      (br $tail)))
     (i32.const 1))
   (func $builtin_concat (param $a i32) (param $b i32) (result i32)
     (local $al i32) (local $bl i32) (local $n i32) (local $s i32)

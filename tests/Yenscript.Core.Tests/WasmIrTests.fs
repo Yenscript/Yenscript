@@ -906,3 +906,49 @@ module WasmIrTests =
 
         Assert.True(changes >= 1)
         Assert.True(transformed.Locals.Length > calc.Locals.Length)
+
+    [<Fact>]
+    let ``ForgeMemory expands and deduplicates unchecked table accesses`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "@UncheckedTables; fn main() { const items: table<int> = {1, 2, 3}; const first: int = items:Get(0); const second: int = items:Get(0); }"
+            |> TestHelpers.unwrap
+
+        let main = ir.Functions |> List.find (fun function' -> function'.Name = "main")
+        let optimized, changes = ForgeMemory.optimize main
+        let operations = flatten optimized.Body
+
+        Assert.True(changes > 0)
+
+        Assert.DoesNotContain(
+            operations,
+            function
+            | TableGetInlineUnchecked _ -> true
+            | _ -> false
+        )
+
+    [<Fact>]
+    let ``ForgeLoops unrolls a small loop without loop control`` () =
+        let ir =
+            WasmCompiler.lowerWithOptions
+                { YenForge.defaultOptions with
+                    Level = YenForge.OptimizationLevel.O0 }
+                "fn main() { var sum: int = 0; for (var i: int = 0; i < 100; i += 1) { sum = sum + i; } }"
+            |> TestHelpers.unwrap
+
+        let main = ir.Functions |> List.find (fun function' -> function'.Name = "main")
+        let optimized = ForgeLoops.optimize main
+
+        let unrolled =
+            flatten optimized.Body
+            |> List.exists (function
+                | WhileBlock(_, body) ->
+                    flatten body
+                    |> List.exists (function
+                        | IfBlock _ -> true
+                        | _ -> false)
+                | _ -> false)
+
+        Assert.True(unrolled)

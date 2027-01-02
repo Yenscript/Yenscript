@@ -135,10 +135,16 @@ module ForgeCheckedArithmetic =
           Facts: Facts option }
 
     type private State =
-        { Locals: Map<int, Interval>
-          Stack: AbstractValue list
-          Tables: Map<int, int64>
-          Copies: Map<int, int> }
+        {
+            Locals: Map<int, Interval>
+            Stack: AbstractValue list
+            /// Proven lower/upper bounds for table lengths. A concrete table
+            /// constructor records an exact interval; `Resize` records whatever
+            /// interval analysis knows about the new length, even when it is not
+            /// a compile-time constant.
+            Tables: Map<int, Interval>
+            Copies: Map<int, int>
+        }
 
     let private emptyWay: Map<int, Interval> = Map.empty
 
@@ -666,11 +672,12 @@ module ForgeCheckedArithmetic =
 
         let tableIndexProven (state: State) (tableIndex: int) (indexIndex: int) =
             match Map.tryFind tableIndex state.Tables with
-            | Some length when length > 0L ->
+            | Some length ->
                 match state.Locals |> Map.tryFind indexIndex with
                 | Some bounds ->
-                    match bounds.Lower, bounds.Upper with
-                    | Some lower, Some upper -> lower >= 0L && upper < length
+                    match bounds.Lower, bounds.Upper, length.Lower with
+                    | Some lower, Some upper, Some lengthLower ->
+                        lower >= 0L && upper < lengthLower && lengthLower <= i32Max
                     | _ -> false
                 | None -> false
             | _ -> false
@@ -1012,11 +1019,14 @@ module ForgeCheckedArithmetic =
                                     |> Set.ofSeq
 
                                 match newLength.Bounds.Lower, newLength.Bounds.Upper with
-                                | Some lower, Some upper when lower = upper && lower >= 0L && lower <= i32Max ->
+                                | Some lower, upper when lower >= 0L && lower <= i32Max ->
                                     { rest with
                                         Tables =
                                             affected
-                                            |> Set.fold (fun current key -> Map.add key lower current) rest.Tables }
+                                            |> Set.fold
+                                                (fun current key ->
+                                                    Map.add key { Lower = Some lower; Upper = upper } current)
+                                                rest.Tables }
                                 | _ ->
                                     { rest with
                                         Tables =
@@ -1052,7 +1062,7 @@ module ForgeCheckedArithmetic =
                             Tables =
                                 inner.Tables
                                 |> Map.remove temporary.Index
-                                |> Map.add temporary.Index (int64 elements.Length)
+                                |> Map.add temporary.Index (exact (int64 elements.Length))
                             Copies = Map.remove temporary.Index inner.Copies }
 
                 Some next
@@ -1099,7 +1109,7 @@ module ForgeCheckedArithmetic =
                             Tables =
                                 inner.Tables
                                 |> Map.remove temporary.Index
-                                |> Map.add temporary.Index (int64 elements.Length)
+                                |> Map.add temporary.Index (exact (int64 elements.Length))
                             Copies = Map.remove temporary.Index inner.Copies }
                 )
             | IfBlock(yes, no) ->

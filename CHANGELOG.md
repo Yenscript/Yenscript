@@ -89,8 +89,28 @@ compiler; see [roadmap.md](roadmap.md).
   with branch refinement, loop fixpoints/widening, and post-range peephole
   cleanup. Checked `int`/`uint` arithmetic is lowered to raw operations only when
   overflow is provably impossible; proven table accesses with known constant
-  lengths lower to unchecked variants. `O3` now uses an 8192-instruction /
-  64-change GVN budget (`O2`: 2048 / 16), and `O1` also runs the range pass.
+  lengths lower to unchecked variants. Table-length tracking now keeps
+  lower/upper bounds from `Resize` as well as exact constructor lengths.
+  `O3` now uses a 16384-instruction / 128-change GVN budget (`O2`: 4096 / 32),
+  and `O1` also runs the range pass.
+- Added `ForgeMemory`: unchecked table accesses are expanded to explicit
+  descriptor and payload operations, repeated non-null loads from the same
+  base/offset are deduplicated with scratch locals, and matching loads are
+  forwarded from preceding stores. Stores, calls and unknown effects clear the
+  local cache conservatively.
+- Added `ForgeLoops`: loop-invariant pure expressions are hoisted out of
+  loops into scratch locals, and small loops with a pure condition and no loop
+  control, calls or allocations are unrolled by a factor of two.
+- Added a post-GVN peephole cleanup and copy-elimination patterns for
+  `LocalTee`/`Drop` and redundant local copies.
+- Optimized hot map/set/string runtime helpers: chunked string hashing and
+  comparison, specialized string-key map paths without value-retain branches,
+  and a one-check byte access path.
+- Extended the `string + convert:intToString(expr)` fusion from simple names and
+  integer literals to arbitrary integer expressions, avoiding the intermediate
+  temporary string allocation.
+- Package functions with primitive bodies may now inline through calls to known
+  package functions; recursive package functions remain ordinary calls.
 - Benchmark throughput mode now uses Yenrun's `--no-fuel --signals-traps` path by
   default instead of a 100-billion-fuel budget, matching the documented
   measurement mode.

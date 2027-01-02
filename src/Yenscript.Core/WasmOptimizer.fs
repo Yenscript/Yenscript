@@ -264,6 +264,9 @@ module WasmOptimizer =
                 loop (LocalTee first :: accumulated) rest
             | LocalGet first :: LocalSet second :: LocalGet third :: rest when second.Index = third.Index ->
                 loop (LocalTee second :: LocalGet first :: accumulated) rest
+            | LocalTee local :: Drop typ :: rest when local.Type = typ -> loop (LocalSet local :: accumulated) rest
+            | LocalGet first :: LocalTee second :: LocalSet third :: rest when first.Index = third.Index ->
+                loop (LocalGet first :: LocalSet second :: accumulated) rest
             | LocalGet first :: LocalSet second :: rest when first.Index = second.Index -> loop accumulated rest
             | Constant constant :: LocalSet first :: LocalGet second :: rest when first.Index = second.Index ->
                 loop (LocalTee first :: Constant constant :: accumulated) rest

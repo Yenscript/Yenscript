@@ -42,6 +42,8 @@
     <Compile Include="WasmOptimizer.fs" />
     <Compile Include="ForgeRanges.fs" />
     <Compile Include="ForgeCheckedArithmetic.fs" />
+    <Compile Include="ForgeMemory.fs" />
+    <Compile Include="ForgeLoops.fs" />
     <Compile Include="ForgeCfg.fs" />
     <Compile Include="ForgeUseDef.fs" />
     <Compile Include="ForgeSsa.fs" />

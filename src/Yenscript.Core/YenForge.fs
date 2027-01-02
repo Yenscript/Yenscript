@@ -51,13 +51,35 @@ module YenForge =
         else
             ForgeCheckedArithmetic.eliminate function'
 
+    let private memoryOptimize (function': WasmFunction) =
+        if WasmOptimizer.countInstructions function'.Body > 8192 then
+            function', 0
+        else
+            ForgeMemory.optimizeWithLimit 4096 function'
+
+    let private loopOptimize (function': WasmFunction) =
+        if WasmOptimizer.countInstructions function'.Body > 8192 then
+            function'
+        else
+            ForgeLoops.optimize function'
+
     let phasesForLevel level =
         match level with
-        | OptimizationLevel.O1 -> wasmPhasesForLevel level @ [ "range-checked-arithmetic"; "post-range-peephole" ]
+        | OptimizationLevel.O1 ->
+            wasmPhasesForLevel level
+            @ [ "range-checked-arithmetic"
+                "post-range-peephole"
+                "memory-optimization"
+                "loop-optimization" ]
         | OptimizationLevel.O2
         | OptimizationLevel.O3 ->
             wasmPhasesForLevel level
-            @ [ "range-checked-arithmetic"; "post-range-peephole"; "ssa-value-numbering" ]
+            @ [ "range-checked-arithmetic"
+                "post-range-peephole"
+                "memory-optimization"
+                "loop-optimization"
+                "ssa-value-numbering"
+                "post-gvn-peephole" ]
         | _ -> wasmPhasesForLevel level
 
     let optimizeFunctionWithMetrics (options: ForgeOptions) (function': WasmFunction) =
@@ -76,20 +98,29 @@ module YenForge =
             let cleaned = WasmOptimizer.runOptimizationPhase "peephole" rangeOptimized
             let cleanedAfter = WasmOptimizer.countInstructions cleaned.Body
 
+            let memoryOptimized, _ = memoryOptimize cleaned
+            let memoryAfter = WasmOptimizer.countInstructions memoryOptimized.Body
+
+            let loopOptimized = loopOptimize memoryOptimized
+            let loopAfter = WasmOptimizer.countInstructions loopOptimized.Body
+
             let instructionLimit, maxChanges =
                 match options.Level with
-                | OptimizationLevel.O2 -> 2048, 16
-                | OptimizationLevel.O3 -> 8192, 64
+                | OptimizationLevel.O2 -> 4096, 32
+                | OptimizationLevel.O3 -> 16384, 128
                 | _ -> 0, 0
 
             let transformed, after =
-                if cleanedAfter <= instructionLimit then
-                    let transformed, _ = ForgeGvn.eliminateWithLimit maxChanges cleaned
+                if loopAfter <= instructionLimit then
+                    let transformed, _ = ForgeGvn.eliminateWithLimit maxChanges loopOptimized
                     transformed, WasmOptimizer.countInstructions transformed.Body
                 else
-                    cleaned, cleanedAfter
+                    loopOptimized, loopAfter
 
-            { Function = transformed
+            let finished = WasmOptimizer.runOptimizationPhase "peephole" transformed
+            let finishedAfter = WasmOptimizer.countInstructions finished.Body
+
+            { Function = finished
               Metrics =
                 baseResult.Metrics
                 @ [ { Name = "range-checked-arithmetic"
@@ -98,17 +129,31 @@ module YenForge =
                 @ [ { Name = "post-range-peephole"
                       InstructionsBefore = rangeAfter
                       InstructionsAfter = cleanedAfter } ]
-                @ [ { Name = "ssa-value-numbering"
+                @ [ { Name = "memory-optimization"
                       InstructionsBefore = cleanedAfter
-                      InstructionsAfter = after } ] }
+                      InstructionsAfter = memoryAfter } ]
+                @ [ { Name = "loop-optimization"
+                      InstructionsBefore = memoryAfter
+                      InstructionsAfter = loopAfter } ]
+                @ [ { Name = "ssa-value-numbering"
+                      InstructionsBefore = loopAfter
+                      InstructionsAfter = after } ]
+                @ [ { Name = "post-gvn-peephole"
+                      InstructionsBefore = after
+                      InstructionsAfter = finishedAfter } ] }
         | OptimizationLevel.O1 ->
             let before = WasmOptimizer.countInstructions baseResult.Function.Body
             let rangeOptimized, _ = rangeOptimize baseResult.Function
             let rangeAfter = WasmOptimizer.countInstructions rangeOptimized.Body
 
             let cleaned = WasmOptimizer.runOptimizationPhase "peephole" rangeOptimized
+            let cleanedAfter = WasmOptimizer.countInstructions cleaned.Body
+            let memoryOptimized, _ = memoryOptimize cleaned
+            let loopOptimized = loopOptimize memoryOptimized
+            let memoryAfter = WasmOptimizer.countInstructions memoryOptimized.Body
+            let loopAfter = WasmOptimizer.countInstructions loopOptimized.Body
 
-            { Function = cleaned
+            { Function = loopOptimized
               Metrics =
                 baseResult.Metrics
                 @ [ { Name = "range-checked-arithmetic"
@@ -116,7 +161,13 @@ module YenForge =
                       InstructionsAfter = rangeAfter } ]
                 @ [ { Name = "post-range-peephole"
                       InstructionsBefore = rangeAfter
-                      InstructionsAfter = WasmOptimizer.countInstructions cleaned.Body } ] }
+                      InstructionsAfter = cleanedAfter } ]
+                @ [ { Name = "memory-optimization"
+                      InstructionsBefore = cleanedAfter
+                      InstructionsAfter = memoryAfter } ]
+                @ [ { Name = "loop-optimization"
+                      InstructionsBefore = memoryAfter
+                      InstructionsAfter = loopAfter } ] }
 
     let optimizeFunction (options: ForgeOptions) (function': WasmFunction) =
         (optimizeFunctionWithMetrics options function').Function

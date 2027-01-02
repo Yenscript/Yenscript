@@ -187,19 +187,30 @@ per-function report.
 - Stack SSA models reachable CFG stacks, including merge and loop-header PHIs;
   unusual stack shapes fall back to block-local analysis and remain visible in
   the unresolved/unsupported metrics.
-- The SSA GVN phase is enabled in default `O3` (8192 instructions / 64 changes)
-  and conservative `O2` (2048 instructions / 16 changes).
+- The SSA GVN phase is enabled in default `O3` (16384 instructions / 128 changes)
+  and conservative `O2` (4096 instructions / 32 changes).
+- `ForgeMemory` expands unchecked table accesses to explicit descriptor loads and
+  payload accesses, then performs local load CSE and store-to-load forwarding.
+  It clears its cache on every store, call and unknown effect; it is not a
+  whole-function pointer/alias analysis.
+- `ForgeLoops` hoists loop-invariant pure expressions into scratch locals and
+  unrolls small loops whose condition is pure and whose body contains no loop
+  control, calls or allocations. General strength reduction, loop idiom
+  recognition and tail-call elimination remain open.
 - Inlining is context-aware: local and imported module functions (including
   loop/early-return bodies and recursion-aware SCC skipping) and package
   functions with primitive, context-independent bodies are eligible. Ownership
   mode and `@UncheckedArithmetic;` context must match before a call is inlined.
   Package functions with package-specific calls or types keep their existing
-  paths, and there is no whole-program LTO or dead-code pass beyond reachability
-  pruning.
+  paths. Primitive package bodies may inline through calls to other package
+  functions, but recursive package functions remain calls; there is no
+  whole-program LTO or dead-code pass beyond reachability pruning.
 - `ForgeRanges` remains a linear source-level analysis; `ForgeCheckedArithmetic`
-  adds a conservative IR interval analysis. It does not model slice bounds,
-  effectful memory contents or arbitrary calls, so those checks remain unless a
-  separate proof (for example `@UncheckedTables;`) is supplied.
+  adds a conservative IR interval analysis. It keeps interval bounds on table
+  lengths produced by constructors and `Resize`, but it does not model slice
+  bounds, generations, effectful memory contents or arbitrary calls, so those
+  checks remain unless a separate proof (for example `@UncheckedTables;`) is
+  supplied.
 
 DAOP contracts and owned values are optimization barriers/effects: inlining,
 release elimination and allocation checks must preserve them.
@@ -207,8 +218,8 @@ release elimination and allocation checks must preserve them.
 ## Planned backend
 
 Remaining directions are package-scoped LTO for functions with package-specific
-calls or types, escape analysis beyond the current scalarization/stable-table
-patterns, effect-aware GVN/memory analysis, and replacing more of the structured
-CSE with the SSA value graph. Range-based checked-arithmetic and table bounds
-elimination are implemented; slices and effectful memory still need their own
-proofs.
+types, escape analysis beyond the current scalarization/stable-table patterns,
+more aggressive effect-aware GVN across calls, and replacing more of the
+structured CSE with the SSA value graph. Local memory CSE/forwarding and the
+first loop transformations are implemented; slices, generations and dynamic
+table lengths bounded only through unknown calls still need their own proofs.

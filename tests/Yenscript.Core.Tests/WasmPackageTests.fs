@@ -661,7 +661,7 @@ fn viaSquare(value: int): int { return square(value) + 1; }
         let calc = Regex.Match(wat, @"(?s)\(func \$f\d+_calc\b.*?\n  \)")
         Assert.True(calc.Success)
         Assert.DoesNotContain("_square", calc.Value)
-        Assert.Contains("_viaSquare", calc.Value)
+        Assert.DoesNotContain("_viaSquare", calc.Value)
 
     [<Fact>]
     let ``package-scoped LTO respects unchecked arithmetic context`` () =

@@ -95,12 +95,21 @@ infrastructure.
 
 ### Further optimization work
 
-- [ ] Package-scoped LTO for functions with package-specific calls or types,
-      beyond the context-independent primitive subset.
+- [x] Package-scoped inlining through calls between primitive package
+      functions; recursive package functions stay as calls.
+- [ ] Whole-program LTO for functions with package-specific types, plus a
+      dedicated dead-code pass beyond reachability pruning.
+- [x] Local effect-aware memory optimization: unchecked table accesses become
+      explicit operations, repeated non-null loads are deduplicated, and
+      matching store-to-load forwarding is applied within a conservative local
+      region.
+- [x] Loop-invariant pure-expression hoisting and factor-two unrolling for small
+      loops without loop control, calls or allocations.
+- [ ] General strength reduction, loop idiom recognition and tail-call
+      elimination.
 - [ ] Escape analysis beyond the current option/result/slice/stable-table
       scalarization patterns.
-- [ ] Effect-aware GVN/memory analysis for calls and loads while preserving
-      observable side effects.
+- [ ] Whole-function alias-aware GVN across calls and arbitrary effects.
 
 ## M1 - ordered milestones
 

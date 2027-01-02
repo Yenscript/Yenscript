@@ -1528,6 +1528,10 @@ module WasmCompiler =
                     "map_set_string",
                     [ "map", "int"; "key", "string"; "value", "int"; "retain", "int" ],
                     "int"
+                    "map.set.string.plain",
+                    "map_set_string_plain",
+                    [ "map", "int"; "key", "string"; "value", "int" ],
+                    "int"
                     "map.get.int", "map_get_int", [ "map", "int"; "key", "int" ], "int"
                     "map.get.string", "map_get_string", [ "map", "int"; "key", "string" ], "int"
                     "map.try_get.int", "map_try_get_int", [ "map", "int"; "key", "int" ], "int"
@@ -4309,6 +4313,9 @@ module WasmCompiler =
                     false
 
             let packageFunctionInlineSafe (declaration: FunctionDeclaration) =
+                let packageCallableNames =
+                    allPackageFunctionDeclarations |> Map.toSeq |> Seq.map fst |> Set.ofSeq
+
                 let primitiveType (typeRef: TypeRef) =
                     match primitive declaration.Span.Start typeRef with
                     | Ty.Int
@@ -4328,6 +4335,8 @@ module WasmCompiler =
                     // with equality must stay as ordinary calls.
                     | Binary(("==" | "!="), _, _) -> false
                     | Binary(_, left, right) -> expressionSafe left && expressionSafe right
+                    | Call({ Kind = Name callee }, arguments) when packageCallableNames.Contains callee ->
+                        arguments |> List.forall expressionSafe
                     | Unary(_, operand) -> expressionSafe operand
                     | IfExpression(condition, yes, no) ->
                         expressionSafe condition && expressionSafe yes && expressionSafe no
@@ -4378,7 +4387,8 @@ module WasmCompiler =
                     | ForIn _
                     | DaoWrapped _ -> false
 
-                declaration.TypeParameters.IsEmpty
+                not (packageRecursiveNames.Contains declaration.Name)
+                && declaration.TypeParameters.IsEmpty
                 && (declaration.Parameters
                     |> List.forall (fun parameter -> parameter.Dao.IsNone && primitiveType parameter.Type))
                 && primitiveType declaration.ReturnType
@@ -8535,13 +8545,19 @@ module WasmCompiler =
 
                             let retainFlag = if automatic && isManaged valueType then 1 else 0
 
+                            let setCall =
+                                if keySuffix = "string" && retainFlag = 0 then
+                                    [ callRuntime ("map.set." + keySuffix + ".plain"); Drop ValType.I32 ]
+                                else
+                                    [ i32 retainFlag; callRuntime ("map.set." + keySuffix); Drop ValType.I32 ]
+
                             Ty.Void,
                             value
                             @ [ LocalSet mapLocal; LocalGet mapLocal ]
                             @ keyCode
                             @ valueCode
                             @ valueBits
-                            @ [ i32 retainFlag; callRuntime ("map.set." + keySuffix); Drop ValType.I32 ]
+                            @ setCall
                             @ valueCleanup
                             @ keyCleanup
                             @ releaseReceiver ()
@@ -8605,7 +8621,10 @@ module WasmCompiler =
                             value
                             @ [ LocalSet setLocal; LocalGet setLocal ]
                             @ keyCode
-                            @ [ i32 0; i32 0; callRuntime ("map.set." + keySuffix); LocalSet resultLocal ]
+                            @ (if keySuffix = "string" then
+                                   [ i32 0; callRuntime ("map.set.string.plain"); LocalSet resultLocal ]
+                               else
+                                   [ i32 0; i32 0; callRuntime "map.set.int"; LocalSet resultLocal ])
                             @ keyCleanup
                             @ releaseReceiver ()
                             @ [ LocalGet resultLocal ]
@@ -9198,10 +9217,6 @@ module WasmCompiler =
                                 match left.Kind, right.Kind with
                                 | (Text _ | Name _), ColonCall({ Kind = Name "convert" }, "intToString", [ argument ]) when
                                     not (Map.containsKey "convert" locals)
-                                    && (match argument.Kind with
-                                        | Name _
-                                        | Integer _ -> true
-                                        | _ -> false)
                                     ->
                                     let argumentType, argumentCode = expression locals argument
 
